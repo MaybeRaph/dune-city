@@ -488,6 +488,7 @@ func _stage(n: String) -> void:
 func _shots() -> void:
 	RenderingServer.viewport_set_measure_render_time(vp.get_viewport_rid(), true)
 	if args.has("stage"): _stage(args.stage)
+	if args.has("zoo"): staged = desert.zoo()
 	for s in args.shot.split(","):
 		var b: PackedStringArray = s.split(":")
 		if b[0].begins_with("@"): var q := b[0].substr(1).split_floats("_"); _pose(q[0], q[1], q[2], Vector3(q[3], 0, q[4]) if q.size() > 4 else staged); _orbit()

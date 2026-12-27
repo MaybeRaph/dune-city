@@ -191,6 +191,10 @@ Esc opens it (`scripts/settings.gd`, saved in `user://settings.cfg`): display, r
 - Windows and doors are flat faces that the shader cuts real depth into, including where the sun would reach inside.
 - Every face knows its own size, so edges look worn and rounded without extra triangles.
 - Parts under a pixel wide are dropped from about 260 m. This mattered most: tiny triangles cost far more than their number suggests.
+- **No triangle nobody can see.** `tidy()` in `art/kit.py` looks out from up to 49 points on every face and drops the ones buried in their neighbours: a fifth of all building triangles, almost half of the Citadel's.
+- **Edges know what they do.** The same pass notes for each edge whether the stone ends (worn, now and then chipped), runs on, or meets another face in an inner corner (shade and dirt). Wear used to run along every edge, inner corners too.
+- **Fine carving costs no triangles.** `surface.gdshaderinc` cuts rows of small slots, pairs of long cuts and upright joints into some big walls; about one in five stays plain. Three strengths by distance (`stone`, `stone_mid`, `stone_far`); what a weaker one lacks has faded out where it takes over.
+- Keep wear soft. A first try with strong chips and stains made the city look like a ruin; the films' walls are clean and massive.
 - **Versions fold into each other.** Before a building swaps to a simpler version, the parts that version lacks slide flat (each corner knows where it goes, `fold` in `art/kit.py`). The ground slides onto its coarser mesh, and palms share pixels between two versions. Nothing should pop when zooming.
 - People have three outfits and three distance versions. 6,000 of them cost about 0.3 ms.
 
@@ -328,6 +332,7 @@ Gaps: no Part Three frames were studied, and the articles gave no detail on spic
 ## 10. The live desert
 
 - **Dunes** start where the rock ends (z 630 m): a long windward side, a sharp crest, a steep lee side. The city's ground did not change.
+- **Machine surfaces**: round parts are shaded smooth, and plates run on round the curve (`wrap()`), long and uneven. Short, even plates look like masonry or barrels. `zoo=1` with `art/shot.sh` puts every machine side by side for pictures.
 - **Machines** (`art/machines.py`) are dark, scoured, riveted metal, much darker than any building, so a harvester reads from far away on pale sand. It walks on heavy legs. The carrier is a blunt body between four ring-shaped lifters and parks on the spice works like a lid. The works is built round the machines' real sizes: the pit holds a standing harvester, and flues and towers stand only at the two ends.
 - **The ship** rises straight up out of the works, clear of the flues, before it flies off. One harvester stands in the pit; the others wait below its floor and rise when it is their turn.
 - **The scout** is a seed-shaped flyer with a long tail and four stiff double blades that beat, fold back when it lands, and throw a shadow. It stands on a perch above the gate of the works. **The thumper** is a stake as tall as a house on three driven blades, with a weight that lifts slowly and drops.

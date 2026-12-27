@@ -5,13 +5,13 @@ global uniform float town_time; // stands still while the game is paused
 // Everyone walks a straight beat and turns round at each end. The step cycle follows the distance walked, so feet don't slide.
 global uniform vec4 crowd; // where the detailed crowd is centred (xyz) and how far it reaches (w)
 uniform bool far_crowd = false;
-varying vec3 wp; varying vec4 air; varying flat vec4 cu; varying vec3 vc;
+varying vec3 wp; varying vec4 air; varying flat vec4 cu; varying vec3 vc; varying vec3 lp;
 void vertex(){
 	cu = INSTANCE_CUSTOM; vc = COLOR.rgb; vec3 home = MODEL_MATRIX[3].xyz; float ground = textureLod(near_h, home.xz / NEAR + 0.5, 0.0).r;
 	float L = 6.0 + cu.z * 16.0; float speed = cu.y < 0.24 ? 0.0 : 0.95 + cu.y * 0.55; float u = fract((town_time * speed / L + cu.x * 7.0) * 0.5) * 2.0;
 	float gone = u < 1.0 ? u : 2.0 - u; float side = u < 1.0 ? 1.0 : -1.0; float edge = min(gone, 1.0 - gone) * L; float turn = 0.5 * smoothstep(0.55, 0.0, edge); // half a turn before the end, half after
 	bool leaving = (u < 1.0 && gone < 0.5) || (u >= 1.0 && gone > 0.5); float a = (side > 0.0 ? 0.0 : PI) + (leaving ? -turn : turn) * PI; if (speed == 0.0) a = cu.z * TAU;
-	vec3 v = VERTEX; float k = (COLOR.r - 0.5) * 2.0; float step_ph = u * L * PI / 0.74 + cu.x * 40.0; float go = speed == 0.0 ? 0.0 : 1.0 - turn;
+	lp = VERTEX; vec3 v = VERTEX; float k = (COLOR.r - 0.5) * 2.0; float step_ph = u * L * PI / 0.74 + cu.x * 40.0; float go = speed == 0.0 ? 0.0 : 1.0 - turn;
 	bool is_arm = abs(v.x) > 0.16 && abs(k) > 0.02; float py = is_arm ? 1.42 : 0.88; float th = sin(step_ph) * k * go * (is_arm ? 0.42 : 0.40); float lag = is_arm ? 0.0 : max(0.0, cos(step_ph) * k) * go;
 	vec2 q = vec2(v.y - py, v.z); v.y = py + q.x * cos(th) + q.y * sin(th); v.z = q.y * cos(th) - q.x * sin(th); v.y += lag * 0.09 * smoothstep(0.9, 0.0, VERTEX.y);
 	if (abs(k) < 0.02) { float hem = smoothstep(1.0, 0.1, VERTEX.y); v.z += hem * sin(step_ph * 2.0 + v.x * 9.0) * 0.035 * go; v.x += hem * sin(step_ph) * 0.045 * go; }
@@ -24,10 +24,15 @@ void vertex(){
 	 air = haze(wp, CAMERA_POSITION_WORLD);
 }
 void fragment(){
-	const vec3 cloth[10] = vec3[10](vec3(0.055, 0.045, 0.040), vec3(0.085, 0.066, 0.050), vec3(0.15, 0.105, 0.072), vec3(0.23, 0.165, 0.115), vec3(0.34, 0.265, 0.20), vec3(0.47, 0.39, 0.31), vec3(0.60, 0.52, 0.43), vec3(0.17, 0.155, 0.135), vec3(0.29, 0.275, 0.245), vec3(0.25, 0.130, 0.075));
+	const vec3 cloth[10] = vec3[10](vec3(0.055, 0.045, 0.040), vec3(0.085, 0.066, 0.050), vec3(0.15, 0.105, 0.072), vec3(0.23, 0.165, 0.115), vec3(0.34, 0.265, 0.20), vec3(0.47, 0.39, 0.31), vec3(0.60, 0.52, 0.43), vec3(0.180, 0.150, 0.118), vec3(0.300, 0.262, 0.212), vec3(0.25, 0.130, 0.075));
 	int i = int(cu.w * 9.98); vec3 robe = cloth[i]; vec3 wrap = cloth[int(fract(cu.w * 7.3 + cu.x) * 8.98)]; 
 	vec3 c = vc.b < 0.2 ? robe : vc.b < 0.5 ? mix(robe, wrap, 0.7) : vc.b < 0.85 ? mix(vec3(0.20, 0.125, 0.085), vec3(0.075, 0.050, 0.036), fract(cu.x * 5.1)) : vec3(0.27, 0.205, 0.145);
 	c *= 0.45 + 0.75 * vc.g; float dusty = smoothstep(0.55, 0.0, wp.y - textureLod(near_h, wp.xz / NEAR + 0.5, 0.0).r); c = mix(c, vec3(0.50, 0.415, 0.335), dusty * 0.38); // sand on the hems
-	ALBEDO = c; ROUGHNESS = 1.0; vec3 n = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz); EMISSION = c * ambient(n, city_shade(wp, n).x * mix(1.0, 0.6, dusty));
+	vec3 n = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	if (!far_crowd){ // folds that fall from shoulder and belt, a little different on everyone
+		float a = atan(lp.z, lp.x); float s1 = sin(a * 7.0 + sin(lp.y * 3.1 + cu.x * 40.0) * 1.3 + cu.x * 30.0); float s2 = sin(a * 17.0 - lp.y * 4.0 + cu.z * 20.0); float deep = (vc.b < 0.5 ? 1.0 : 0.35) * smoothstep(1.62, 1.1, lp.y); float fold = (s1 * 0.65 + s2 * 0.35) * deep;
+		c *= 1.0 + 0.30 * fold; n = normalize(n + vec3(-n.z, 0.0, n.x) * cos(a * 7.0 + sin(lp.y * 3.1 + cu.x * 40.0) * 1.3 + cu.x * 30.0) * 0.55 * deep); NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
+	}
+	ALBEDO = c; ROUGHNESS = 1.0; EMISSION = c * ambient(n, city_shade(wp, n).x * mix(1.0, 0.6, dusty));
 	vec2 fin = finish(SCREEN_UV, TIME, VIEWPORT_SIZE.x / VIEWPORT_SIZE.y); EMISSION = grain_soft(EMISSION, fin); ALBEDO = grain_sun(ALBEDO, fin) * sun_seen(wp + vec3(0.0, 0.3, 0.0), vec3(0.0)); FOG = air; FOG.rgb = grain_soft(FOG.rgb, fin);
 }

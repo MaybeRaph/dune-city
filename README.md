@@ -2,7 +2,7 @@
 
 Dune-inspired city builder with a 4X layer, made in Godot 4.7. You start with a landing pad on bare rock, draw roads and paint districts, and the city grows by itself as long as there is water, work and room. Harvesters bring spice from the open desert to pay for it, until the worm hears them. Co-op and the planet map come next.
 
-**Version 0.5.0.** Playable alone from a bare camp to a capital: roads and districts, water and people, spice and the worm, six milestones, and a start menu. Still to come before 1.0: co-op for 1 to 4 players, the planet map, sound, a real name, and balancing from play.
+**Version 0.5.1.** Playable alone from a bare camp to a capital: roads and districts, water and people, spice and the worm, six milestones, and a start menu. Still to come before 1.0: co-op for 1 to 4 players, the planet map, sound, a real name, and balancing from play.
 
 The look, the reasons for it and the measured frame times are in [docs/art-direction.md](docs/art-direction.md). Game rules and the co-op plan (1 to 4 players) are in [docs/game-design.md](docs/game-design.md).
 

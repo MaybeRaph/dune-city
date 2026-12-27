@@ -2,7 +2,7 @@
 Writes game/assets/kit.glb (name_lod0 full, lod1 without parts under a pixel at 300 m, lod2 volumes and openings, lod3 far, lod4 shadows only) and game/assets/kit.json + kit_stamps.bin (roof heights).
 Every face carries its own size in metres (UV = place on the face, UV2 = face size, 0 = no worn edges), so the shader can wear the edges and
 cut real depth into openings.
-Before a version is swapped for a simpler one, the parts the simpler one lacks fold away (UV3, UV4 = how far each corner moves), so nothing pops.
+UV4 also carries what each edge of the face does (see tidy). Before a version is swapped for a simpler one, the parts the simpler one lacks fold away (UV3, UV4 = how far each corner moves), so nothing pops.
  Vertex color: r darkness, g tone, b opening depth / 4 m, a 1 = stone, 0.5 = cloth, 0.75 = metal or clay."""
 import bpy, math, random, json, os, numpy as np
 from contextlib import contextmanager
@@ -134,9 +134,10 @@ class M:
         C=[Vector((x0,y0,z+2.5)),Vector((x1,y0,z+2.38)),Vector((x0,y1,z+2.38)),Vector((x1,y1,z+2.5))]
         def taut(p,Q): f,g=(p.x-x0)/(x1-x0),(p.y-y0)/(y1-y0); q=C[0].lerp(C[1],f).lerp(C[2].lerp(C[3],f),g); return Vector((p.x,p.y,q.z-(.03 if Q[0].z<Q[2].z-9 else 0)))
         s.folds.append((1,taut))
+        s.soft=1
         for j in range(n):
             for i in range(n): a,b,c,d=P[j][i],P[j][i+1],P[j+1][i+1],P[j+1][i]; s.quad(a,b,c,d,edge=False); q=Vector((0,0,.03)); s.quad(d-q,c-q,b-q,a-q,.35,edge=False)
-        s.folds.pop(); s.mat=1.; s.tone=t; s.roof=R
+        s.soft=0; s.folds.pop(); s.mat=1.; s.tone=t; s.roof=R
 
 def extras(m,r,n):
     with m.sink(2,m.roof[4]): return _extras(m,r,n)
@@ -497,14 +498,52 @@ def hull(m,sec,edge=True,cap=0.):
     for g,sg in((G[0],-1),(G[-1],1)):
         q=g if sg>0 else g[::-1]
         for i in range(1,n-2,2): m.quad(q[0],q[i],q[i+1],q[i+2],cap,edge=False)
+def beam(m,a,b,wa,wb,ha=None,hb=None):
+    """A tapering limb from a to b: wide wa and high ha at a, wb and hb at b."""
+    a,b=Vector(a),Vector(b); d=(b-a).normalized(); s=d.cross(Vector((1,0,0))) ; s=(s if s.length>.2 else d.cross(Vector((0,1,0)))).normalized(); t=Vector((1,0,0)); t=(t-d*t.dot(d)).normalized(); ha=ha or wa; hb=hb or wb
+    P=[[p+t*(i*w/2)+s*(j*h/2) for i,j in((-1,-1),(1,-1),(1,1),(-1,1))] for p,w,h in((a,wa,ha),(b,wb,hb))]
+    if (P[0][1]-P[0][0]).cross(P[0][3]-P[0][0]).dot(d)<0: P=[q[::-1] for q in P]
+    for i in range(4): j=(i+1)%4; m.quad(P[0][i],P[0][j],P[1][j],P[1][i])
+    m.quad(*P[1]); m.quad(*P[0][::-1])
+def wheel(m,x,y,z,q,w,n=8):
+    """A round joint lying along x."""
+    P=[[Vector((X,y+math.cos((i+.5)/n*math.tau)*q,z+math.sin((i+.5)/n*math.tau)*q)) for i in range(n)] for X in(x-w,x+w)]
+    m.soft=1; [m.quad(P[0][i],P[0][(i+1)%n],P[1][(i+1)%n],P[1][i],edge=False) for i in range(n)]; m.soft=0
+    for g in(P[0][::-1],P[1]):
+        for i in range(1,n-2,2): m.quad(g[0],g[i],g[i+1],g[i+2],edge=False)
+def wrap(m,uv):
+    """Give the last face its place on the whole surface, so plates run on round a curve instead of starting anew on every facet."""
+    m.u[-4:]=uv; m.z[-4:]=[(0,0)]*4
+def lathe(m,x,y,prof,n,dark=()):
+    """Round thing turned from a profile, shaded smooth where it bends gently. dark: bands that lie in shade."""
+    G=[[Vector((x+math.cos((i+.5)/n*math.tau)*q,y+math.sin((i+.5)/n*math.tau)*q,z)) for i in range(n)] for q,z in prof]; m.soft=1
+    c=max(q for q,_ in prof)*math.tau/n; h=0.
+    for k,(A,B) in enumerate(zip(G,G[1:])):
+        e=h+math.dist(prof[k],prof[k+1])
+        for i in range(n): j=(i+1)%n; m.quad(A[i],A[j],B[j],B[i],.62 if k in dark else 0.); wrap(m,[(i*c,h),(i*c+c,h),(i*c+c,e),(i*c,e)])
+        h=e
+    m.soft=0; return G
+def disc(m,x,y,z,q,n,dark,up=True):
+    P=[Vector((x+math.cos((i+.5)/n*math.tau)*q,y+math.sin((i+.5)/n*math.tau)*q,z)) for i in range(n)]; P=P if up else P[::-1]
+    for i in range(1,n-2,2): m.quad(P[0],P[i],P[i+1],P[i+2],dark,edge=False)
+def skin(m,sec,cap=0.):
+    k=len(m.f); m.soft=1; hull(m,sec,cap=cap); m.soft=0; ring=sum((Vector(m.v[m.f[k+i][1]])-Vector(m.v[m.f[k+i][0]])).length for i in range(12))/12
+    for q in range(12*(len(sec)-1)):
+        f=k+q; i=q%12; x0,x1=m.v[4*f][0],m.v[4*f+3][0]; m.u[4*f:4*f+4]=[(x0+40,i*ring),(x0+40,(i+1)*ring),(x1+40,(i+1)*ring),(x1+40,i*ring)]; m.z[4*f:4*f+4]=[(0,0)]*4
 def lander(m,r,w,d):
     """A parked lander: one blunt, heavy mass, wide and low, its flanks cut by deep intakes. No wings, no glass, nothing pointed."""
     m.mat=.75; L=w/2; S=.50; m.tone=.14
     P=[(-L*.98,4.4,3.2,5.2),(-L*.90,5.6,2.6,6.4),(-L*.55,6.6,2.3,7.5),(-L*.10,7.0,2.2,7.7),(L*.35,6.7,2.25,7.0),(L*.68,5.7,2.45,5.9),(L*.88,4.4,2.8,4.9),(L*.95,3.3,3.1,4.4)]
-    hull(m,[(x,a,b,t,S) for x,a,b,t in P])
+    skin(m,[(x,a,b,t,S) for x,a,b,t in P])
     def wid(x):
         for (a,p,_,_),(b,q,_,_) in zip(P,P[1:]):
             if x<=b: return p+(q-p)*(x-a)/(b-a)
+    if not m.lod: # frames that stand proud of the hull
+        m.tone=.13
+        with m.fold(2,lambda p,Q: Vector((p.x,p.y*.95,4.9+(p.z-4.9)*.95))):
+            for x,hw,b0,t0 in((-L*.80,5.95,2.5,6.72),(L*.12,6.88,2.22,7.4),(L*.70,5.55,2.5,5.8)): hull(m,[(x-.3,hw+.2,b0-.1,t0+.2,S),(x+.3,hw+.2,b0-.1,t0+.2,S)])
+            if not m.plain and not m.thin:
+                m.tone=.06; [m.block(x-.2,x+.2,-2.8,2.8,7.0,8.7,(.05,.05,.52,.52)) for x in(-6.2,-4.4,-2.6)]; m.tone=.14; m.block(L*.30,L*.52,-1.6,1.6,6.2,7.35,(.3,.9,.4,.4))
     m.tone=.05; m.block(-L*.72,L*.10,-2.3,2.3,6.9,8.6,(.25,1.7,.55,.55)) # low back
     m.tone=.10; m.block(-L*.60,L*.40,-3.2,3.2,1.35,2.6,(-.4,-.7,-.3,-.3)) # keel
     for sg in(-1,1):
@@ -620,7 +659,7 @@ def cistern(m,r,w,d):
                     if i%2: continue
                     a=(i+.0)/12*math.tau; c,e=math.cos(a),math.sin(a); L=[Vector((X+c*u-e*v,e*u+c*v,k)) for u,v,k in((q*.40,-.45,z+3.2),(q*.95,-.6,z+1.9),(q*.95,.6,z+1.9),(q*.40,.45,z+3.2))]; dn=[Vector((X+c*u-e*v,e*u+c*v,z)) for u,v in((q*.46,-.45),(q*1.0,-.6),(q*1.0,.6),(q*.46,.45))]
                     m.quad(*L); m.quad(L[0],dn[0],dn[1],L[1]); m.quad(L[2],dn[2],dn[3],L[3]); m.quad(L[1],dn[1],dn[2],L[2])
-            G=[Vector((X+(v if sg>0 else -v)*0+u,-q*.90,k)) for k in(z+.7,z+1.7) for u in(-q*.22,q*.22)]
+            G=[Vector((X+u,-q*.90,k)) for k in(z+.7,z+1.7) for u in(-q*.22,q*.22)]
             with m.shut(3): m.panel(G,0,1,0,1,1.,.25,1.6)
     m.tone=.5; m.block(-x*.09,x*.09,-y*.55,y*.55,z-.1,z+4.4,(.05,.05,.35,.35),.4,.4,0,.5); m.mat=1.
     for sg in(-1,1): pipe(m,(0,sg*y*.30,z+.5),(x*.12,sg*y*.30,z+.5),.2)
@@ -721,6 +760,60 @@ def citadel(m,r,w,d):
         for i in range(6):
             with m.sink(3,-1): m.block(-15-i*.5,15+i*.5,-y-4.0-(i+1)*.75,-y-4.0-i*.75,-1,2.7-i*.45,(0,)*4,0,0,8,.6)
     m.mat=1.; kitbags(m,r,-34,-20,-y-1.0,-y-.1,8)
+DIRS=[]
+for i in range(150):
+    z=1-2*(i+.5)/150; a=i*2.399963; DIRS.append(Vector((math.cos(a)*math.sqrt(1-z*z),math.sin(a)*math.sqrt(1-z*z),z)))
+random.Random(2).shuffle(DIRS)
+NINE=[(.5,.5),(.05,.95),(.95,.95),(.5,.95),(.05,.5),(.95,.5),(.05,.05),(.95,.05),(.5,.05)]; MANY=[((i*.618034+.13)%1*.98+.01,(i*.7548777+.31)%1*.98+.01) for i in range(40)]
+def tidy(m,rims=True,below=False):
+    """Two passes over a finished model. 1: throw away every face nobody can ever see, because it is buried in its neighbours (tested by looking out from nine
+    points on it, or 40 scattered ones if it is large, also as it stands once folded). 2: note for each edge whether the stone ends there, runs on, or meets another face in an inner corner, so
+    the shader can chip the first and darken the last. Code in m.w: digits base 3 for the edges low, right, high, left; 0 ends, 1 runs on, 2 inner corner."""
+    V=[Vector(v) for v in m.v]; W=[v+o for v,o in zip(V,m.o)]; sets=[(V,BVHTree.FromPolygons(V,m.f))]; moved=[any(m.o[k].length>1e-5 for k in f) for f in m.f]
+    if any(moved): sets.append((W,BVHTree.FromPolygons(W,m.f)))
+    keep=[]; m.w=[]
+    def normal(P): return (P[2]-P[0]).cross(P[3]-P[1])
+    def seen(P,bvh):
+        n=normal(P)
+        if n.length<1e-4: return False
+        n.normalize()
+        for u,v in NINE+(MANY if max((P[1]-P[0]).length,(P[2]-P[3]).length,(P[3]-P[0]).length)>2.5 else []):
+            p=P[0].lerp(P[1],u).lerp(P[3].lerp(P[2],u),v); q=p+n*.012; low=-1. if below else -.14 if p.z>8 else .02
+            for d in DIRS:
+                if d.z>=low and d.dot(n)>.04 and bvh.ray_cast(q,d)[0] is None: return True
+        return False
+    for i,f in enumerate(m.f):
+        if any(seen([X[k] for k in f],b) for X,b in sets): keep.append(i)
+    bvh=sets[0][1]
+    for i in keep:
+        P=[V[k] for k in m.f[i]]; code=0
+        if rims and m.z[i*4][0]>0:
+            n=normal(P).normalized(); mid=sum(P,Vector())/4
+            for e in range(4):
+                a,b=P[e],P[(e+1)%4]; t=(b-a)
+                if t.length<1e-4: code+=3**e; continue
+                out=t.normalized().cross(n); out=out if out.dot(a-mid)>0 else -out; vote=[0,0,0]; r=min(.25,abs((a-mid).dot(out)))
+                for u in(.15,.5,.85):
+                    q=a.lerp(b,u)
+                    if q.z<.15 and abs(n.z)<.8 and e==0: vote[1]+=1; continue
+                    if bvh.ray_cast(q-out*r+n*.10,out,r+.22)[0]: vote[2]+=1
+                    elif bvh.ray_cast(q+out*.10+n*.10,-n,.17)[0]: vote[1]+=1
+                    else: vote[0]+=1
+                code+=vote.index(max(vote))*3**e
+        m.w.append(code)
+    k4=[j for i in keep for j in range(i*4,i*4+4)]; m.gone=len(m.f)-len(keep)
+    m.v=[m.v[j] for j in k4]; m.o=[m.o[j] for j in k4]; m.u=[m.u[j] for j in k4]; m.z=[m.z[j] for j in k4]; m.c=[m.c[i] for i in keep]; m.g=[m.g[i] for i in keep]; m.f=[tuple(range(4*i,4*i+4)) for i in range(len(keep))]
+    return m
+def smooth(me,m):
+    """Cloth and turned metal are shaded round; everything else keeps hard faces."""
+    if not any(m.g): return
+    near={}; fn_=[p.normal.copy() for p in me.polygons]; N=[]
+    for f,g in enumerate(m.g):
+        if g:
+            for v in m.f[f]: near.setdefault(key(Vector(m.v[v])),[]).append(fn_[f])
+    for f,g in enumerate(m.g):
+        for v in m.f[f]: N.append(sum((q for q in near[key(Vector(m.v[v]))] if q.dot(fn_[f])>.5),Vector()).normalized() if g else fn_[f])
+    me.normals_split_custom_set(N)
 def quiet(f):   # details too small or too flat to throw a shadow worth drawing
     def g(s,*a,**k):
         s.mute+=s.thin; o=f(s,*a,**k); s.mute-=s.thin; return o
@@ -740,28 +833,20 @@ KIT+=[("airwell",airwell,24,24,780),("greatwell",greatwell,56,44,781),("cistern"
 KIT+=[("watchtower",watchtower,24,24,784),("shiphall",shiphall,56,48,785),("citadel",citadel,96,80,786)]
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
-info=[];stamps=[];off=0;tot=0
+info=[];stamps=[];off=0;tot=0;gone=0
 for name,fn,w,d,seed in KIT:
     tris=[]
     for lod in range(5):
         m=M(lod); fn(m,random.Random(seed),w,d)
-        me=bpy.data.meshes.new(f"{name}_lod{lod}"); me.from_pydata(m.v,[],m.f); me.update()
-        if any(m.g):   # cloth is shaded round; everything else keeps hard faces
-            near={}; fn_=[p.normal.copy() for p in me.polygons]
-            for f,g in enumerate(m.g):
-                if g:
-                    for v in m.f[f]: near.setdefault(key(Vector(m.v[v])),[]).append(fn_[f])
-            N=[]
-            for f,g in enumerate(m.g):
-                for v in m.f[f]: N.append(sum((q for q in near[key(Vector(m.v[v]))] if q.dot(fn_[f])>.5),Vector()).normalized() if g else fn_[f])
-            me.normals_split_custom_set(N)
+        if lod==1: bvh=BVHTree.FromPolygons(m.v,m.f)
+        tidy(m,lod<2); gone+=m.gone; me=bpy.data.meshes.new(f"{name}_lod{lod}"); me.from_pydata(m.v,[],m.f); me.update()
+        smooth(me,m)
         ca=me.color_attributes.new("Color","FLOAT_COLOR","CORNER")
         ca.data.foreach_set("color",np.repeat(np.array(m.c,np.float32),4,axis=0).ravel())
-        for nm,src in(("UVMap",m.u),("UV2",m.z),("UV3",[(q.x,1-q.z) for q in m.o]),("UV4",[(-q.y,0) for q in m.o])): me.uv_layers.new(name=nm).data.foreach_set("uv",np.array(src,np.float32).ravel())
+        for nm,src in(("UVMap",m.u),("UV2",m.z),("UV3",[(q.x,1-q.z) for q in m.o]),("UV4",[(-q.y,1-m.w[i//4]) for i,q in enumerate(m.o)])): me.uv_layers.new(name=nm).data.foreach_set("uv",np.array(src,np.float32).ravel())
         me.color_attributes.active_color=ca; me.color_attributes.render_color_index=0
         mat=bpy.data.materials.get("stone") or bpy.data.materials.new("stone"); me.materials.append(mat)
         o=bpy.data.objects.new(me.name,me); bpy.context.collection.objects.link(o); tris.append(len(m.f)*2)
-        if lod==1: bvh=BVHTree.FromPolygons(m.v,m.f)
     nx,nz=int(np.ceil((w+6)/CELL)),int(np.ceil((d+6)/CELL)); H=np.zeros((nz,nx),np.float32)
     for j in range(nz):
         for i in range(nx):
@@ -773,3 +858,4 @@ for name,fn,w,d,seed in KIT:
     info.append(e); print("KIT",name,tris)
 bpy.ops.export_scene.gltf(filepath=os.path.join(OUT,"kit.glb"),export_yup=True,export_vertex_color="ACTIVE",export_all_vertex_colors=False,export_texcoords=True,export_materials="EXPORT")
 json.dump(dict(cell=CELL,kit=info),open(os.path.join(OUT,"kit.json"),"w")); open(os.path.join(OUT,"kit_stamps.bin"),"wb").write(b"".join(stamps))
+print("KIT faces nobody can see, left out:",gone,"of",gone+sum(sum(e["tris"]) for e in info)//2)

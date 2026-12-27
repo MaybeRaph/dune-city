@@ -15,7 +15,7 @@ var mm: MultiMesh; var cloud: MultiMeshInstance3D; var puff: Array[Dictionary] =
 func _init(m: Node) -> void:
 	main = m; skin = m.shader("machine"); skin.set_shader_parameter("wall_tex", m.tex_array(["stone", "cast"])); skin.set_shader_parameter("noise_tex", m.tex("noise")); var mesh: Dictionary = m._models("machines")
 	for k in ["harvester", "carrier", "flyer", "wing", "thumper", "hammer"]: kinds[k] = [mesh[k + "_lod0"], mesh[k + "_lod1"], mesh[k + "_lod2"]]
-	hide = m.shader("worm"); hide.set_shader_parameter("noise_tex", m.tex("noise")); hide.set_shader_parameter("wall_tex", skin.get_shader_parameter("wall_tex")); worm = MeshInstance3D.new(); worm.mesh = m._models("worm").worm; worm.material_override = hide; worm.scale = Vector3.ONE * BIG; worm.visible = false; worm.extra_cull_margin = 60.0; m.world.add_child(worm)
+	hide = m.shader("worm"); hide.set_shader_parameter("noise_tex", m.tex("noise")); hide.set_shader_parameter("wall_tex", m.tex_array(["rock", "stone"])); worm = MeshInstance3D.new(); worm.mesh = m._models("worm").worm; worm.material_override = hide; worm.scale = Vector3.ONE * BIG; worm.visible = false; worm.extra_cull_margin = 60.0; m.world.add_child(worm)
 	mm = MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true; mm.mesh = QuadMesh.new(); mm.instance_count = PUFFS; mm.visible_instance_count = 0; buf.resize(PUFFS * 16)
 	cloud = MultiMeshInstance3D.new(); cloud.multimesh = mm; cloud.material_override = m.plume_mat; cloud.custom_aabb = AABB(Vector3(-1100, -80, -900), Vector3(2200, 420, 2600)); cloud.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; m.world.add_child(cloud)
 	for i in PUFFS: puff.append({t = 1.0, long = 0.0})
@@ -50,6 +50,12 @@ func _make(k: String, look: float) -> Array:
 	for i in 3:
 		var n := MeshInstance3D.new(); n.mesh = kinds[k][i]; n.material_override = skin; n.visibility_range_begin = 0.0 if i == 0 else ENDS[i - 1]; n.visibility_range_end = ENDS[i]; n.set_instance_shader_parameter("unit", Vector4(look, 0.0, 0.0, 0.0)); n.visible = false; n.extra_cull_margin = 4.0; main.world.add_child(n); out.append(n)
 	return out
+## One of each machine side by side on open sand, for pictures.
+func zoo() -> Vector3:
+	var at := Vector3(60, 0, 620); at.y = main.land_y(at.x, at.z); var up := Vector3(0, at.y, 0)
+	_show(_make("harvester", 0.5), true, Transform3D(Basis.IDENTITY, Vector3(at.x, 0, at.z) + up)); _show(_make("carrier", 0.42), true, Transform3D(Basis.IDENTITY, Vector3(at.x + 52, 3, at.z) + up)); var f := Vector3(at.x + 8, 0, at.z + 36) + up; _show(_make("flyer", 0.42), true, Transform3D(Basis.IDENTITY, f))
+	for i in 4: var side := 1.0 if i < 2 else -1.0; var fore := 1.0 if i % 2 == 0 else -1.0; var wb := Basis(Vector3.UP, -0.22 * fore * side); wb = wb if side > 0.0 else wb * Basis(Vector3.UP, PI); _show(_make("wing", 0.42), true, Transform3D(wb, f + Vector3(1.7 * fore, 4.45, -1.2 * side)))
+	_show(_make("thumper", 0.3), true, Transform3D(Basis.IDENTITY, Vector3(at.x + 36, 0, at.z + 34) + up)); _show(_make("hammer", 0.3), true, Transform3D(Basis.IDENTITY, Vector3(at.x + 36, 6.5, at.z + 34) + up)); return Vector3(at.x, 0, at.z)
 static func _ease(x: float) -> float: x = clampf(x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x)
 static func _aim(a: float, b: float, k: float) -> float: return a + wrapf(b - a, -PI, PI) * k
 func _show(nodes: Array, on: bool, t := Transform3D.IDENTITY, walk := Vector2.ZERO) -> void:

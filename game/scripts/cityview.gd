@@ -6,7 +6,7 @@ const CAST := 112.0         # one block of shadow casters
 const ENDS := [260.0, 800.0, 1600.0, 0.0]
 const RISE := 2.6           # seconds to come up
 const SINK := 1.5
-var main: Node; var kit: Array; var index := {}; var meshes := {}; var stamps: PackedByteArray; var cell: float; var stone: ShaderMaterial; var bare: ShaderMaterial; var roofs := RoofMap.new(); var shots := {}
+var main: Node; var kit: Array; var index := {}; var meshes := {}; var stamps: PackedByteArray; var cell: float; var stone: ShaderMaterial; var stones: Array[ShaderMaterial] = []; var bare: ShaderMaterial; var roofs := RoofMap.new(); var shots := {}
 var items := {}             # id -> {k, t, rnd, sq, lift, patch}
 var groups := {}            # Vector3i(square, kind) -> {ids, mid, nodes, mms, casts}
 var stale := {}; var moving: Array[Dictionary] = []; var slots := {}; var puffs: MultiMesh; var puff_at := 0; var puff := []
@@ -14,7 +14,8 @@ var stale := {}; var moving: Array[Dictionary] = []; var slots := {}; var puffs:
 func _init(m: Node) -> void:
 	main = m; var info: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/kit.json")); kit = info.kit; cell = info.cell; stamps = FileAccess.get_file_as_bytes("res://assets/kit_stamps.bin")
 	for i in kit.size(): index[kit[i].name] = i
-	meshes = m._models("kit"); stone = m.shader("stone"); stone.set_shader_parameter("wall_tex", m.tex_array(["stone", "cast"])); stone.set_shader_parameter("noise_tex", m.tex("noise")); bare = m.shader("fold")
+	meshes = m._models("kit"); for n in ["stone", "stone_mid", "stone_far", "stone_far"]: var s: ShaderMaterial = m.shader(n); s.set_shader_parameter("wall_tex", stones[0].get_shader_parameter("wall_tex") if stones else m.tex_array(["stone", "cast"])); s.set_shader_parameter("noise_tex", m.tex("noise")); stones.append(s)
+	stone = stones[0]; bare = m.shader("fold")
 
 # ---- changes ----
 func add(id: int, k: int, t: Transform3D, rnd: float, now := true) -> void:
@@ -70,7 +71,7 @@ func _build(sq: Vector3i) -> void:
 	var g: Dictionary = groups[sq]; var k: Dictionary = kit[sq.z]; var far := _far(sq.z); var mid: Vector3 = g.mid
 	if g.nodes.is_empty():
 		for l in 4:
-			var m := _mm(meshes["%s_lod%d" % [k.name, l]]); var mi := MultiMeshInstance3D.new(); mi.multimesh = m; mi.material_override = stone; mi.position = mid
+			var m := _mm(meshes["%s_lod%d" % [k.name, l]]); var mi := MultiMeshInstance3D.new(); mi.multimesh = m; mi.material_override = stones[l]; mi.position = mid
 			var span := Vector2(0.0 if l == 0 else ENDS[l - 1] * far, ENDS[l] * far); mi.set_meta("lod", span); mi.visibility_range_begin = span.x * main.eye_k; mi.visibility_range_end = span.y * main.eye_k
 			if l < 3: mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			main.lod_nodes.append(mi); main.world.add_child(mi); g.nodes.append(mi); g.mms.append(m)
