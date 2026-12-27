@@ -8,6 +8,12 @@ The look, the reasons for it and the measured frame times are in [docs/art-direc
 
 ## Run it
 
+In a fresh copy from GitHub, prepare the art first. Run this line twice: Godot 4.7.2 drops two of the graphics programs on the first pass, and without them the buildings stay invisible.
+
+    ~/Downloads/Godot.app/Contents/MacOS/Godot --headless --path game --import
+
+Then:
+
     ~/Downloads/Godot.app/Contents/MacOS/Godot --path game
 
 | Key | Does |
