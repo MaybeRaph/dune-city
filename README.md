@@ -1,0 +1,80 @@
+# dune-city (working title)
+
+Dune-inspired city builder with a 4X layer, made in Godot 4.7. You start with a landing pad on bare rock, draw roads and paint districts, and the city grows by itself as long as there is water, work and room. Harvesters bring spice from the open desert to pay for it, until the worm hears them. Co-op and the planet map come next.
+
+**Version 0.5.0.** Playable alone from a bare camp to a capital: roads and districts, water and people, spice and the worm, six milestones, and a start menu. Still to come before 1.0: co-op for 1 to 4 players, the planet map, sound, a real name, and balancing from play.
+
+The look, the reasons for it and the measured frame times are in [docs/art-direction.md](docs/art-direction.md). Game rules and the co-op plan (1 to 4 players) are in [docs/game-design.md](docs/game-design.md).
+
+## Run it
+
+    ~/Downloads/Godot.app/Contents/MacOS/Godot --path game
+
+| Key | Does |
+|---|---|
+| WASD or arrows | Move |
+| Q, E or right drag | Turn; drag up and down to tilt |
+| Wheel or two fingers | Zoom |
+| Shift + 1 2 3 4 | Day, low sun, dust storm, night |
+| F | Fullscreen (needed for true 4K) |
+| R V | Draw a street, an avenue |
+| H I T | Paint housing, industry, trade |
+| G B C | Place an air well, a great well, a cistern |
+| P | Place a spice works (comes with a harvester, a ship and a scout flyer) |
+| O | Scout: click a spice field to find its veins and keep watch there |
+| N | Harvest: click the exact spot where a harvester should be set down |
+| K | Thumper: click the open sand to draw the worm there |
+| 1 to 9 | Go to that harvester |
+| Click the sand, or drag from a harvester | Steer the chosen harvester. Shift + click adds to its route |
+| L | Lie still, or start again (the chosen harvester, or the hunted one) |
+| U Y 0 | Place a watch tower, a ship hall, the Citadel (each opens with a later milestone) |
+| M | Milestones: what the next stage takes and brings |
+| Z | Call every harvester back, the hunted one first |
+| J | Look at the trouble the game is warning about |
+| X | Clear |
+| Click a building | Who lives or works there. On a spice works: buy harvesters. Harvesters and spice fields can be clicked too |
+| Space | Pause. People, machines, the worm and dust all hold still; you can keep building and planning |
+| Esc | Put the tool down, or open settings (new city, main menu and quit are there) |
+
+The city saves itself every minute and when you quit. To see the finished showcase city used for look and speed tests, add `-- showcase`.
+
+## Folders
+
+- `game/` the Godot project. `scripts/sim.gd` is the city's rules, `stages.gd` the milestones and `milestones.gd` their panel, `sands.gd` the rules of spice, harvesters and the worm, `desertview.gd` draws those, `marks.gd` the markers over the desert, `cityview.gd` draws it live, `builder.gd` is the toolbar, `main.gd` builds the scene; `shaders/arrakis.gdshaderinc` is the shared light.
+- `art/` scripts that generate every model, texture and terrain in Blender. No downloaded assets.
+
+| Script | Does |
+|---|---|
+| `art/build.sh [kit machines textures near far layout]` | Rebuild art. After `kit` or `machines`, run Godot once with `--headless --path game --import` |
+| `python3 art/grade.py` | Rebuild the film color tables |
+| `Blender -b -P art/people.py` | Rebuild people and palms, then import as above |
+| `art/ab.sh OLD_GAME_DIR play,bowl` | Time an older copy against this one, in turn |
+| `art/shot.sh OUT play,bowl:dust` | Save pictures at 4K |
+| `art/bench.sh mobile 2 play,bowl` | Frame times. `ablate` times each feature, `soak` is the heat test, `stress` plays like a restless player |
+| `art/rules.sh` | Tests the city's rules (`tests/rules.gd`) water and people (`tests/water.gd`), spice and the worm (`tests/desert.gd`) and milestones (`tests/stages.gd`, add `-- save=copy.save` for an older city), side by side in a few seconds |
+| `Godot --headless --path game --script res://tests/pace.gd` | How fast a patient player's town grows, day by day. Use it when changing any number |
+| `Godot --headless --path game --script res://tests/climb.gd -- days=300 seed=7 every=20` | How long a patient player needs from camp to capital. Use it when changing `stages.gd` |
+| `art/godot.sh -- bench=miles game=empty res=1600x900 rank=0 [save=copy.save]` | Plays through the milestones with real clicks and keys. `rank=0..5` sets the stage in any test |
+| `python3 art/icons.py`, `Blender -b -P art/relief.py [-- frieze\|emblem]` | Redraw the interface's glyphs, or its carvings |
+| `art/godot.sh -- bench=title game=empty res=1600x900 rank=0 save=copy.save` | Works the start menu with real clicks and keys. It writes to the save it is given, so always pass a copy |
+| `art/godot.sh -- bench=ui game=1 ticks=5200` | What the interface costs at 4K |
+| `art/godot.sh -- bench=play game=empty res=1280x720` | Uses the toolbar with real key and mouse events |
+| `art/godot.sh -- bench=desert game=empty` | Plays spice and the worm the same way: scout, set down, steer, flee, get eaten |
+| `art/godot.sh -- bench=walk game=empty res=1600x900 [save=copy.save]` | Checks that everyone has room to walk and that a pause stops them |
+| `art/godot.sh -- bench=attack game=1 ticks=3000 people=0 [dist=150] [parts=1]` | Frame times during a worm attack; `parts=1` says what each part costs |
+| `art/shot.sh OUT @0.6_0.3_330:day game=1 ticks=3000 people=0 stage=strike at=3.4` | Pictures of the desert: `stage=home`, `out`, `work`, `hunt` or `strike` |
+| `Blender -b -P art/fit.py [-- shiphall]` | Tests whether a ship clips the spice works or ship hall, with the real meshes. Run after changing either |
+| `art/godot.sh -- bench=berths game=1 ticks=3000 people=0 res=640x360` | Watches three ships for days: walls and ships must never touch |
+| `art/godot.sh -- bench=grow game=1 ticks=5200 secs=12 dist=620` | Frame times while a town grows at 8x |
+| `art/shot.sh OUT @0.35_0.6_900_0_120:day game=1 ticks=9000` | Pictures of a grown town |
+| `python3 art/gpu_clock.py 5 12` | Graphics chip clock, heat level and power. Run it beside any long test |
+| `art/ablate.sh "live shadows,no msaa"` | Milliseconds each part of the picture costs, and triangle counts |
+| `python3 art/gpu_why.py 10 60` | Which limit macOS is applying to the chip |
+| `python3 art/energy.py 10 6` | Chip watts, and processor watts per program |
+| `python3 art/power.py "no shadows,no city" 5 scale=0.5` | Watts each part of the picture costs at 60 fps |
+| `art/bench.sh mobile pops x res=960x540 mode=native people=0 grain=0 out=DIR` | Finds sudden changes when zooming. Run after changing any distance version |
+| `art/bench.sh mobile live x res=960x540 out=DIR` | Checks every frame for one-frame flashes. Run after any lighting or camera change |
+| `art/bench.sh mobile szoom x res=960x540 mode=native people=0 grain=0 out=DIR` | Shadow changes during a slow zoom; should print 0.00% |
+| `art/bench.sh mobile shadows x res=960x540 mode=native rules=game` | Looks for missing shadows from random views |
+
+Tests render 4K off-screen in a small window. Run timings alone, or they skew each other.

@@ -1,0 +1,1296 @@
+extends Node
+## Look and performance test: one rock shelf, a dense block of city, Arrakis light, frame counter.
+## After "--": shot=<view> out=<png>  |  bench=<seconds> views=a,b  |  time=<preset> res=3840x2160 scale=0.667 mode=spatial|temporal|native people=6000
+const PRESETS := {
+	"day": {el=40.0, az=293.0, sun=Color(1.0, 0.955, 0.875), e=1.62, fill=Vector3(0.088, 0.078, 0.068), bounce=Vector3(0.080, 0.063, 0.048), haze=Vector3(0.44, 0.415, 0.365), far=Vector3(0.70, 0.68, 0.615), k=Vector4(0.00030, 190.0, 0, 0), top=Vector3(0.74, 0.735, 0.68), hor=Vector3(0.84, 0.82, 0.755), disc=0.0, dust=0.26, tint=Vector3(0.62, 0.51, 0.40)},
+	"low": {el=11.0, az=256.0, sun=Color(1.0, 0.72, 0.47), e=1.75, fill=Vector3(0.082, 0.071, 0.065), bounce=Vector3(0.050, 0.034, 0.023), haze=Vector3(0.25, 0.172, 0.122), far=Vector3(0.50, 0.345, 0.240), k=Vector4(0.00042, 150.0, 0, 0), top=Vector3(0.36, 0.27, 0.21), hor=Vector3(0.60, 0.42, 0.29), disc=5.0, dust=0.34, tint=Vector3(0.48, 0.30, 0.18)},
+	"dust": {el=36.0, az=232.0, sun=Color(1.0, 0.72, 0.46), e=0.75, fill=Vector3(0.075, 0.052, 0.036), bounce=Vector3(0.035, 0.023, 0.015), haze=Vector3(0.165, 0.094, 0.052), far=Vector3(0.215, 0.125, 0.070), k=Vector4(0.00062, 260.0, 0, 0.25), top=Vector3(0.20, 0.115, 0.063), hor=Vector3(0.215, 0.125, 0.07), disc=0.0, dust=0.75, tint=Vector3(0.20, 0.115, 0.06)},
+	"night": {el=38.0, az=140.0, sun=Color(0.70, 0.86, 0.90), e=0.17, fill=Vector3(0.019, 0.025, 0.026), bounce=Vector3(0.004, 0.0045, 0.004), haze=Vector3(0.020, 0.027, 0.027), far=Vector3(0.034, 0.045, 0.043), k=Vector4(0.0003, 170.0, 0, 1.0), top=Vector3(0.010, 0.014, 0.015), hor=Vector3(0.042, 0.055, 0.052), disc=0.0, dust=0.2, tint=Vector3(0.035, 0.045, 0.043)},
+}
+## position, look-at, vertical field of view
+const VIEWS := {
+	"play": [Vector3(60, 420, 520), Vector3(-10, 0, 10), 28.0],
+	"bowl": [Vector3(520, 92, 1290), Vector3(-90, 30, 0), 30.0],
+	"residence": [Vector3(-210, 165, -170), Vector3(50, 25, -430), 34.0],
+	"desert": [Vector3(60, 120, -560), Vector3(-30, 0, 100), 34.0],
+	"wide": [Vector3(300, 900, 1250), Vector3(-20, 0, -60), 30.0],
+	"people": [Vector3(30, 9, -232), Vector3(12, 1, -275), 30.0],
+	"plaza": [Vector3(70, 26, -190), Vector3(0, 4, -285), 34.0],
+	"roofs": [Vector3(95, 62, 215), Vector3(20, 6, 90), 30.0],
+	"street": [Vector3(-10, 38, -215), Vector3(30, 14, -380), 40.0],
+}
+const CITY := 1792.0
+var off := false; var live := false # live: the player's own city; otherwise the finished showcase city that tests and pictures use
+const NEAR := 3072.0
+var args := {}; var vp: Viewport; var world: Node3D; var cam: Camera3D; var sun: DirectionalLight3D; var sky: ShaderMaterial; var dust_mat: ShaderMaterial; var hud: Label
+var lod_nodes: Array[MultiMeshInstance3D] = []; var land_nodes: Array[MeshInstance3D] = []; var eye_k := 1.0; var near_img: Image; var far_img: Image; var tops := PackedFloat32Array(); var stats := {}; var yaw := 0.13; var pitch := 0.75; var dist := 660.0; var focus := Vector3(-10, 0, 10); var preset := "day"; var t_hist: Array[float] = []
+
+func _ready() -> void:
+	for a in OS.get_cmdline_user_args():
+		var p := a.split("=", true, 1); args[p[0]] = p[1] if p.size() > 1 else "1"
+	off = args.has("shot") or args.has("bench"); live = args.has("game") or not (off or args.has("showcase"))
+	world = Node3D.new()
+	if off:
+		var w := get_window(); w.set_flag(Window.FLAG_NO_FOCUS, true); w.size = Vector2i(480, 270); w.position = DisplayServer.screen_get_position() + Vector2i(40, 80)
+		var sv := SubViewport.new(); var r: PackedStringArray = args.get("res", "3840x2160").split("x"); sv.size = Vector2i(int(r[0]), int(r[1])); sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		add_child(sv); vp = sv; var tr := TextureRect.new(); tr.texture = sv.get_texture(); tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; tr.set_anchors_preset(Control.PRESET_FULL_RECT); add_child(tr); sv.add_child(world)
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	else:
+		vp = get_viewport(); add_child(world); DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED); Engine.max_fps = 60
+	var mode: String = args.get("mode", "plain") # MetalFX ("spatial") is a little crisper but uses about 30% of all graphics power, more than drawing the city
+	vp.scaling_3d_scale = 1.0 if mode == "native" else float(args.get("scale", str(LEVELS[0])))
+	vp.scaling_3d_mode = {"spatial": Viewport.SCALING_3D_MODE_METALFX_SPATIAL, "temporal": Viewport.SCALING_3D_MODE_METALFX_TEMPORAL, "native": Viewport.SCALING_3D_MODE_BILINEAR, "plain": Viewport.SCALING_3D_MODE_BILINEAR}[mode]
+	vp.msaa_3d = {"0": Viewport.MSAA_DISABLED, "2": Viewport.MSAA_2X, "4": Viewport.MSAA_4X}[args.get("msaa", "2" if mode != "temporal" else "0")]
+	vp.positional_shadow_atlas_size = 0
+	var t0 := Time.get_ticks_msec()
+	puff_mat = shader("puff"); puff_mat.set_shader_parameter("noise_tex", tex("noise"))
+	plume_mat = shader("puff"); plume_mat.set_shader_parameter("noise_tex", tex("noise"))
+	_ground(); _city(); _tops(); _people(int(args.get("people", "6000"))); _light(); _dust(); _finish(); if not live: _palms()
+	print("BUILD ms ", Time.get_ticks_msec() - t0, " ", stats)
+	cam = Camera3D.new(); cam.near = 5.0; cam.far = 14000.0; world.add_child(cam); cam.current = true
+	apply_preset(args.get("time", "day"))
+	if args.has("shot"): _shots()
+	elif args.has("bench"): _bench()
+	else: menu(); begin(); snap = true; _orbit(); title.open(true)
+
+var tex_seen := {}
+func tex(n: String, mip := true) -> Texture2D:
+	if tex_seen.has(n): return tex_seen[n]
+	var im := Image.load_from_file(ProjectSettings.globalize_path("res://assets/%s.png" % n))
+	if mip: im.generate_mipmaps()
+	tex_seen[n] = ImageTexture.create_from_image(im); return tex_seen[n]
+func tex_array(names: Array) -> Texture2DArray:
+	var l: Array[Image] = []
+	for n in names: var im := Image.load_from_file(ProjectSettings.globalize_path("res://assets/%s.png" % n)); im.convert(Image.FORMAT_RGBA8); im.generate_mipmaps(); l.append(im)
+	var t := Texture2DArray.new(); t.create_from_images(l); return t
+func raw(n: String, size: int) -> Image: return Image.create_from_data(size, size, false, Image.FORMAT_RF, FileAccess.get_file_as_bytes("res://assets/%s.bin" % n))
+func ground_y(x: float, z: float) -> float:
+	var s := near_img.get_width() / NEAR; return near_img.get_pixel(clampi(int((x + NEAR / 2) * s), 0, 2047), clampi(int((z + NEAR / 2) * s), 0, 2047)).r
+## Terrain height anywhere, including the mountains outside the city map.
+func land_y(x: float, z: float) -> float:
+	if absf(x) < NEAR / 2 - 4 and absf(z) < NEAR / 2 - 4: return ground_y(x, z)
+	return far_img.get_pixel(clampi(int((x / 24576.0 + 0.5) * 2048), 0, 2047), clampi(int((z / 24576.0 + 0.5) * 2048), 0, 2047)).r
+## Coarse map (48 m cells) of the highest thing in each cell, land or roof, so the camera knows what it might cut into.
+const TN := 192
+const TC := 48.0
+func _tops() -> void:
+	tops.resize(TN * TN); for j in TN: for i in TN: _top(i, j)
+func _top(i: int, j: int) -> void:
+	var top := -50.0
+	for q in 16:
+		var x := (i - TN / 2 + (q % 4 + 0.5) / 4.0) * TC; var z := (j - TN / 2 + (q / 4 + 0.5) / 4.0) * TC; var h := land_y(x, z)
+		if absf(x) < CITY / 2 and absf(z) < CITY / 2: h += city.roofs.at(x, z)
+		top = maxf(top, h)
+	tops[j * TN + i] = top + 12.0
+func top_at(x: float, z: float) -> float:
+	var i := int(x / TC + TN / 2); var j := int(z / TC + TN / 2); return tops[j * TN + i] if i >= 0 and j >= 0 and i < TN and j < TN else land_y(x, z) + 60.0
+func shader(n: String) -> ShaderMaterial: var m := ShaderMaterial.new(); m.shader = load("res://shaders/%s.gdshader" % n); return m
+
+func grid(size: float, n: int, skirt: float) -> ArrayMesh:
+	var v := PackedVector3Array(); var ix := PackedInt32Array(); var m := n + 2
+	for j in m + 1: for i in m + 1:
+		var e := i == 0 or j == 0 or i == m or j == m
+		v.append(Vector3(clampf((i - 1.0) / n, 0, 1) * size - size / 2, -skirt if e else 0.0, clampf((j - 1.0) / n, 0, 1) * size - size / 2))
+	for j in m: for i in m:
+		var a := j * (m + 1) + i; ix.append_array([a, a + 1, a + m + 1, a + 1, a + m + 2, a + m + 1])
+	var arr := []; arr.resize(Mesh.ARRAY_MAX); arr[Mesh.ARRAY_VERTEX] = v; arr[Mesh.ARRAY_INDEX] = ix
+	var am := ArrayMesh.new(); am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr); return am
+
+func _ground() -> void:
+	near_img = raw("near_h", 2048); var hn := ImageTexture.create_from_image(near_img); far_img = raw("far_h", 2048); var hf := ImageTexture.create_from_image(far_img)
+	RenderingServer.global_shader_parameter_set("near_h", hn)
+	var mats := []
+	for far in 4: # near mesh in three versions, then the far land
+		var m := shader("ground"); m.set_shader_parameter("next_cell", [4.0, 8.0, 0.0, 0.0][far]); m.set_shader_parameter("fold_end", [900.0, 1900.0, 0.0, 0.0][far]); m.set_shader_parameter("h_near", hn); m.set_shader_parameter("h_far", hf); m.set_shader_parameter("n_near", tex("near_n")); m.set_shader_parameter("n_far", tex("far_n"))
+		m.set_shader_parameter("rock_tex", tex("rock")); m.set_shader_parameter("sand_tex", tex("sand")); m.set_shader_parameter("noise_tex", tex("noise")); m.set_shader_parameter("is_far", far == 3); mats.append(m); soil.append(m)
+	var lods := [[grid(256, 128, 8), 0.0, 900.0], [grid(256, 64, 10), 900.0, 1900.0], [grid(256, 32, 14), 1900.0, 0.0]]
+	var plain := shader("shadow"); plain.set_shader_parameter("h_near", hn); var coarse := grid(256, 96, 0)
+	for j in 12: for i in 12: for l in lods:
+		var mi := MeshInstance3D.new(); mi.mesh = l[0]; mi.material_override = mats[lods.find(l)]; mi.position = Vector3((i - 5.5) * 256, 0, (j - 5.5) * 256); mi.custom_aabb = AABB(Vector3(-128, -40, -128), Vector3(256, 560, 256))
+		mi.visibility_range_begin = l[1]; mi.visibility_range_end = l[2]; mi.set_meta("lod", Vector2(l[1], l[2])); land_nodes.append(mi); world.add_child(mi)
+		var part := near_img.get_region(Rect2i(clampi(int((i * 256.0) / 1.5), 0, 1877), clampi(int((j * 256.0) / 1.5), 0, 1877), 171, 171)); part.resize(24, 24, Image.INTERPOLATE_BILINEAR); var lo := 1e9; var hi := -1e9
+		for n in 576: var h := part.get_pixel(n % 24, n / 24).r; lo = minf(lo, h); hi = maxf(hi, h)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if hi - lo < 22.0: if l[1] == 0.0: mi.mesh = lods[1][0] # nearly flat sand needs no fine mesh
+		elif l[1] == 0.0: # hills throw shadows from a coarser copy
+			var ms := MeshInstance3D.new(); ms.mesh = coarse; ms.material_override = plain; ms.position = mi.position; ms.custom_aabb = mi.custom_aabb; ms.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY; world.add_child(ms); cast_hill(ms, AABB(mi.position + Vector3(-128, lo - 3.0, -128), Vector3(256, hi - lo + 6.0, 256)))
+	for j in 8: for i in 8:
+		var mi := MeshInstance3D.new(); mi.mesh = grid(3072, 96, 80); mi.material_override = mats[3]; mi.position = Vector3((i - 3.5) * 3072, 0, (j - 3.5) * 3072); mi.custom_aabb = AABB(Vector3(-1536, -160, -1536), Vector3(3072, 1400, 3072)); mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; world.add_child(mi)
+
+var soil: Array[ShaderMaterial] = []; var puff_mat: ShaderMaterial; var plume_mat: ShaderMaterial; var city: CityView; var sim: Sim; var desert: DesertView; var film_clock := 0.0
+func _city() -> void:
+	city = CityView.new(self); var ground := ImageTexture.create_from_image(near_img)
+	if live: sim = Sim.new(near_img.get_data().to_float32_array(), 2048, NEAR); start(); desert = DesertView.new(self)
+	else:
+		var n := 0
+		for it in JSON.parse_string(FileAccess.get_file_as_string(args.get("layout", "res://assets/city.json"))): n += 1; city.add(n, int(it[0]), Transform3D(Basis(Vector3.UP, int(it[4]) * PI / 2) * Basis.from_scale(Vector3(it[5], it[6], it[7])), Vector3(it[1], it[2], it[3])), it[8])
+	city.flush(); sunmap = SunMap.new(ground, city.roofs); set_lod(float(args.get("lod", "1.0"))); stats = {buildings = city.items.size(), groups = city.groups.size()}
+	if not live: set_meta("occ_a", city.roofs.soft())
+func new_cast(node: GeometryInstance3D, c: Vector2i) -> int:
+	casts.append(node); cast_box.append(AABB()); cast_from.append(Vector3.ZERO); cast_end.append(-1.0); cast_on.append(true)
+	var g: int = cast_cells.get_or_add(c, cast_cells.size()); if g == cell_box.size(): cell_box.append(AABB()); cell_list.append(PackedInt32Array())
+	cell_list[g].append(casts.size() - 1); return casts.size() - 1
+func set_cast(n: int, box: AABB, from: Vector3, end: float, c: Vector2i) -> void:
+	cast_box[n] = box; cast_from[n] = from; cast_end[n] = end; var g: int = cast_cells[c]; var all := AABB()
+	for m in cell_list[g]: if cast_end[m] > 0.0: all = cast_box[m] if all.size == Vector3.ZERO else all.merge(cast_box[m])
+	cell_box[g] = all
+
+func set_lod(k: float) -> void:
+	eye_k = k; RenderingServer.global_shader_parameter_set("eye", Vector4(cam.position.x, cam.position.y, cam.position.z, k) if cam else Vector4(0, 0, 0, k))
+	for n in lod_nodes + land_nodes: var r: Vector2 = n.get_meta("lod"); n.visibility_range_begin = r.x * k; n.visibility_range_end = r.y * k
+func _box(st: SurfaceTool, a: Vector3, b: Vector3, top := 1.0) -> void:
+	var c := (a + b) / 2; var h := (b - a) / 2; var p := []
+	for y in 2: for s in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]: p.append(Vector3(c.x + s.x * h.x * (top if y else 1.0), a.y if y == 0 else b.y, c.z + s.y * h.z * (top if y else 1.0)))
+	for f in [[0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7], [4, 5, 6, 7]]:
+		var n: Vector3 = (p[f[3]] - p[f[0]]).cross(p[f[1]] - p[f[0]]).normalized()
+		for i in [0, 1, 2, 0, 2, 3]: st.set_normal(-n if n.dot(p[f[0]] - c) < 0 else n); st.add_vertex(p[f[i]])
+const KINDS := ["robe", "cloak", "worker"]
+const CROWD_NEAR := 85.0
+const CROWD_FAR := 230.0
+var folk_cell := {}; var folk_mm := []; var folk_at := Vector3(1e9, 0, 0); var folk_dir := Vector3.ZERO
+func _roof(occ: Image, x: float, z: float) -> float: return occ.get_pixel(clampi(int((x / CITY + 0.5) * 1024), 0, 1023), clampi(int((z / CITY + 0.5) * 1024), 0, 1023)).r
+func _models(file: String) -> Dictionary:
+	var out := {}; var sc: Node = (load("res://assets/%s.glb" % file) as PackedScene).instantiate()
+	for c in sc.find_children("*", "MeshInstance3D", true, false): out[String(c.name)] = c.mesh
+	sc.free(); return out
+func _people(count: int) -> void:
+	if count == 0: return
+	var mesh := _models("people"); folk_mesh = mesh["robe_lod2"]; folk_far = shader("people"); folk_far.set_shader_parameter("far_crowd", true); var mat := shader("people")
+	for k in 6:
+		var mm := _crowd_mm(mesh["%s_lod%d" % [KINDS[k % 3], k / 3]], 420); var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; mi.material_override = mat; mi.custom_aabb = AABB(Vector3(-900, -30, -900), Vector3(1800, 120, 1800)); world.add_child(mi); folk_mm.append(mm)
+	if live: # they come with the city
+		if folk_all: for c in folk_due.keys(): _folk(c)
+		return
+	var rng := RandomNumberGenerator.new(); rng.seed = 5; var occ: Image = get_meta("occ_a"); var cells := {}; var tries := 0; var made := 0
+	while made < count and tries < count * 60:
+		tries += 1; var x: float; var z: float
+		if made < count / 10: x = 20 + rng.randfn(0, 48); z = -265 + rng.randfn(0, 22)
+		elif made < count / 4: x = -60 + rng.randf_range(-6, 6); z = rng.randf_range(170, 430)
+		else: x = rng.randf_range(-700, 700); z = rng.randf_range(-700, 470)
+		if _roof(occ, x, z) > 0.5 or ground_y(x, z) > 12 or absf(ground_y(x + 2.0, z) - ground_y(x - 2.0, z)) + absf(ground_y(x, z + 2.0) - ground_y(x, z - 2.0)) > 1.4: continue
+		var cd := Color(rng.randf(), rng.randf(), rng.randf() * rng.randf(), rng.randf()); var turn := 0.0; var fits := false
+		for t in 4: # a beat that stays clear of walls
+			turn = t * PI / 2 + rng.randfn(0, 0.12); var reach := (6.0 + cd.b * 16.0) * 0.5 + 0.6; fits = true
+			for q in [-1.0, -0.66, -0.33, 0.33, 0.66, 1.0]: if _roof(occ, x + sin(turn) * reach * q, z + cos(turn) * reach * q) > 0.5 or absf(ground_y(x + sin(turn) * reach * q, z + cos(turn) * reach * q) - ground_y(x, z)) > 1.6: fits = false
+			if fits: break
+		if not fits: cd.g = 0.1 # no room to walk: stand
+		var b := Basis(Vector3.UP, turn); var f := PackedFloat32Array([b.x.x, b.y.x, b.z.x, x, b.x.y, b.y.y, b.z.y, 0, b.x.z, b.y.z, b.z.z, z, cd.r, cd.g, cd.b, cd.a])
+		var c := Vector2i(floori(x / 224), floori(z / 224)); if not cells.has(c): cells[c] = PackedFloat32Array()
+		cells[c].append_array(f); made += 1
+	for c in cells: folk_put(c, cells[c])
+	stats.people = made
+var folk_all := false; var folk_mesh: Mesh; var folk_far: ShaderMaterial; var folk_node := {}
+## Everyone in one 224 m square, 16 numbers each. Replaces whoever was there.
+func folk_put(c: Vector2i, all: PackedFloat32Array) -> void:
+	for j in 4: for i in 4: folk_cell.erase(c * 4 + Vector2i(i, j))
+	for n in all.size() / 16: var f := all.slice(n * 16, n * 16 + 16); folk_cell.get_or_add(Vector2i(floori(f[3] / 56), floori(f[11] / 56)), []).append(f)
+	if not folk_node.has(c):
+		if all.is_empty(): return
+		var mi := MultiMeshInstance3D.new(); mi.material_override = folk_far; mi.custom_aabb = AABB(Vector3(c.x * 224 - 20, -20, c.y * 224 - 20), Vector3(264, 60, 264)); mi.visibility_range_end = 1500; world.add_child(mi); folk_node[c] = mi
+	var mm := _crowd_mm(folk_mesh, all.size() / 16); if all.size(): mm.buffer = all; mm.visible_instance_count = -1
+	folk_node[c].multimesh = mm; folk_at = Vector3(1e9, 0, 0)
+func _crowd_mm(mesh: Mesh, n: int) -> MultiMesh:
+	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true; mm.mesh = mesh; mm.instance_count = n; mm.visible_instance_count = 0; return mm
+## Hand the detailed models to the people near the camera; the simple crowd hides itself inside that circle.
+func crowd() -> void:
+	if folk_cell.is_empty() or folk_mm.is_empty(): return
+	var o := cam.position; var d := -cam.global_basis.z
+	if o.distance_squared_to(folk_at) < 4.0 and d.dot(folk_dir) > 0.9995: return
+	folk_at = o; folk_dir = d; RenderingServer.global_shader_parameter_set("crowd", Vector4(o.x, o.y, o.z, CROWD_FAR)); var buf: Array[PackedFloat32Array] = []; for k in 6: buf.append(PackedFloat32Array())
+	if o.y < CROWD_FAR + 20:
+		var c := Vector2i(floori(o.x / 56), floori(o.z / 56)); var cone := cos(minf(atan(tan(deg_to_rad(cam.fov * 0.5)) * 2.05) + 0.06, 1.4))
+		for j in range(-5, 6):
+			for i in range(-5, 6):
+				for f: PackedFloat32Array in folk_cell.get(c + Vector2i(i, j), []):
+					var to_it := Vector3(f[3] - o.x, ground_y(f[3], f[11]) - o.y, f[11] - o.z); var far := to_it.length()
+					if far > CROWD_FAR or (far > 30.0 and to_it.dot(d) < far * cone): continue
+					buf[int(f[12] * 997.0) % 3 + (0 if far < CROWD_NEAR else 3)].append_array(f)
+	for k in 6:
+		var mm: MultiMesh = folk_mm[k]; var n := mini(buf[k].size() / 16, mm.instance_count); buf[k].resize(mm.instance_count * 16); mm.buffer = buf[k]; mm.visible_instance_count = n
+func _palms() -> void:
+	var mesh := _models("palm"); var mats := [shader("prop"), shader("prop")]; mats[0].set_shader_parameter("fade_out", 330.0); mats[1].set_shader_parameter("fade_in", 270.0); var at: Array[Vector2] = []
+	for i in 11: for z in [-306.0, -226.0]: at.append(Vector2(-92.0 + i * 21.0, z))
+	for i in 9: for x in [-72.0, -48.0]: at.append(Vector2(x, 176.0 + i * 31.0))
+	for i in at.size():
+		var p := at[i]; if ground_y(p.x, p.y) > 5.0: continue
+		if _roof(get_meta("occ_a"), p.x, p.y) > 0.5: continue
+		for l in 2:
+			var mi := MeshInstance3D.new(); mi.mesh = mesh["palm_lod%d" % l]; mi.material_override = mats[l]; mi.position = Vector3(p.x, ground_y(p.x, p.y) - 0.3, p.y); mi.rotation.y = i * 1.7; mi.scale = Vector3.ONE * (0.82 + 0.05 * (i * 7 % 6)); mi.visibility_range_begin = [0, 255][l]; mi.visibility_range_end = [345, 2600][l]; world.add_child(mi)
+
+func _light() -> void:
+	sun = DirectionalLight3D.new(); sun.shadow_enabled = args.get("shadow", "1") == "1"; sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if args.get("splits", "4") == "4" else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_max_distance = 2600.0; sun.directional_shadow_split_1 = 0.36; sun.directional_shadow_fade_start = 0.9; sun.shadow_bias = 0.05; sun.shadow_normal_bias = 0.8; sun.shadow_blur = float(args.get("blur", "0.35")); RenderingServer.directional_soft_shadow_filter_set_quality(int(args.get("sq", "2"))); RenderingServer.directional_shadow_atlas_set_size(int(args.get("atlas", "4096")), true); sun.directional_shadow_pancake_size = float(args.get("pancake", "1200")); sun.directional_shadow_blend_splits = args.get("blend", "1") == "1"; world.add_child(sun)
+	var e := Environment.new(); e.background_mode = Environment.BG_SKY; sky = shader("sky"); e.sky = Sky.new(); e.sky.sky_material = sky; e.sky.radiance_size = Sky.RADIANCE_SIZE_32; e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; e.ambient_light_color = Color(0.5, 0.45, 0.38); e.ambient_light_energy = 0.35; e.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	e.fog_enabled = true; e.fog_density = 0.0; e.fog_sky_affect = 0.0; e.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	if args.get("glow", "1") == "1": _halation(e)
+	env = e; e.adjustment_enabled = args.get("grade", "1") == "1"
+	RenderingServer.global_shader_parameter_set("grain_tex", tex("grain", false)); RenderingServer.global_shader_parameter_set("film", Vector4(float(args.get("grain", "1.0")), 1.0, 1.0, 0))
+	var we := WorldEnvironment.new(); we.environment = e; world.add_child(we)
+## Light spreading inside the film: a soft, warm red-orange bleed from bright areas into the dark shapes beside them. The tint rides on Godot's own glow, so it costs nothing extra.
+func _halation(e: Environment) -> void:
+	e.glow_enabled = true; e.glow_blend_mode = {"screen": Environment.GLOW_BLEND_MODE_SCREEN, "soft": Environment.GLOW_BLEND_MODE_SOFTLIGHT, "add": Environment.GLOW_BLEND_MODE_ADDITIVE}[args.get("gmode", "screen")]
+	e.glow_intensity = float(args.get("gi", "0.30")); e.glow_strength = float(args.get("gs", "1.0")); e.glow_bloom = float(args.get("gb", "0.0")); e.glow_hdr_threshold = float(args.get("gt", "0.40")); e.glow_hdr_scale = float(args.get("gsc", "0.5"))
+	var im := Image.create(4, 4, false, Image.FORMAT_RGB8); im.fill(Color(1.0, float(args.get("gg", "0.62")), float(args.get("gbl", "0.36")))); e.glow_map = ImageTexture.create_from_image(im); e.glow_map_strength = 1.0; e.glow_normalized = false
+	for i in 7: e.set_glow_level(i, [0.0, 0.7, 1.0, 0.7, 0.4, 0.0, 0.0][i]) # tight halo first, then a wider veil
+## ---- the player's city ----
+var save_file := "user://city.save"
+var plan_tex: ImageTexture; var plan_show := 0.0; var bar: Builder; var folk_due := {}; var shade_t := 0.0; var shade_due := false; var save_t := 0.0; var light_t := 0.0
+## Where a building stands in the world. It is stretched a little to fill its plot, and sits on the lowest ground under it.
+func spot(h: Dictionary) -> Transform3D:
+	var k: Dictionary = city.kit[city.index[h.piece]]; var gap := 0.0 if h.kind >= Sim.CAMP else 0.7; var w: float = (h.w if h.q % 2 == 0 else h.d) * Sim.CELL - gap; var d: float = (h.d if h.q % 2 == 0 else h.w) * Sim.CELL - gap
+	var x: float = (h.x + h.w * 0.5) * Sim.CELL - Sim.HALF; var z: float = (h.z + h.d * 0.5) * Sim.CELL - Sim.HALF; var y := ground_y(x, z); var rx: float = h.w * 1.8; var rz: float = h.d * 1.8
+	for c in [Vector2(-rx, -rz), Vector2(rx, -rz), Vector2(-rx, rz), Vector2(rx, rz)]: y = minf(y, ground_y(x + c.x, z + c.y))
+	var tall := 1.0 if h.kind >= Sim.CAMP or h.stage == 1 else 0.88 + 0.3 * fmod(h.look * 9.7, 1.0); var s := Vector3(clampf(w / k.w, 0.8, 1.35), tall, clampf(d / k.d, 0.8, 1.35)) if h.kind < Sim.CAMP else Vector3.ONE
+	return Transform3D(Basis(Vector3.UP, h.q * PI / 2) * Basis.from_scale(s), Vector3(x, y, z))
+## Start from the bare rock and a camp, or carry on with a saved city.
+func start(saved := {}) -> void:
+	if saved.is_empty() or not sim.restore(saved): sim.start_camp()
+	if off and saved.is_empty(): sim.stage = int(args.get("rank", str(Stages.LAST))) # pictures and tests have everything open unless they ask for less
+	if args.get("game", "empty") != "empty": _demo()
+	sync(true)
+	if off: folk_all = true
+	if plan_tex == null: plan_tex = ImageTexture.create_from_image(_plan())
+	for m in soil: m.set_shader_parameter("live", 1.0); m.set_shader_parameter("plan", plan_tex)
+func _plan() -> Image: return Image.create_from_data(Sim.N, Sim.N * 5, false, Image.FORMAT_R8, sim.road + sim.zone + sim.ok + sim.near + sim.linked)
+## Bring the picture up to date with the rules.
+func sync(now := false) -> void:
+	for h in sim.removed: city.remove(h.id, now); if h.piece == "pad": city.remove(-1, now)
+	for h in sim.removed: _touched(h)
+	sim.removed.clear()
+	for id in sim.added:
+		if not sim.houses.has(id): continue
+		var h: Dictionary = sim.houses[id]; var t := spot(h); city.add(id, city.index[h.piece], t, h.look, now); _touched(h)
+		if h.piece == "pad": city.add(-1, city.index["lander"], Transform3D(Basis(Vector3.UP, 0.0), t.origin + Vector3(0, 1.35, 0)), 0.4, now)
+	sim.added.clear()
+	if sim.map_changed:
+		sim.map_changed = false; if plan_tex: plan_tex.update(_plan())
+		for j in range(-4, 4): for i in range(-4, 4): folk_due[Vector2i(i, j)] = 1
+func _touched(h: Dictionary) -> void:
+	var x0: float = h.x * Sim.CELL - Sim.HALF; var z0: float = h.z * Sim.CELL - Sim.HALF; folk_due[Vector2i(floori((x0 + h.w * 2) / 224), floori((z0 + h.d * 2) / 224))] = 1
+	if tops.size(): for j in range(floori(z0 / TC) + TN / 2, floori((z0 + h.d * 4) / TC) + TN / 2 + 1): for i in range(floori(x0 / TC) + TN / 2, floori((x0 + h.w * 4) / TC) + TN / 2 + 1): _top(i, j)
+## People walk the streets near lived-in buildings. Who stands in a cell depends only on that cell, so a change elsewhere never moves them.
+func _folk(c: Vector2i, strip := -1) -> void: # strip: only a seventh of the square, so no single frame does it all
+	var all := folk_part if strip > 0 else PackedFloat32Array(); var n := Sim.N; var x0 := (c.x + 4) * 56; var z0 := (c.y + 4) * 56 + maxi(strip, 0) * 8
+	for j in range(maxi(z0, 6), mini(z0 + (56 if strip < 0 else 8), n - 6)):
+		for i in range(maxi(x0, 6), mini(x0 + 56, n - 6)):
+			var k := j * n + i; var busy := 0.0; var walk := sim.road[k] > 0
+			if walk:
+				if not sim.linked[k]: continue
+				for s in [3, -3, 3 * n, -3 * n, 5 * n, -5]: var b := sim.built[k + s]; if b: var h: Dictionary = sim.houses[b]; busy += 0.10 if h.kind >= Sim.CAMP else (0.03 + 0.10 * h.stage) * (float(h.people) / h.homes if h.homes else sim.staff)
+			elif absi(i - 222) < 20 and absi(j - 237) < 13 and not sim.built[k] and sim.ok[k]: busy = 0.07 # the camp
+			var r := fposmod(sin(i * 12.99 + j * 78.23) * 43758.5, 1.0); var r2 := fposmod(r * 917.3, 1.0); var r3 := fposmod(r * 5113.7, 1.0)
+			if r2 >= minf(busy, 0.75): continue
+			var x := (i + r) * Sim.CELL - Sim.HALF; var z := (j + r3) * Sim.CELL - Sim.HALF; var turn := r * TAU; var cd := Color(r3, 0.25 + 0.75 * r2 / 0.75, fposmod(r * 331.7, 1.0) * 0.8, fposmod(r * 77.7, 1.0)); var found := false
+			if walk:
+				for s in ([[n, 0.0], [1, PI / 2]] if r > 0.5 else [[1, PI / 2], [n, 0.0]]):
+					var free := true; for q in [-3, -2, -1, 1, 2, 3]: free = free and sim.road[k + q * s[0]] > 0
+					if free: turn = s[1]; found = true; break
+			if not found: # around the camp, on corners and short ends: any direction with room, and a shorter beat if need be
+				for long: float in [cd.b, 0.15, 0.0]:
+					for a in 8:
+						if _clear(x, z, r * TAU + a * PI / 8, 3.6 + long * 8.0, walk): turn = r * TAU + a * PI / 8; cd.b = long; found = true; break
+					if found: break
+				if not found: continue # nowhere to walk
+			var b := Basis(Vector3.UP, turn); all.append_array([b.x.x, b.y.x, b.z.x, x, b.x.y, b.y.y, b.z.y, 0, b.x.z, b.y.z, b.z.z, z, cd.r, cd.g, cd.b, cd.a])
+	if strip >= 0 and strip < 6: folk_part = all
+	else: folk_put(c, all)
+## Room to walk this far to both sides: no walls or rock, and people on a road stay on it.
+func _clear(x: float, z: float, turn: float, reach: float, on_road: bool) -> bool:
+	var q := -reach
+	while q <= reach:
+		var i := floori((x + sin(turn) * q + Sim.HALF) / Sim.CELL); var j := floori((z + cos(turn) * q + Sim.HALF) / Sim.CELL); var k := j * Sim.N + i; q += 1.2
+		if i < 0 or j < 0 or i >= Sim.N or j >= Sim.N or sim.built[k] or not sim.ok[k] or (on_road and sim.road[k] == 0): return false
+	return true
+var folk_last := 0; var folk_part := PackedFloat32Array(); var folk_now := Vector2i.ZERO; var folk_strip := 7
+## People, machines and dust move by this clock, which stops while the game is paused. Wind in the palms and haze goes on.
+func town_clock(dt: float) -> void:
+	if live and sim and sim.speed == 0 and not (title and title.on): return
+	film_clock = fmod(film_clock + dt, 36000.0); RenderingServer.global_shader_parameter_set("town_time", film_clock)
+## Everything the living city needs each frame.
+var cost := {} # what the slowest call of each part took, for bench=grow
+func _clock(part: String, from: int) -> int:
+	var now := Time.get_ticks_usec(); if off: var c: Array = cost.get_or_add(part, [0, 0, 0]); c[0] += now - from; c[1] = maxi(c[1], now - from); c[2] += 1
+	return now
+func live_frame(dt: float) -> void:
+	var wait_ := title != null and title.on; var t := Time.get_ticks_usec(); if not wait_: sim.run(dt)
+	t = _clock("rules", t); sync(); t = _clock("sync", t); city.animate(dt); t = _clock("rise", t)
+	if city.flush(5): shade_due = true
+	t = _clock("rebuild", t); shade_t += dt; if shade_due and shade_t > 0.7 and sunmap.part.is_empty(): shade_t = 0.0; shade_due = false; sunmap.refresh(sun.global_basis.z)
+	sunmap.advance(); t = _clock("shade", t)
+	if folk_strip > 6 and not folk_due.is_empty() and folk_mesh: folk_now = folk_due.keys()[0]; folk_due.erase(folk_now); folk_strip = 0
+	if folk_strip < 7: _folk(folk_now, folk_strip); folk_strip += 1; t = _clock("people", t)
+	if absi(sim.people - folk_last) > 8 + folk_last / 8: folk_last = sim.people; for j in range(-4, 4): for i in range(-4, 4): folk_due[Vector2i(i, j)] = 1 # streets fill and empty with the city
+	desert.frame(0.0 if wait_ else dt); t = _clock("desert", t)
+	plan_show = move_toward(plan_show, 1.0 if bar and bar.tool != "" and not bar.tool in bar.DESERT else 0.0, dt * 5.0); for m in soil: m.set_shader_parameter("show_plan", plan_show); m.set_shader_parameter("land_end", sim.rank().land)
+func begin() -> void:
+	if not live: return
+	bar = Builder.new(self); add_child(bar); opt.new_city.connect(fresh_city); var s := load_city(); saved = s.has("city")
+	if saved: start_over(s.city)
+	if s.has("cam"): to = s.cam; apply_preset(s.get("light", "day"))
+	else: _home()
+	arrive(); title = Title.new(self); add_child(title); opt.title_asked.connect(func() -> void: save_city(); title.open())
+	opt.hold_back = func() -> bool: return title.on
+var title: Title; var saved := false # there is a city to carry on with
+const VIEW_YAW := 0.35 # where the start menu looks from
+## Put the camera straight where the player left it.
+func arrive() -> void: yaw = to.yaw; pitch = to.pitch; dist = to.dist; focus = to.focus; snap = true
+## True while a menu is in front, so the city takes no orders.
+func busy() -> bool: return (opt != null and opt.visible) or (title != null and title.on)
+func hud_show() -> void: if hud: hud.visible = opt.value("counter") and not (title and title.on)
+## The middle of the city, where most of it stands.
+func heart() -> Vector3:
+	var c := Vector2.ZERO; var n := 0; for id in sim.houses: c += sim.middle(sim.houses[id]); n += 1
+	return Vector3(c.x / maxi(n, 1), 0, c.y / maxi(n, 1))
+func _home() -> void: to = {yaw = 0.35, pitch = 0.58, dist = 330.0, focus = Vector3(6, 0, 82)}
+func start_over(saved := {}) -> void:
+	for id in city.items.keys(): city.remove(id, true)
+	sim = Sim.new(near_img.get_data().to_float32_array(), 2048, NEAR); start(saved); desert.reset(); plan_tex.update(_plan()); city.flush(); _tops(); shade_due = true
+func fresh_city() -> void: start_over(); _home(); saved = true; save_city()
+func save_city() -> void:
+	if not live or sim == null or bar == null or (title and title.on): return # nothing changes behind the start menu
+	var f := FileAccess.open_compressed(save_file + ".new", FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD); if f == null: return
+	f.store_var({city = sim.save(), cam = to, light = preset}); f.close(); saved = true; DirAccess.rename_absolute(save_file + ".new", save_file) # written beside the old one first, so a crash can't lose both
+func load_city() -> Dictionary:
+	var f := FileAccess.open_compressed(save_file, FileAccess.READ, FileAccess.COMPRESSION_ZSTD); if f == null: return {}
+	var v: Variant = f.get_var(); return v if v is Dictionary else {}
+func _notification(what: int) -> void: if what == NOTIFICATION_WM_CLOSE_REQUEST: save_city()
+## A planned town for tests and pictures:  game=1 ticks=9000. Built the way a player would: small air wells first, great ones once enough people live there.
+func _demo() -> void:
+	Town.plan(sim); Town.grow(sim, int(args.get("ticks", "9000")))
+	if args.has("stand"): # one of everything a later stage opens; the pictures look at the one that is named
+		sim.money += 200000.0
+		for p in ["watchtower", "shiphall", "citadel"]: var at := Town.find(sim, p); if at.x >= 0: sim.order({do = "place", piece = p, at = at})
+		Town.grow(sim, 60)
+		for h in sim.houses.values(): if h.piece == args.stand: var b := sim.middle(h); staged = Vector3(b.x, 0, b.y)
+func _dust() -> void:
+	dust_mat = shader("dust"); dust_mat.set_shader_parameter("noise_tex", tex("noise")); var rng := RandomNumberGenerator.new(); rng.seed = 3; var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true; var q := QuadMesh.new(); mm.mesh = q; mm.instance_count = 26
+	for i in 26:
+		var p := Vector3(rng.randf_range(-700, 700), 0, rng.randf_range(-480, 900)); p.y = ground_y(p.x, p.z) - 12; mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(rng.randf_range(120, 300), rng.randf_range(35, 80), 1)), p)); mm.set_instance_custom_data(i, Color(rng.randf(), rng.randf(), rng.randf(), rng.randf()))
+	var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; mi.material_override = dust_mat; mi.custom_aabb = AABB(Vector3(-1000, -50, -800), Vector3(2000, 200, 2000)); mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; world.add_child(mi)
+func _finish() -> void:
+	var cl := CanvasLayer.new(); world.add_child(cl); var g := ColorRect.new(); g.visible = args.get("overlay", "0") == "1"; g.set_anchors_preset(Control.PRESET_FULL_RECT); g.mouse_filter = Control.MOUSE_FILTER_IGNORE; var m := shader("grain"); m.set_shader_parameter("grain_tex", tex("grain", false)); m.set_shader_parameter("res", Vector2(vp.get_visible_rect().size)); g.material = m; cl.add_child(g)
+	if not args.has("shot"):
+		hud = Label.new(); cl.layer = 6; hud.add_theme_color_override("font_color", Color(Ui.SAND, 0.85)); hud.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.55)); cl.add_child(hud)
+
+var sunmap: SunMap; var store := 0.0
+## 0 = live shadow layers (close up), 1 = stored sunlight (far away). In between, the stored map fades in under the live shadows, then the live ones fade out and rest.
+func sun_store(k: float) -> void:
+	store = k; RenderingServer.global_shader_parameter_set("sun_store", smoothstep(0.0, 0.5, k)); sun.shadow_opacity = 1.0 - smoothstep(0.5, 0.95, k); sun.shadow_enabled = k < 0.97 and args.get("shadow", "1") == "1"
+var env: Environment; var luts := {}
+func lut(n: String) -> Texture3D:
+	if not luts.has(n):
+		var im := Image.load_from_file(ProjectSettings.globalize_path("res://assets/lut_%s.png" % n)); im.convert(Image.FORMAT_RGB8); var L := im.get_height(); var sl: Array[Image] = []
+		for i in L: sl.append(im.get_region(Rect2i(i * L, 0, L, L)))
+		var t := ImageTexture3D.new(); t.create(Image.FORMAT_RGB8, L, L, L, false, sl); luts[n] = t
+	return luts[n]
+func apply_preset(n: String) -> void:
+	env.adjustment_color_correction = lut(n)
+	preset = n; var p: Dictionary = PRESETS[n]; sun.rotation_degrees = Vector3(-p.el, p.az, 0); sun.light_color = p.sun; sun.light_energy = p.e; env.glow_intensity = float(args.get("gi", str({"day": 0.55, "low": 1.1, "dust": 0.8, "night": 1.7}[n]))); env.glow_hdr_threshold = float(args.get("gt", "0.40" if n != "low" else "0.28")); var d := sun.global_basis.z
+	for g in [["sky_fill", p.fill], ["bounce", p.bounce], ["haze_col", p.haze], ["haze_far", p.far], ["haze_k", p.k], ["sun_dir", d]]: RenderingServer.global_shader_parameter_set(g[0], g[1])
+	sky.set_shader_parameter("top", p.top); sky.set_shader_parameter("horizon", p.hor); sky.set_shader_parameter("sun_col", Vector3(p.sun.r, p.sun.g, p.sun.b) * minf(p.e, 1.0)); sky.set_shader_parameter("disc", p.disc); sky.set_shader_parameter("sdir", d); dust_mat.set_shader_parameter("amount", p.dust); dust_mat.set_shader_parameter("tint", p.tint); puff_mat.set_shader_parameter("tint", p.tint * 0.80); plume_mat.set_shader_parameter("tint", p.tint * Vector3(0.98, 0.90, 0.80) * (0.62 if preset == "low" else 1.0))
+	if sunmap: sunmap.update(d)
+func view(n: String) -> void: var v: Array = VIEWS[n]; cam.fov = v[2]; cam.look_at_from_position(v[0], v[1]); fit()
+## Spend shadow detail only on what the lens sees: start at the nearest thing in view, stop just past the farthest ground.
+## Never change directional_shadow_mode while running: Godot draws one frame fully in shadow when it switches (a black flash).
+func fit() -> void:
+	var down := cam.global_basis.z.y; var half := deg_to_rad(cam.fov * 0.5); var tilt := asin(clampf(down, -1, 1)); var low := tilt - half; var o := cam.position; var view_h := vp.get_visible_rect().size; var wide := atan(tan(half) * view_h.x / view_h.y)
+	var heading := atan2(-cam.global_basis.z.x, -cam.global_basis.z.z); var steep := tan(minf(tilt + half, 1.5)); var best := 1500.0
+	for k in 9:
+		var az := wide * (k - 4) / 4.0; var dx := sin(heading + az); var dz := cos(heading + az); var ca := cos(az); var r := 0.0
+		while r < 1700.0:
+			var top := top_at(o.x + dx * r, o.z + dz * r)
+			if top > o.y - r * steep: best = minf(best, maxf(r - TC, 0.0) * ca * cos(tilt) + (o.y - top) * sin(tilt)); break
+			r += 40.0
+	if desert: best = minf(best, desert.nearest(cam))
+	if float(args.get("rings", "3")) > 0.0:
+		rings(best * 0.85, (o.y + 15.0) / sin(low) if low > 0.05 else 3200.0); crowd(); sun_store(float(args.store) if args.has("store") else clampf((best - 260.0) / 160.0, 0.0, 1.0))
+		if store < 0.97: casters()
+		RenderingServer.global_shader_parameter_set("eye", Vector4(o.x, o.y, o.z, eye_k)); return
+	var st := float(args.get("sstep", "1.25")); var want := clampf(best * 0.85, 4.0, 1300.0); cam.near = pow(st, floorf(log(want) / log(st))) if st > 1.0 else want
+	var reach := (o.y + 15.0) / sin(low) if low > 0.05 else 3200.0
+	crowd(); RenderingServer.global_shader_parameter_set("eye", Vector4(o.x, o.y, o.z, eye_k))
+	var ext := maxf(reach * (1.05 if st > 1.0 else 1.15), cam.near + 200.0); layers(cam.near, minf(pow(st, ceilf(log(ext) / log(st))) if st > 1.0 else ext, 3200.0), float(args.get("k", "4.0")))
+
+var casts: Array[GeometryInstance3D] = []; var cast_box: Array[AABB] = []; var cast_from: Array[Vector3] = []; var cast_end: Array[float] = []; var cast_on: Array[bool] = []
+var cast_cells := {}; var cell_box: Array[AABB] = []; var cell_list: Array[PackedInt32Array] = []; var cell_on := PackedByteArray()
+## Which blocks throw a shadow that can land in view: their box, dragged along the sunlight down to the ground, touches the view. Godot's own version of
+## this (tighter_shadow_caster_culling) loses shadows when the near limit moves, so it is off in project.godot.
+func casters() -> void:
+	if cast_cells.is_empty(): return
+	if cell_on.size() != cell_box.size(): cell_on.resize(cell_box.size()); cell_on.fill(2)
+	var o := cam.position; var b := cam.global_basis; var ty := tan(deg_to_rad(cam.fov * 0.5)); var sz := vp.get_visible_rect().size; var tx := ty * sz.x / sz.y
+	var N: Array[Vector3] = [(b.x + b.z * tx).normalized(), (-b.x + b.z * tx).normalized(), (b.y + b.z * ty).normalized(), (-b.y + b.z * ty).normalized()] # outward: right, left, up, down
+	var A: Array[Vector3] = []; var D: Array[float] = []; var S: Array[float] = []; var sun_down := -sun.global_basis.z
+	for n in N: A.append(n.abs()); D.append(n.dot(o)); S.append(minf(n.dot(sun_down), 0.0) / maxf(-sun_down.y, 0.05))
+	for g in cell_box.size():
+		var bx := cell_box[g]; var e := bx.size * 0.5; var c := bx.position + e; var drop := maxf(c.y + e.y + 40.0, 0.0); var on := 1
+		for k in 4:
+			if N[k].dot(c) - D[k] - A[k].dot(e) + S[k] * drop > 0.0: on = 0; break
+		if on == 0 and cell_on[g] == 0: continue
+		cell_on[g] = on
+		for m in cell_list[g]:
+			var v := on == 1 and o.distance_to(cast_from[m]) < cast_end[m] * eye_k
+			if v != cast_on[m]: cast_on[m] = v; casts[m].visible = v
+
+func cast_hill(ms: MeshInstance3D, box: AABB) -> void:
+	casts.append(ms); cast_box.append(box); cast_from.append(box.get_center()); cast_end.append(3200.0); cast_on.append(true)
+	cast_cells[Vector2i(100000 + casts.size(), 0)] = cell_box.size(); cell_box.append(box); cell_list.append(PackedInt32Array([casts.size() - 1]))
+var shadow_want := 100.0; var shadow_reach := 3200.0
+## Four shadow layers that end at fixed distances: powers of `q`. Zooming out carries each spot from one layer into the next. When the nearest thing passes the end
+## of a layer, every layer moves down one place and draws exactly the map the next one drew before, so nothing jumps and nothing crawls.
+## Keep shadow_blur constant: any change with the zoom shows at the handover (bench=szoom).
+func rings(want: float, reach: float, q := 0.0) -> void:
+	shadow_want = want; shadow_reach = reach; if q == 0.0: q = float(args.get("rings", "3"))
+	var least := ceilf(log(26.9) / log(q)); var i := maxf(floorf(log(clampf(want, 4.0, 1300.0)) / log(q)), least)
+	var first := pow(q, i) if i > least else 2.5 # the lowest set starts right at the lens, so far shadows survive when something stands close
+	var used := clampi(ceili(log(minf(reach * 1.15, 2900.0)) / log(q) - i), 1, 4) if args.get("park", "1") == "1" else 4
+	# With blending on, Godot starts every later layer 10% early; start the first one early too, so the maps match exactly.
+	# Layers nobody needs are parked in the empty air before the first one, where they draw almost nothing. (Behind the last one they would draw the whole city.)
+	var z := first * 0.9; var d := []
+	for k in 4 - used: d.append(lerpf(z, first, (k + 1.0) / (4 - used)))
+	for k in used: d.append(pow(q, i + k + 1.0))
+	cam.near = z; sun.directional_shadow_max_distance = d[3]; sun.directional_shadow_split_1 = (d[0] - z) / (d[3] - z); sun.directional_shadow_split_2 = (d[1] - z) / (d[3] - z); sun.directional_shadow_split_3 = (d[2] - z) / (d[3] - z)
+
+## Two shadow layers. Each must end at least k times as far away as it starts, or parts of the picture lose their shadows (measured with bench=shadows).
+func layers(near: float, far: float, k: float) -> void:
+	var mid := maxf(sqrt(near * far), near * k); far = maxf(far, mid * k); sun.directional_shadow_max_distance = far; sun.directional_shadow_split_1 = (mid - near) / (far - near)
+
+## Bring the desert to a certain moment for a picture:  stage=home, out, work, hunt, strike or gone
+var staged := Vector3(-10, 0, 10)
+func _stage(n: String) -> void:
+	var d := sim.sands; sim.money += 9000.0; if sim.yards.is_empty(): sim.order({do = "place", piece = "spiceworks", at = Town.YARDS[0]})
+	for i in 2: sim.order({do = "rig", yard = sim.yards[0]})
+	var go := func(secs: float, stop: Callable): var t := 0.0; while t < secs and not stop.call(): live_frame(1.0 / 30.0); t += 1.0 / 30.0
+	sim.speed = 1; d.wake = 1e9; d.worm = {}; var far: Array = d.fields.duplicate(); far.sort_custom(func(a, b): return a.z < b.z)
+	var b := sim.middle(sim.houses[sim.yards[0]]); staged = Vector3(b.x, 0, b.y)
+	for r in d.rigs: r.field = 0; r.state = Sands.HOME; r.x = b.x; r.z = b.y; r.called = false; r.out = false
+	for q in d.ships: q.state = Sands.DOCKED; q.t = 0; q.rig = 0; q.near = 0; q.x = b.x; q.z = b.y
+	for q in d.flyers: q.state = Sands.IN; q.t = 0; q.job = ""; q.x = b.x; q.z = b.y
+	desert.reset()
+	if n == "home": go.call(float(args.get("wait", "4")), func(): return false); return
+	var goal: Dictionary = far[clampi(int(args.get("field", "0")), 0, far.size() - 1)]; Town.most = 3; var r: Dictionary = d.rigs[0]
+	if n in ["scout", "thump"]: # a flyer over a field whose veins it has found
+		sim.order({do = "scout", field = goal.id}); go.call(80.0, func(): return goal.seen); go.call(5.0, func(): return false); staged = Vector3(goal.x, 0, goal.z)
+		if n == "thump": sim.order({do = "thump", x = goal.x + 60.0, z = goal.z + 20.0}); go.call(40.0, func(): return d.thumpers.size() > 0); go.call(4.0, func(): return false); staged = Vector3(d.thumpers[0].x, 0, d.thumpers[0].z)
+		return
+	goal.seen = true; sim.order({do = "scout", field = goal.id}); for i in 2 if args.has("two") else 1: Town.sorties(sim, [goal])
+	go.call(7.0 if n == "out" else 90.0, func(): return n != "out" and r.state == Sands.WORK)
+	if n == "out": staged = desert.units[d.ships[0].id].last; staged.y = 0.0; return
+	var turn := [0]; var guide := func() -> bool:
+		turn[0] += 1
+		if turn[0] % 40 == 1: Town.steer(sim, r)
+		return false
+	go.call(float(args.get("dig", "26")), guide)
+	staged = Vector3(r.x, 0, r.z); if n == "work": return
+	d.noise = 5.0; d.wake = 0.1; d.rest = 0; go.call(1.0, func(): return not d.worm.is_empty()); d.worm.rig = r.id; d.worm.shy = false; d.worm.seen = true
+	var prey := d.field(r.field); go.call(80.0, func(): r.load = 0.0; r.called = false; prey.left = prey.full * 0.8; return Vector2(d.worm.x - r.x, d.worm.z - r.z).length() < (150.0 if n == "hunt" else 13.0)); staged = Vector3(r.x, 0, r.z); if n == "hunt": return
+	go.call(float(args.get("at", "3.6")), func(): return false)
+func _shots() -> void:
+	RenderingServer.viewport_set_measure_render_time(vp.get_viewport_rid(), true)
+	if args.has("stage"): _stage(args.stage)
+	for s in args.shot.split(","):
+		var b: PackedStringArray = s.split(":")
+		if b[0].begins_with("@"): var q := b[0].substr(1).split_floats("_"); _pose(q[0], q[1], q[2], Vector3(q[3], 0, q[4]) if q.size() > 4 else staged); _orbit()
+		else: view(b[0])
+		if args.has("near"): cam.near = float(args.near)
+		if args.has("smax"): sun.directional_shadow_max_distance = float(args.smax)
+		if args.has("split"): sun.directional_shadow_split_1 = float(args.split)
+		print("SHOT %s near %.0f max %.0f split %.2f" % [s, cam.near, sun.directional_shadow_max_distance, sun.directional_shadow_split_1])
+		apply_preset(b[1] if b.size() > 1 else args.get("time", "day"))
+		if args.has("size"): Ui.grow = float(args.size)
+		if args.has("bar") and bar == null: opt = Settings.new("user://settings_test.cfg"); world.add_child(opt); bar = Builder.new(self); world.add_child(bar); bar.hold("" if args.bar == "works" else args.bar); bar.set_process(false); bar.chosen = sim.yards[0] if args.bar == "works" and sim.yards.size() else 0; bar._process(0.0) if args.bar in ["", "works"] else null
+		if args.has("miles") and bar: bar.miles.open(args.miles)
+		if args.has("title"): # the start menu, over whatever city the picture shows
+			if args.has("size"): Ui.grow = float(args.size)
+			if opt == null: opt = Settings.new("user://settings_test.cfg"); world.add_child(opt); bar = Builder.new(self); world.add_child(bar)
+			saved = args.title != "new"; hud = Label.new(); title = Title.new(self); world.add_child(title); title.open(true)
+			if args.has("vy"): yaw = float(args.vy); pitch = float(args.get("vp", "0.17")); _orbit()
+		if args.has("menu") and opt == null: opt = Settings.new("user://settings_test.cfg"); world.add_child(opt); opt.open(true)
+		if args.has("rise"): sim.speed = 3; for i in int(args.rise): live_frame(1.0 / 60); await get_tree().process_frame
+		if args.has("plan"): # the planning view, with a street being drawn
+			for m in soil: m.set_shader_parameter("show_plan", 1.0); m.set_shader_parameter("land_end", sim.rank().land); m.set_shader_parameter("pv_a", Vector4(196, 220, 219, 222)); m.set_shader_parameter("pv_col", Vector4(0.9, 0.8, 0.6, 1.0))
+		for i in 14: await RenderingServer.frame_post_draw
+		var im := vp.get_texture().get_image(); im.convert(Image.FORMAT_RGB8); im.save_png("%s/%s.png" % [args.get("out", "/tmp"), args.get("name", s.replace(":", "_"))])
+	get_tree().quit()
+## Turn one thing off at a time and time the same view.
+func _ablate() -> void:
+	var only: PackedStringArray = args.get("only", "").split(",", false)
+	view(args.get("views", "play"))
+	if args.has("pose"): var q: PackedStringArray = args.pose.split("_"); _pose(float(q[0]), float(q[1]), float(q[2]), Vector3(-16, 0, 33))
+	vp.scaling_3d_scale = float(args.get("scale", "0.667"))
+	var groups := {"ground": [], "city": [], "dust": [], "people": [], "palms": [], "near": [], "casts": []}
+	for n in world.get_children():
+		if n is MultiMeshInstance3D:
+			var g := "dust" if n.material_override == dust_mat else "city" if n in lod_nodes else "casts" if n in casts else "people"; groups[g].append(n)
+			if g == "city" and n.visibility_range_begin == 0.0 and n.cast_shadow != 3: groups.near.append(n)
+		elif n is MeshInstance3D: groups["ground" if n.mesh.get_aabb().size.x > 200 else "palms"].append(n)
+	var flat := ShaderMaterial.new(); flat.shader = Shader.new(); flat.shader.code = "shader_type spatial; render_mode ambient_light_disabled, specular_disabled; void fragment(){ ALBEDO = vec3(0.5); EMISSION = vec3(0.05); }"
+	var hide := func(g: String): return func(on): for n in groups[g]: n.visible = on
+	var stone: Material = lod_nodes[0].material_override; var soil := {}; for n in groups.ground: soil[n] = n.material_override
+	var alt := func(x: String, y: String): # the stone shader with one part taken out
+		var m := stone.duplicate() as ShaderMaterial; m.shader = Shader.new(); m.shader.code = FileAccess.get_file_as_string("res://shaders/stone.gdshader").replace('#include "arrakis.gdshaderinc"', FileAccess.get_file_as_string("res://shaders/arrakis.gdshaderinc")).replace(x, y); return func(on): for n in groups.city: n.material_override = stone if on else m
+	var far0 := sun.directional_shadow_max_distance
+	var tests := {"all on": [], "no shadows": [func(on): sun.shadow_enabled = on], "no glow": [func(on): env.glow_enabled = on], "no grade": [func(on): env.adjustment_enabled = on], "no city": [hide.call("city")], "no close models": [hide.call("near")], "no ground": [hide.call("ground")], "no people": [hide.call("people")], "no palms": [hide.call("palms")], "no dust": [hide.call("dust")],
+		"flat stone": [func(on): for n in groups.city: n.material_override = stone if on else flat], "flat ground": [func(on): for n in groups.ground: n.material_override = soil[n] if on else flat],
+		"s:no aniso": [alt.call("_anisotropic", "")], "s:no stains": [alt.call("texture(noise_tex, vec2(uv.x * 0.9, uv.y * 0.07)).a", "0.5")], "s:no m2": [alt.call("texture(noise_tex, wp.xz / 53.0 + wp.y / 47.0)", "vec4(0.5)")], "s:no shade": [alt.call("city_shade3(wp, n)", "vec3(1.0, 0.0, 9.0)")], "s:no finish": [alt.call("finish(SCREEN_UV, TIME, VIEWPORT_SIZE.x / VIEWPORT_SIZE.y)", "1.0")], "s:no haze": [alt.call("haze(wp, CAMERA_POSITION_WORLD)", "vec4(0.0)")], "s:no holes": [alt.call("COLOR.b > 0.01", "false")], "s:no wall tex": [alt.call("texture(wall_tex, vec3(uv, kind < 0.42 ? 0.0 : 1.0))", "vec4(0.5)")],
+		"ground casts none": [func(on): for n in groups.ground: if n.cast_shadow == 3: n.visible = on], "harder shadows": [func(on): RenderingServer.directional_soft_shadow_filter_set_quality(2 if on else 1)],
+		"shadow map 2048": [func(on): RenderingServer.directional_shadow_atlas_set_size(4096 if on else 2048, true)], "simple city": [func(on): set_lod(1.0 if on else 0.3)], "simpler city": [func(on): set_lod(1.0 if on else 0.6)], "shadow far 3200": [func(on): sun.directional_shadow_max_distance = far0 if on else 3200.0], "scale 0.4": [func(on): vp.scaling_3d_scale = float(args.get("scale", "0.667")) if on else 0.4], "no far ground": [func(on): for n in groups.ground: if n.custom_aabb.size.x > 1000: n.visible = on], "no near ground": [func(on): for n in groups.ground: if n.custom_aabb.size.x < 1000: n.visible = on],
+		"no msaa": [func(on): vp.msaa_3d = Viewport.MSAA_2X if on else Viewport.MSAA_DISABLED], "city casts none": [func(on): for n in groups.city: if n.cast_shadow == 3 or n.has_meta("cast"): n.set_meta("cast", 1); n.visible = on]}
+	var fs: String = FileAccess.get_file_as_string("res://shaders/stone.gdshader"); var frag := fs.substr(fs.find("void fragment(){"))
+	tests["s:flat pixels"] = [alt.call(frag, "void fragment(){ ALBEDO = vec3(0.5) * wn.y; EMISSION = vec3(0.05) + air.rgb * 0.001 + vec3(rnd, big, wp.x) * 0.00001 + UV.xyx * UV2.xyy * 0.000001 + COLOR.rgb * 0.0001; }")]
+	tests["s:no fold"] = [alt.call("VERTEX += CUSTOM0.xyz * folding(vec3(INSTANCE_CUSTOM.y, 20.0, INSTANCE_CUSTOM.z), INSTANCE_CUSTOM.w);", "")]
+	tests["s:no vertex haze"] = [alt.call("air = haze(wp, CAMERA_POSITION_WORLD);", "air = vec4(0.0);")]
+	tests["empty world"] = [func(on): world.visible = on]; tests["bilinear upscale"] = [func(on): vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_METALFX_SPATIAL if on else Viewport.SCALING_3D_MODE_BILINEAR]; tests["scale 0.5"] = [func(on): vp.scaling_3d_scale = 0.667 if on else 0.5]
+	for m in ["tour", "pan", "zoom"]: tests[m] = [func(on): set_meta("move", "" if on else m)]
+	var hills: Array = groups.ground.filter(func(n): return n.cast_shadow == 3)
+	tests["shadows not redrawn"] = [func(on): for n in casts + hills: n.layers = 1 if on else 0]
+	tests["hard shadows"] = [func(on): RenderingServer.directional_soft_shadow_filter_set_quality(2 if on else 0)]
+	tests["no layer blend"] = [func(on): sun.directional_shadow_blend_splits = on]
+	tests["s:no box"] = [alt.call("if (COLOR.b > 0.01){", "if (false){")]; tests["s:plain wall"] = [alt.call("texture(wall_tex, vec3(uv, kind < 0.42 ? 0.0 : 1.0))", "vec4(0.5)")]
+	tests["no post"] = [func(on): env.glow_enabled = on; env.adjustment_enabled = on]; tests["no 3D"] = [func(on): vp.disable_3d = not on]
+	for c in [["bilinear 0.667", Viewport.SCALING_3D_MODE_BILINEAR, 0.667], ["bilinear 0.75", Viewport.SCALING_3D_MODE_BILINEAR, 0.75], ["bilinear 0.85", Viewport.SCALING_3D_MODE_BILINEAR, 0.85], ["true 4K", Viewport.SCALING_3D_MODE_BILINEAR, 1.0], ["fsr 0.667", Viewport.SCALING_3D_MODE_FSR, 0.667], ["bilinear 0.5", Viewport.SCALING_3D_MODE_BILINEAR, 0.5]]:
+		tests[c[0]] = [func(on): vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_METALFX_SPATIAL if on else c[1]; vp.scaling_3d_scale = 0.667 if on else c[2]]
+	tests["live shadows"] = [func(on): sun_store(1.0 if on else 0.0); casters()]
+	tests["lod 0.8"] = [func(on): set_lod(1.0 if on else 0.8)]; tests["lod 0.6"] = [func(on): set_lod(1.0 if on else 0.6)]
+	var tone0 := env.tonemap_mode
+	if args.has("empty"): world.visible = false
+	tests["no sky"] = [func(on): env.background_mode = Environment.BG_SKY if on else Environment.BG_COLOR]
+	tests["bare"] = [func(on): env.background_mode = Environment.BG_SKY if on else Environment.BG_COLOR; env.glow_enabled = on; env.adjustment_enabled = on; vp.msaa_3d = Viewport.MSAA_2X if on else Viewport.MSAA_DISABLED]
+	tests["no tonemap"] = [func(on): env.tonemap_mode = tone0 if on else Environment.TONE_MAPPER_LINEAR]
+	var got := {}; var order := []
+	for t in tests: if only.is_empty() or t in only: order.append(t); got[t] = []
+	for i in 30: await get_tree().process_frame
+	for g in [""] + groups.keys(): # what each group adds to the frame
+		if g != "": for n in groups[g]: n.layers = 0
+		for i in 4: await get_tree().process_frame
+		print("COUNT %-8s all %d k tri, %d draws | picture only %d k tri, %d draws" % ["scene" if g == "" else "no " + g, RenderingServer.viewport_get_render_info(vp.get_viewport_rid(), 0, 1) / 1000 + RenderingServer.viewport_get_render_info(vp.get_viewport_rid(), 1, 1) / 1000, RenderingServer.viewport_get_render_info(vp.get_viewport_rid(), 0, 2) + RenderingServer.viewport_get_render_info(vp.get_viewport_rid(), 1, 2), RenderingServer.viewport_get_render_info(vp.get_viewport_rid(), 0, 1) / 1000, RenderingServer.viewport_get_render_info(vp.get_viewport_rid(), 0, 2)])
+		if g != "": for n in groups[g]: n.layers = 1
+	if args.has("hold"): # power test (art/power.py): each case held at 60 fps with a turning camera, the full scene in between
+		tests["30 fps"] = [func(on): Engine.max_fps = 60 if on else 30]; tests["camera still"] = [func(on): set_meta("still", not on)]; tests["lightest level"] = [func(on): vp.scaling_3d_scale = 0.667 if on else 0.5; set_lod(1.0 if on else 0.55)]
+		for t in only: if t not in order: order.append(t)
+		Engine.max_fps = int(args.get("fps", "60")); var y0 := yaw; var held := 0.0
+		if not args.has("pose"): _pose(0.13, 0.75, 660, Vector3(-10, 0, 10)); y0 = yaw
+		var d0 := dist; var f0 := focus
+		order.erase("all on"); var line: Array = ["all on"]; for t in order: line.append(t); line.append("all on")
+		for t in line:
+			for f in tests[t]: f.call(false)
+			print("HOLD %s|%.2f" % [t, Time.get_unix_time_from_system()]); var end := Time.get_ticks_msec() + float(args.hold) * 1000.0
+			while Time.get_ticks_msec() < end:
+				held += get_process_delta_time(); yaw = y0 + 0.15 * sin(held * 0.7)
+				var mv: String = get_meta("move", "")
+				if mv == "tour": _tour(held + 20.0)
+				elif mv == "pan": focus = Vector3(420 * sin(held * 0.05), 0, 260 * cos(held * 0.037)); _orbit()
+				elif mv == "zoom": dist = 760 + 420 * sin(held * 0.07); _orbit()
+				elif not get_meta("still", false): _orbit()
+				await get_tree().process_frame
+			for f in tests[t]: f.call(true)
+			if get_meta("move", "") == "": dist = d0; focus = f0
+		print("HOLD end|%.2f" % Time.get_unix_time_from_system()); get_tree().quit(); return
+	for pass_ in 4: # interleaved with the full scene, so heat hits every case alike
+		for t in order:
+			for f in tests[t]: f.call(false)
+			for i in 12: await get_tree().process_frame
+			var a := Time.get_ticks_usec(); var c := 0
+			while Time.get_ticks_usec() - a < 0.45e6: await get_tree().process_frame; c += 1
+			got[t].append((Time.get_ticks_usec() - a) / 1000.0 / c)
+			for f in tests[t]: f.call(true)
+	for t in order: got[t].sort(); print("ABLATE %-18s %5.2f ms  (%.2f)" % [t, (got[t][1] + got[t][2]) / 2, (got[t][1] + got[t][2] - got["all on"][1] - got["all on"][2]) / 2])
+	get_tree().quit()
+## Play-like heat test: capped at 60, camera always moving, one line per half minute, then uncapped while hot.
+## When frames run late (a hot, fanless Mac), step internal resolution down; step back up after a calm spell.
+const LEVELS := [0.75, 0.667, 0.58, 0.5]
+const REACH := [1.0, 0.85, 0.7, 0.55] # detail distances at each level: resolution saves little when zoomed out, this still does
+var reach_t := 0.0
+var level := 0; var late_run := 0.0; var calm := 0.0; var wait := 20.0; var changes := 0
+## macOS heat level (0 normal, 1, 2...). At 2 it can cut the graphics chip to a third of its speed within seconds, so ease off before that.
+const HEAT_LEVEL := [0, 2, 3]
+var heat := 0; var heat_t := 0.0; var heat_task := -1
+func read_heat() -> void:
+	var out := []; OS.execute("/usr/bin/notifyutil", ["-g", "com.apple.system.thermalpressurelevel"], out)
+	var w: PackedStringArray = str(out[0]).strip_edges().split(" ") if out.size() else PackedStringArray(["0"]); set_deferred("heat", int(w[-1]))
+var late_ms := 18.5 # a frame slower than this counts as late
+func govern(ms: float) -> void:
+	heat_t += ms
+	if heat_t > 4000.0 and OS.get_name() == "macOS" and args.get("heat", "1") == "1" and (heat_task < 0 or WorkerThreadPool.is_task_completed(heat_task)):
+		heat_t = 0.0; if heat_task >= 0: WorkerThreadPool.wait_for_task_completion(heat_task)
+		heat_task = WorkerThreadPool.add_task(read_heat)
+	reach_t += ms
+	if reach_t > 100.0: # slide a little at a time; the folding hides it
+		reach_t = 0.0; if absf(eye_k - REACH[level]) > 0.001: set_lod(move_toward(eye_k, REACH[level], 0.01))
+	late_run = maxf(0.0, late_run + (1.0 if ms > late_ms else -0.12)); calm = calm + ms / 1000.0 if ms < late_ms else maxf(0.0, calm - 1.0); var want := level
+	if late_run > 12.0 and level < LEVELS.size() - 1: want += 1; wait = minf(wait * 1.5, 120.0)
+	elif calm > wait and level > HEAT_LEVEL[clampi(heat, 0, 2)]: want -= 1
+	if want < HEAT_LEVEL[clampi(heat, 0, 2)] and calm > 1.0: want += 1 # one step a second at most
+	if want != level: level = want; late_run = 0.0; calm = 0.0; changes += 1; vp.scaling_3d_scale = LEVELS[level]
+func _tour(q: float) -> void: yaw = 0.13 + q * 0.05; pitch = 0.62 + 0.25 * sin(q * 0.11); dist = 760 + 420 * sin(q * 0.07); focus = Vector3(420 * sin(q * 0.05), 0, 260 * cos(q * 0.037)); _orbit()
+func _soak(minutes: float) -> void:
+	if args.has("level"): level = int(args.level); vp.scaling_3d_scale = LEVELS[level]; set_lod(REACH[level]); wait = 1e9 # hold one level from the start
+	for phase in 2:
+		Engine.max_fps = 60 if phase == 0 else 0; var t := 0.0; var half := 0
+		while t < (minutes * 60 if phase == 0 else 20.0):
+			var ts: Array[float] = []; var a := Time.get_ticks_usec(); var last := a; var span := 30.0 if phase == 0 else 20.0
+			while last - a < span * 1e6:
+				var q := t + (last - a) / 1e6; _tour(q)
+				await get_tree().process_frame; var now := Time.get_ticks_usec(); ts.append((now - last) / 1000.0); last = now
+				if phase == 0: govern(ts[-1])
+			var late := 0; for x in ts: late += 1 if x > 18.5 else 0
+			ts.sort(); t += span; print("BENCH %s %5.1f min  %.1f fps  median %.2f ms  p99 %.2f  worst %.1f  late %.2f%%  scale %.2f  heat %d  changes %d" % ["60-cap" if phase == 0 else "uncapped", t / 60, ts.size() / span, ts[ts.size() / 2], ts[int(ts.size() * 0.99)], ts[-1], 100.0 * late / ts.size(), vp.scaling_3d_scale, heat, changes])
+	get_tree().quit()
+func _native(on: bool) -> void: vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR if on else Viewport.SCALING_3D_MODE_METALFX_SPATIAL; vp.scaling_3d_scale = 1.0 if on else 0.667
+## Each setting against the normal scene, alternating quickly so background load and heat cancel out.
+func _sweep() -> void:
+	var L := {"3D at 60%": func(on): vp.scaling_3d_scale = 0.6 if on else 0.667, "3D at 50%": func(on): vp.scaling_3d_scale = 0.5 if on else 0.667, "true 4K": _native, "true 4K, no msaa": func(on): _native(on); vp.msaa_3d = 0 if on else 1,
+		"no msaa": func(on): vp.msaa_3d = 0 if on else 1, "distance x0.6": func(on): set_lod(0.6 if on else 1.0), "distance x0.4": func(on): set_lod(0.4 if on else 1.0), "no shadows": func(on): sun.shadow_enabled = not on, "no glow": func(on): env.glow_enabled = not on}
+	var base := 0.0; var nb := 0; var out := {}
+	for name in L:
+		var d := 0.0
+		for q in [6.0, 42.0, 96.0]:
+			var r := [0.0, 0.0]
+			for on in 2:
+				if on: L[name].call(true)
+				_tour(q); for i in 10: await get_tree().process_frame
+				var a := Time.get_ticks_usec(); var c := 0
+				while Time.get_ticks_usec() - a < 0.45e6: await get_tree().process_frame; c += 1
+				r[on] = (Time.get_ticks_usec() - a) / 1000.0 / c
+			L[name].call(false); base += r[0]; nb += 1; d += (r[1] - r[0]) / 3.0
+		out[name] = d
+	print("BENCH sweep, normal scene %.2f ms" % (base / nb)); for k in out: print("BENCH   %-20s %+.2f ms" % [k, out[k]])
+	get_tree().quit()
+func _pose(y: float, p: float, d: float, f: Vector3) -> void: yaw = y; pitch = p; dist = d; focus = f; _orbit()
+## Move the camera in tiny steps. The picture must change just as gradually: a jump is a flicker. Black pixels mean we see inside a mountain.
+func _flick() -> void:
+	var F := Vector3(-10, 0, 10); var out: String = args.get("out", "/tmp"); var N := 70
+	var runs := {"turn far low": func(t): _pose(t * TAU, 0.22, 2100, F), "turn far": func(t): _pose(t * TAU, 0.45, 1900, F), "turn near": func(t): _pose(t * TAU, 0.5, 700, F), "tilt far": func(t): _pose(0.6, 0.12 + 1.33 * t, 2000, F), "tilt near": func(t): _pose(0.13, 0.12 + 1.33 * t, 660, F), "tilt close": func(t): _pose(2.0, 0.12 + 1.33 * t, 200, F), "zoom low": func(t): _pose(0.4, 0.2, 70.0 * pow(37.0, t), F), "zoom": func(t): _pose(0.13, 0.7, 70.0 * pow(37.0, t), F), "move": func(t): _pose(0.13, 0.4, 900, Vector3(-900 + 1800 * t, 0, 100))}
+	for n in runs:
+		var small: Array[Image] = []; var full: Array[Image] = []; var info: PackedStringArray = []
+		for i in N:
+			var t := float(i) / N; runs[n].call(t); runs[n].call(t); await RenderingServer.frame_post_draw; await RenderingServer.frame_post_draw
+			var im := vp.get_texture().get_image(); im.convert(Image.FORMAT_L8); var sm := im.duplicate(); sm.resize(120, 68, Image.INTERPOLATE_BILINEAR); small.append(sm); full.append(im); info.append("near %d far %d mode %d y %d" % [cam.near, sun.directional_shadow_max_distance, sun.directional_shadow_mode, cam.position.y])
+		var mean: Array[float] = []; var black := 0; var bi := 0
+		for i in N:
+			var d: PackedByteArray = small[i].get_data(); var m := 0.0; var b := 0
+			for v in d: m += v; b += 1 if v < 42 else 0
+			mean.append(m / d.size()); if b > black: black = b; bi = i
+		var j := []; for i in range(1, N - 2): j.append([absf(mean[i + 1] - mean[i] - 0.5 * (mean[i] - mean[i - 1] + mean[i + 2] - mean[i + 1])), i])
+		j.sort_custom(func(a, b): return a[0] > b[0]); var typ: float = j[j.size() / 2][0]; var k: int = j[0][1]
+		print("BENCH %-13s jumps %.2f %.2f %.2f (typical %.2f)  black %.1f%% at %d | %d: %s -> %s" % [n, j[0][0], j[1][0], j[2][0], typ, 100.0 * black / (120 * 68), bi, k, info[k], info[k + 1]])
+		var tag: String = n.replace(" ", "_"); full[k].save_png("%s/%s_a.png" % [out, tag]); full[k + 1].save_png("%s/%s_b.png" % [out, tag]); full[bi].save_png("%s/%s_c.png" % [out, tag])
+	get_tree().quit()
+## Are shadows missing anywhere? Each view is compared, area by area, with the same view under very cautious shadow settings.
+func _shadow_check() -> void:
+	var rules := {"as the game runs": func(): fit()}
+	for k in [1.6, 2.0, 2.5, 3.2, 4.0]: rules["ratio %.1f" % k] = func(): var o := cam.position; var tilt := asin(clampf(cam.global_basis.z.y, -1, 1)) - deg_to_rad(14.0); layers(cam.near, minf(maxf((o.y + 15.0) / sin(tilt) * 1.05 if tilt > 0.05 else 3200.0, cam.near + 200.0), 3200.0), k)
+	if args.get("rules", "all") == "game": rules = {"as the game runs": rules["as the game runs"]}
+	var bad := {}; var where := {}; var n := 0; var rng := RandomNumberGenerator.new(); rng.seed = int(args.get("seed", "3"))
+	for r in rules: bad[r] = 0; where[r] = []
+	for i in int(args.get("n", "70")):
+		n += 1; var d := 150.0 * pow(14.0, rng.randf()); var y := rng.randf() * TAU; var pi := rng.randf_range(0.2, 1.45); var f := Vector3(rng.randf_range(-600, 600), 0, rng.randf_range(-600, 400)); _pose(y, pi, d, f); _orbit(); _orbit()
+		var near0 := cam.near; var far0 := sun.directional_shadow_max_distance; var sp0 := sun.directional_shadow_split_1; rings(shadow_want * 0.5, 9999.0, 3.6); var ref := await _tiny(); var ref_im := last_im
+		for r in rules:
+			cam.near = near0; sun.directional_shadow_max_distance = far0; sun.directional_shadow_split_1 = sp0; rules[r].call(); var got := await _tiny(); var off := 0
+			for k in ref.size(): off += 1 if absi(ref[k] - got[k]) > 14 else 0
+			if off > ref.size() * 0.015:
+				bad[r] += 1
+				if args.has("out"): last_im.save_png("%s/%s_%d_got.png" % [args.out, args.get("seed", "3"), i]); ref_im.save_png("%s/%s_%d_ref.png" % [args.out, args.get("seed", "3"), i])
+				where[r].append("%d%% near %d far %d split %.2f dist %d pitch %.2f" % [100 * off / ref.size(), near0, far0, sp0, d, pi])
+	for r in rules: print("BENCH shadows %-22s wrong in %d of %d views  %s" % [r, bad[r], n, where[r].slice(0, 4)])
+	get_tree().quit()
+var last_im: Image
+func _tiny() -> PackedByteArray:
+	for k in 3: await RenderingServer.frame_post_draw
+	var im := vp.get_texture().get_image(); last_im = im.duplicate(); im.convert(Image.FORMAT_L8); im.resize(240, 135, Image.INTERPOLATE_BILINEAR); im.resize(24, 14, Image.INTERPOLATE_LANCZOS); return im.get_data()
+## Play like a restless player at 4K: drag, zoom, move, change light. Lists every stall, and how even the mouse turning is.
+func _stress(secs: float) -> void:
+	Engine.max_fps = 60; snap = false; var rng := RandomNumberGenerator.new(); rng.seed = int(args.get("seed", "1")); _orbit(); for i in 30: await get_tree().process_frame
+	var t0 := Time.get_ticks_usec(); var last := t0; var ts: Array[float] = []; var hand := 0.0; var speed := Vector2.ZERO; var change := 0.0; var bad := []; var event := ""; var raw: Array[float] = []; var got: Array[float] = []
+	while last - t0 < secs * 1e6:
+		await get_tree().process_frame; var now := Time.get_ticks_usec(); var dt := (now - last) / 1e6; last = now; var t := (now - t0) / 1e6; ts.append(dt * 1000)
+		if dt > 0.03: bad.append("%.1f s %d ms after '%s' dist %d pitch %.2f scale %.2f" % [t, dt * 1000, event, dist, pitch, vp.scaling_3d_scale])
+		var lump := 0.0
+		while hand < t: hand += 0.008 * rng.randf_range(0.6, 1.4); var r := speed * 0.008; drag(r); lump += r.x * 0.004 # a 125 Hz mouse
+		if t > change:
+			change = t + rng.randf_range(0.7, 1.6); speed = Vector2(rng.randf_range(-900, 900), rng.randf_range(-350, 350)); var c := rng.randi() % 6; event = "drag"
+			if c == 0: apply_preset(PRESETS.keys()[rng.randi() % 4]); event = "light " + preset
+			elif c < 3: zoom(rng.randf_range(0.25, 4.0)); event = "zoom"
+			elif c == 3: to.focus = Vector3(rng.randf_range(-900, 900), 0, rng.randf_range(-700, 1000)); event = "move"
+		var y0 := yaw; glide(dt); govern(dt * 1000); note_slow(dt)
+		if absf(speed.x) > 200 and t > change - 0.8 + 0.3: raw.append(lump / dt / (speed.x * 0.004)); got.append((y0 - yaw) / dt / (speed.x * 0.004))
+	var wob := func(a: Array[float]) -> float:
+		var d := 0.0; for i in range(1, a.size()): d += absf(a[i] - a[i - 1])
+		return 100.0 * d / maxi(a.size() - 1, 1)
+	ts.sort(); print("BENCH stress %d frames  %.1f fps  median %.1f  p99 %.1f  worst %.1f ms  resolution changes %d  | turning unevenness: mouse %.0f%%, camera %.0f%%" % [ts.size(), ts.size() / secs, ts[ts.size() / 2], ts[int(ts.size() * 0.99)], ts[-1], changes, wob.call(raw), wob.call(got)])
+	for b in bad.slice(0, 15): print("BENCH   stall ", b)
+	get_tree().quit()
+## Record every frame at full speed on the GPU (no waiting, so one-frame glitches survive), then compare each with a settled picture of the same view.
+func _live() -> void:
+	var rd := RenderingServer.get_rendering_device(); var out: String = args.get("out", "/tmp"); var N := 24; # more would run an 8 GB Mac out of graphics memory
+	var F := Vector3(-10, 0, 10); var src := RenderingServer.texture_get_rd_texture(vp.get_texture().get_rid()); var fm := rd.texture_get_format(src); fm.usage_bits = RenderingDevice.TEXTURE_USAGE_CAN_COPY_TO_BIT | RenderingDevice.TEXTURE_USAGE_CAN_COPY_FROM_BIT | RenderingDevice.TEXTURE_USAGE_SAMPLING_BIT; var ring: Array[RID] = []
+	for i in N: ring.append(rd.texture_create(fm, RDTextureView.new()))
+	var W := int(fm.width); var H := int(fm.height); var f8 := Image.FORMAT_RGBA8 if fm.format in [RenderingDevice.DATA_FORMAT_R8G8B8A8_UNORM, RenderingDevice.DATA_FORMAT_R8G8B8A8_SRGB] else Image.FORMAT_RGBAH
+	if fm.format == RenderingDevice.DATA_FORMAT_A2B10G10R10_UNORM_PACK32: print("BENCH 10-bit target")
+	var scales := [0.667, 0.6, 0.54, 0.5]
+	var runs := {"tilt slow": func(i): _pose(0.13, 0.2 + 0.7 * i / (N * 3), 660, F), "tilt fast": func(i): _pose(0.13, 0.5 + 0.38 * sin(i * 0.35), 660, F), "tilt far": func(i): _pose(0.6, 0.5 + 0.38 * sin(i * 0.2), 1900, F), "tilt close": func(i): _pose(2.0, 0.5 + 0.38 * sin(i * 0.2), 200, F), "across the switch": func(i): _pose(0.13, 0.40 if i % 2 else 0.30, 660, F), "scale changes": func(i): vp.scaling_3d_scale = scales[(i / 6) % 4]; _pose(0.13, 0.55, 660, F)}
+	for n in runs:
+		var only: String = args.get("only", ""); if only != "" and not n in only.split(","): continue
+		var cnt := 0; var top := [-1.0, 0, null, null]; var ts: Array[float] = []; var modes := 0
+		for lap in 3:
+			var at := func(i: int): runs[n].call(i + lap * N)
+			vp.scaling_3d_scale = 0.667; at.call(0); for i in 8: await get_tree().process_frame
+			var pm := sun.directional_shadow_mode; var last := Time.get_ticks_usec()
+			for i in N:
+				at.call(i); if sun.directional_shadow_mode != pm: modes += 1; pm = sun.directional_shadow_mode
+				await RenderingServer.frame_post_draw; src = RenderingServer.texture_get_rd_texture(vp.get_texture().get_rid()); rd.texture_copy(src, ring[i], Vector3.ZERO, Vector3.ZERO, Vector3(W, H, 1), 0, 0, 0, 0); var now := Time.get_ticks_usec(); ts.append((now - last) / 1000.0); last = now
+				await get_tree().process_frame
+			for i in N:
+				at.call(i); for k in 3: await RenderingServer.frame_post_draw
+				var ref := vp.get_texture().get_image(); ref.convert(Image.FORMAT_L8); var im := Image.create_from_data(W, H, false, f8, rd.texture_get_data(ring[i], 0)); im.convert(Image.FORMAT_L8)
+				var a := ref.duplicate(); a.resize(96, 54, Image.INTERPOLATE_BILINEAR); var b := im.duplicate(); b.resize(96, 54, Image.INTERPOLATE_BILINEAR); var da: PackedByteArray = a.get_data(); var db: PackedByteArray = b.get_data(); var bad := 0; for q in da.size(): bad += 1 if absi(da[q] - db[q]) > 22 else 0
+				var pc := 100.0 * bad / da.size(); cnt += 1 if pc > 2.0 else 0
+				if pc > top[0]: top = [pc, i + lap * N, im, ref]
+		ts.sort(); print("BENCH %-18s wrong frames %d of %d, worst %.1f%% of the picture (frame %d) | shadow switches %d | frame median %.1f worst %.1f ms" % [n, cnt, N * 3, top[0], top[1], modes, ts[ts.size() / 2], ts[-1]])
+		var tag: String = n.replace(" ", "_"); top[2].save_png("%s/%s_live.png" % [out, tag]); top[3].save_png("%s/%s_settled.png" % [out, tag])
+	for r in ring: rd.free_rid(r)
+	get_tree().quit()
+## Hold the camera still and slide every detail distance outward in half-percent steps, as a slow zoom would.
+## A pop is a spike: one step that changes far more than the usual step. Run with people=0 grain=0.
+## Hold the camera and slide from live shadows to stored ones and back: the change per step, and any frame darker or lighter than both ends (a flash).
+func _store_check() -> void:
+	Engine.time_scale = 0.0; var out: String = args.get("out", "/tmp")
+	for c in [["day", 0.5, 420.0], ["low", 1.9, 420.0], ["night", 4.0, 420.0]]:
+		apply_preset(c[0]); _pose(c[1], 0.6, c[2], Vector3(-10, 0, 10)); snap = true; args["store"] = "0"; _orbit(); for i in 12: await RenderingServer.frame_post_draw
+		var prev := PackedByteArray(); var first := PackedByteArray(); var worst := 0.0; var lo := 999.0; var hi := 0.0; var end0 := 0.0; var end1 := 0.0; var total := 0.0; var warm := 0
+		for n in 82:
+			var k := n / 40.0 if n <= 40 else (81 - n) / 40.0; args["store"] = str(k); _orbit(); await RenderingServer.frame_post_draw # every frame, with no time to settle
+			var g := vp.get_texture().get_image(); g.convert(Image.FORMAT_L8); g.resize(960, 540, Image.INTERPOLATE_BILINEAR); var a := g.get_data(); var sum := 0.0; var bad := 0
+			for q in range(0, a.size(), 3): sum += a[q]
+			sum /= a.size() / 3.0
+			if n == 0: first = a; end0 = sum; g.save_png("%s/store_%s_live.png" % [out, c[0]])
+			if n == 41: end1 = sum; g.save_png("%s/store_%s_kept.png" % [out, c[0]])
+			if n > 0:
+				for q in range(0, a.size(), 3): bad += 1 if absi(a[q] - prev[q]) > 14 else 0
+				worst = maxf(worst, 300.0 * bad / a.size())
+			if n == 41:
+				for q in range(0, a.size(), 3): warm += 1 if absi(a[q] - first[q]) > 14 else 0
+			prev = a; lo = minf(lo, sum); hi = maxf(hi, sum)
+		print("STORE %-6s ends %.1f and %.1f, range on the way %.1f to %.1f | largest step %.2f%% of the picture | live against stored %.1f%%" % [c[0], end0, end1, lo, hi, worst, 300.0 * warm / first.size()])
+	get_tree().quit()
+func _pops() -> void:
+	Engine.time_scale = 0.0; var out: String = args.get("out", "/tmp")
+	for d in [250.0, 660.0, 1300.0]:
+		_pose(0.5, 0.5, d, Vector3(-10, 0, 10)); snap = true; _orbit(); var prev: PackedByteArray; var pi: Image; var steps: Array[float] = []; var top := [-1.0, null, null]
+		for n in 46:
+			set_lod(pow(1.005, n)); for j in 3: await RenderingServer.frame_post_draw
+			var g := vp.get_texture().get_image(); g.convert(Image.FORMAT_L8); var a := g.get_data(); var bad := 0
+			if n > 0:
+				for q in a.size(): if absi(a[q] - prev[q]) > 14: bad += 1
+				var pc := 100.0 * bad / a.size(); steps.append(pc); if pc > top[0]: top = [pc, pi, g]
+			prev = a; pi = g
+		var o := steps.duplicate(); o.sort(); print("BENCH pops from %d m: largest step %.2f%% of the picture, usual step %.3f%%, total %.1f%%" % [d, o[-1], o[o.size() / 2], o.reduce(func(x, y): return x + y)]); top[1].save_png("%s/pop%d_a.png" % [out, d]); top[2].save_png("%s/pop%d_b.png" % [out, d])
+	get_tree().quit()
+## Hold the camera still and give the shadows the ranges a slow zoom would. Only shadows change, so every change is one the eye should not see.
+func _shadow_zoom() -> void:
+	Engine.time_scale = 0.0; var out: String = args.get("out", "/tmp"); var tag: String = args.get("tag", "x")
+	for c in ([[float(args.one), 0.5]] if args.has("one") else [[100.0, 0.45], [180.0, 0.45], [420.0, 0.5], [900.0, 0.55], [1700.0, 0.5]]):
+		var R := []; snap = true
+		for n in 41: _pose(0.5, c[1], c[0] * pow(1.005, n - 20), Vector3(-10, 0, 10)); _orbit(); R.append([cam.near, sun.directional_shadow_max_distance, sun.directional_shadow_split_1, sun.directional_shadow_split_2, sun.directional_shadow_split_3, sun.shadow_blur])
+		_pose(0.5, c[1], c[0], Vector3(-10, 0, 10)); _orbit(); var prev: PackedByteArray; var pi: Image; var steps: Array[float] = []; var top := [-1.0, null, null]; var amount := 0.0
+		for q in R:
+			cam.near = q[0]; sun.directional_shadow_max_distance = q[1]; sun.directional_shadow_split_1 = q[2]; sun.directional_shadow_split_2 = q[3]; sun.directional_shadow_split_3 = q[4]; sun.shadow_blur = q[5]; for j in 2: await RenderingServer.frame_post_draw
+			var g := vp.get_texture().get_image(); g.convert(Image.FORMAT_L8); var a := g.get_data(); var bad := 0; var tot := 0
+			if prev.size():
+				for i in a.size():
+					var e := absi(a[i] - prev[i]); tot += e; if e > 14: bad += 1
+				var pc := 100.0 * bad / a.size(); steps.append(pc); amount = maxf(amount, float(tot) / a.size()); if pc > top[0]: top = [pc, pi, g]
+			prev = a; pi = g
+		var o := steps.duplicate(); o.sort(); print("BENCH shadow zoom %4d m  largest step %.2f%%  usual %.3f%%  total %.1f%%  biggest brightness change %.2f  | near %d far %d split at %d" % [c[0], o[-1], o[o.size() / 2], o.reduce(func(x, y): return x + y), amount, R[20][0], R[20][1], R[20][0] + (R[20][1] - R[20][0]) * R[20][2]])
+		top[1].save_png("%s/%s_%d_a.png" % [out, tag, c[0]]); top[2].save_png("%s/%s_%d_b.png" % [out, tag, c[0]])
+	get_tree().quit()
+## Time camera positions from slow_moments.log. bench=replay log=FILE [full=1 for the real screen]
+func _replay() -> void:
+	var rx := RegEx.create_from_string("^([\\d.]+) s +(\\d+) ms +(\\w+) +yaw ([-\\d.]+) pitch ([-\\d.]+) dist (\\d+) focus ([-\\d]+),([-\\d]+)"); var L := []; var last := -9.0
+	for line in FileAccess.get_file_as_string(args.log).split("\n"):
+		var m := rx.search(line)
+		if m and float(m.get_string(1)) - last > 0.35: last = float(m.get_string(1)); L.append(m)
+	if args.get("full", "0") == "1": get_window().mode = Window.MODE_FULLSCREEN; get_window().grab_focus(); for i in 90: await get_tree().process_frame
+	for st in [[0.667, 1.0], [0.5, 1.0], [0.5, 0.55], [0.5, 1.0], [0.5, 0.55]]:
+		var sc: float = st[0]; set_lod(st[1]); vp.scaling_3d_scale = sc; var out := []; var sum := 0.0
+		for m in L:
+			if m.get_string(3) != preset: apply_preset(m.get_string(3))
+			_pose(float(m.get_string(4)), float(m.get_string(5)), float(m.get_string(6)), Vector3(float(m.get_string(7)), 0, float(m.get_string(8)))); for i in 10: await get_tree().process_frame
+			var a := Time.get_ticks_usec(); var c := 0
+			while Time.get_ticks_usec() - a < 0.6e6: await get_tree().process_frame; c += 1
+			sum += (Time.get_ticks_usec() - a) / 1000.0 / c; out.append("%s:%.1f" % [m.get_string(2), (Time.get_ticks_usec() - a) / 1000.0 / c])
+		print("BENCH replay 3D %d%%  detail reach %.2f  avg %.2f ms  then:now ms  %s" % [roundi(sc * 100), st[1], sum / L.size(), " ".join(out)])
+	get_tree().quit()
+## Time hundreds of camera positions, at 4K, to find any slow one.
+func _poses() -> void:
+	var all := []
+	for d in [70, 150, 350, 900, 1700, 2600]:
+		for p in [0.12, 0.3, 0.7, 1.4]:
+			for y in 5:
+				for f in [Vector3(-10, 0, 10), Vector3(700, 0, -600), Vector3(-800, 0, 900)]:
+					_pose(y * TAU / 5 + 0.2, p, d, f); _orbit(); var first := Time.get_ticks_usec(); await get_tree().process_frame; await get_tree().process_frame; var a := Time.get_ticks_usec(); for i in 5: await get_tree().process_frame
+					all.append([(Time.get_ticks_usec() - a) / 5000.0, (a - first) / 2000.0, "d %d p %.2f y %d f %d  near %d far %d mode %d" % [d, p, y, f.x, cam.near, sun.directional_shadow_max_distance, sun.directional_shadow_mode]])
+	all.sort_custom(func(a, b): return a[0] > b[0]); var sum := 0.0; for x in all: sum += x[0]
+	print("BENCH %d poses  avg %.1f ms" % [all.size(), sum / all.size()]); for i in 14: print("BENCH   %.1f ms (just after the jump %.1f)  %s" % all[i])
+	all.sort_custom(func(a, b): return a[1] > b[1]); for i in 5: print("BENCH   first frames %.1f ms, then %.1f  %s" % [all[i][1], all[i][0], all[i][2]])
+	get_tree().quit()
+## Works the settings menu with real clicks and keys, and checks that each choice takes effect and is remembered.
+func _menu_check() -> void:
+	var f := "user://settings_test.cfg"; DirAccess.remove_absolute(f); menu(f); var w := get_window(); var bad := []; var ok := func(what: String, good: bool) -> void: print("MENU %s  %s" % ["ok  " if good else "FAIL", what]); if not good: bad.append(what)
+	var key := func(c: Key) -> void: for d in [true, false]: var e := InputEventKey.new(); e.keycode = c; e.pressed = d; w.push_input(e)
+	ok.call("starts closed, on Auto and Unlimited", not opt.visible and opt.value("res") == 0 and opt.value("fps") == 0 and auto_res and cap == 0)
+	key.call(KEY_ESCAPE); await get_tree().process_frame; await get_tree().process_frame; ok.call("Esc opens it", opt.visible)
+	var r2 := opt.panel.get_global_rect(); ok.call("fits a small window", get_viewport().get_visible_rect().encloses(r2))
+	for row in Settings.ROWS:
+		if row[0] == "window": continue
+		for j in row[2].size():
+			var b: Button = opt.cells[row[0]][j]; var at := b.get_global_rect().get_center()
+			for d in [true, false]: var e := InputEventMouseButton.new(); e.button_index = MOUSE_BUTTON_LEFT; e.pressed = d; e.position = at; e.global_position = at; w.push_input(e)
+			await get_tree().process_frame; var good: bool = opt.pick[row[0]] == j; var note := ""
+			if row[0] == "res": good = good and is_equal_approx(vp.scaling_3d_scale, LEVELS[level] if j == 0 else row[3][j] / 2160.0) and auto_res == (j == 0); note = "3D %d%%" % roundi(vp.scaling_3d_scale * 100)
+			if row[0] == "size": await get_tree().process_frame; await get_tree().process_frame; good = good and Ui.grow == row[3][j] and get_viewport().get_visible_rect().encloses(opt.panel.get_global_rect()); note = "panel %d wide" % opt.panel.size.x
+			if row[0] == "counter": good = good and hud.visible == row[3][j]
+			if row[0] == "fps":
+				Engine.max_fps = cap; for i in 5: await get_tree().process_frame
+				var t := Time.get_ticks_usec(); var n := 0
+				while Time.get_ticks_usec() - t < 1000000: await get_tree().process_frame; n += 1
+				var got := n * 1000000.0 / (Time.get_ticks_usec() - t); note = "%.0f fps measured" % got; good = good and cap == row[3][j] and (cap == 0 or got < cap * 1.04)
+			ok.call("%s: %s  %s" % [row[1], row[2][j], note], good)
+	opt.row = 2; opt.choose(2, 1); key.call(KEY_RIGHT); ok.call("right arrow: 60 to 120", cap == 120); key.call(KEY_LEFT); key.call(KEY_LEFT); key.call(KEY_LEFT); ok.call("left arrow stops at 30", cap == 30)
+	key.call(KEY_UP); ok.call("up arrow moves to Resolution", opt.row == 1); key.call(KEY_LEFT); key.call(KEY_LEFT); ok.call("Resolution 1620p by keyboard", is_equal_approx(vp.scaling_3d_scale, 0.75) and not auto_res)
+	var again := Settings.new(f); ok.call("remembered after a restart", again.value("fps") == 30 and again.value("res") == 1620); again.free()
+	key.call(KEY_ESCAPE); ok.call("Esc closes it", not opt.visible)
+	# A stand-in for macOS: a slide takes 0.8 s, resizes the window on the way, and any request during it is lost and breaks the picture.
+	var mac := {full = false, slide = 0.0, to = false, asked = 0, broken = false}; win_full = func() -> bool: return mac.full
+	var slide := func(full: bool) -> void:
+		if mac.slide > 0.0: mac.broken = true
+		else: mac.slide = 0.8; mac.to = full
+	win_set = func(full: bool) -> void: mac.asked += 1; slide.call(full)
+	var pass_time := func(secs: float) -> void:
+		for i in int(secs * 60):
+			if mac.slide > 0.0: 
+				mac.slide -= 1.0 / 60; if mac.slide <= 0.0: mac.full = mac.to
+				if i % 16 == 0 or mac.slide <= 0.0: get_window().size_changed.emit(); await get_tree().process_frame
+			mind_window(1.0 / 60)
+	win_want = -1; win_wait = 0.0; await pass_time.call(2.0); mac.asked = 0; slide.call(true); await pass_time.call(4.0); ok.call("the green button: the menu shows Fullscreen, nothing is asked of macOS", opt.value("window") == true and mac.asked == 0 and mac.full)
+	for j in 5: opt.choose(1, j); await pass_time.call(0.3)
+	opt.choose(1, 0); await pass_time.call(4.0); ok.call("choosing Auto and every other resolution leaves fullscreen alone", mac.asked == 0 and mac.full and auto_res and not mac.broken)
+	opt.choose(0, 1); await pass_time.call(4.0); ok.call("Window leaves fullscreen, once", mac.asked == 1 and not mac.full and opt.value("window") == false)
+	opt.choose(0, 0); await pass_time.call(0.2); opt.choose(1, 0); opt.choose(0, 1); await pass_time.call(0.1); opt.choose(0, 0); opt.choose(0, 1); await pass_time.call(8.0); ok.call("changing your mind during the slide ends in a window, never broken", not mac.broken and not mac.full and opt.value("window") == false)
+	DirAccess.remove_absolute(f)
+	print("MENU %s" % ("all passed" if bad.is_empty() else "%d FAILED" % bad.size())); get_tree().quit()
+## Does everyone have somewhere to walk, and does everything stand still in a pause? Compares pictures of the camp half a second apart.
+func _walk_check() -> void:
+	var bad := 0; save_file = args.get("save", "user://no_such.save"); menu("user://settings_test3.cfg"); opt.choose(3, 0); begin(); sim.speed = 1
+	for i in 1500: if i < 20 or folk_due.size() or folk_strip < 7: live_frame(1.0 / 60)
+	for i in 90: live_frame(1.0 / 60); _pose(0.5, 0.75, 150, Vector3((222 - Sim.N / 2) * Sim.CELL, 0, (237 - Sim.N / 2) * Sim.CELL)); _orbit(); await get_tree().process_frame
+	var n := 0; var still := 0; var stuck := 0; var camp := 0
+	for f in folk_cell.values().reduce(func(a, b): return a + b, []):
+		n += 1; still += int(f[13] < 0.24); var turn := atan2(f[2], f[0]); var hit := not _clear(f[3], f[11], turn, 3.0 + f[14] * 8.0, false); stuck += int(hit); camp += int(absf(f[3] - (222 - Sim.N / 2) * Sim.CELL) < 80 and absf(f[11] - (237 - Sim.N / 2) * Sim.CELL) < 52)
+	print("WALK %d people, %d around the camp, %d standing, %d walking into a wall" % [n, camp, still, stuck]); bad += int(n == 0 or still > 0 or stuck > 0)
+	var differ := func() -> float:
+		await RenderingServer.frame_post_draw; var a := vp.get_texture().get_image(); for i in 30: live_frame(1.0 / 60); await get_tree().create_timer(0.017).timeout
+		await RenderingServer.frame_post_draw; var b := vp.get_texture().get_image(); var d := 0; var all := 0
+		for y in range(0, a.get_height(), 2): for x in range(0, a.get_width(), 2): all += 1; d += int(absf(a.get_pixel(x, y).get_luminance() - b.get_pixel(x, y).get_luminance()) > 0.03)
+		return 100.0 * d / all
+	if args.has("out"): vp.get_texture().get_image().save_png(args.out)
+	sim.speed = 1; var going: float = await differ.call(); sim.speed = 0; for i in 5: live_frame(1.0 / 60); await get_tree().process_frame
+	var halted: float = await differ.call(); sim.speed = 1; var again: float = await differ.call()
+	print("WALK picture changed by %.3f%% running, %.3f%% paused, %.3f%% after going on" % [going, halted, again]); bad += int(halted > going * 0.05 or going < 0.02 or again < going * 0.4)
+	print("WALK %s" % ("OK" if bad == 0 else "FAILED")); get_tree().quit()
+## Uses the toolbar the way a player does, with real key and mouse events, on a throwaway save.
+func _play_check() -> void:
+	save_file = "user://city_test.save"; if FileAccess.file_exists(save_file): DirAccess.remove_absolute(save_file)
+	var bad := [0]; var ok := func(what: String, yes: bool) -> void: print("  %s  %s" % ["pass" if yes else "FAIL", what]); bad[0] += 0 if yes else 1
+	menu("user://settings_test.cfg"); begin(); snap = true; _orbit(); var w: Viewport = bar.get_viewport(); vp = w
+	world.reparent(self) if off else null; cam.current = true
+	var frames := func(n: int) -> void:
+		for i in n:
+			live_frame(1.0 / 60); glide(1.0 / 60)
+			if i % 6 == n % 6 or i == n - 1: await get_tree().process_frame
+	var key := func(c: int) -> void: for d in [true, false]: var e := InputEventKey.new(); e.keycode = c; e.pressed = d; w.push_input(e)
+	var see := func(c: Vector2i) -> Vector2: var x := (c.x + 0.5) * Sim.CELL - Sim.HALF; var z := (c.y + 0.5) * Sim.CELL - Sim.HALF; return cam.unproject_position(Vector3(x, ground_y(x, z), z))
+	var mouse := func(p: Vector2, down: bool) -> void: w.warp_mouse(p); var e := InputEventMouseButton.new(); e.button_index = MOUSE_BUTTON_LEFT; e.pressed = down; e.position = p; e.global_position = p; w.push_input(e)
+	# aim through the ray picker itself, since a window without focus has no real mouse
+	var miss := 0; for t in 60: var c := Vector2i(200 + t, 225 + t % 30); var p: Vector2 = see.call(c); if bar.pick_ray(cam.project_ray_origin(p), cam.project_ray_normal(p)) != c: miss += 1
+	ok.call("the mouse finds the right cell (%d of 60 missed)" % miss, miss <= 3)
+	await frames.call(4); key.call(KEY_R); ok.call("R picks up the street tool", bar.tool == "street"); await frames.call(20); ok.call("the planning view fades in", plan_show > 0.9)
+	key.call(KEY_ESCAPE); ok.call("Esc puts the tool down and leaves the menu closed", bar.tool == "" and not opt.visible); key.call(KEY_ESCAPE); ok.call("Esc again opens the menu", opt.visible); key.call(KEY_H); ok.call("tools don't answer behind the menu", bar.tool == ""); key.call(KEY_ESCAPE)
+	for b in [[KEY_R, Vector2i(224, 262), Vector2i(270, 262)], [KEY_H, Vector2i(228, 264), Vector2i(260, 270)], [KEY_T, Vector2i(228, 250), Vector2i(260, 259)]]:
+		key.call(b[0]); mouse.call(see.call(b[1]), true); mouse.call(see.call(b[2]), false); key.call(b[0])
+	ok.call("a street joins the avenue", sim.linked[262 * Sim.N + 260] == 1); ok.call("districts are painted", sim.zone[268 * Sim.N + 240] == Sim.HOUSING and sim.zone[255 * Sim.N + 240] == Sim.TRADE)
+	key.call(KEY_G); mouse.call(see.call(Vector2i(218, 256)), true); mouse.call(see.call(Vector2i(218, 256)), false); ok.call("a click places an air well", sim.wells.size() == 1); w.warp_mouse(see.call(Vector2i(218, 256))); bar.spot = sim.plot("airwell", Vector2i(218, 256)); ok.call("and a second one there is refused, with the reason", bar.verdict() == "Something is in the way."); key.call(KEY_ESCAPE)
+	key.call(KEY_R); mouse.call(see.call(Vector2i(236, 246)), true); mouse.call(see.call(Vector2i(250, 246)), false); key.call(KEY_ESCAPE); bar._read(); ok.call("a road that leads nowhere is reported", bar.said.contains("\"cut\"") and sim.cut_off > 0); sim.order({do = "clear", area = Rect2i(234, 244, 20, 4)})
+	key.call(KEY_SPACE); var at := sim.tick; await frames.call(30); ok.call("Space pauses", sim.tick == at and sim.speed == 0); key.call(KEY_SPACE); bar.pace(3); await frames.call(700); ok.call("buildings appear and people move in", sim.houses.size() > 15 and sim.people > 30 and city.items.size() >= sim.houses.size())
+	for id in sim.lived:
+		if sim.houses[id].kind != Sim.HOUSING: continue
+		var h: Dictionary = sim.houses[id]; var mid := sim.middle(h); var was_at := [to.focus, focus]; to.focus = Vector3(mid.x, 0, mid.y); snap = true; await frames.call(12); var p := cam.unproject_position(Vector3(mid.x, ground_y(mid.x, mid.y) + 1.0, mid.y)); mouse.call(p, true); mouse.call(p, false); to.focus = was_at[0]; snap = true; break
+	ok.call("a click on a home says who lives there: %s" % bar.tip.text, bar.tip.text.contains("people") and bar.tip.get_parent().visible)
+	var bar_ok := true; for b in bar.cells.values() + bar.clocks + [bar.facts.people, bar.facts.store]: var r: Rect2 = b.get_global_rect(); bar_ok = bar_ok and w.get_visible_rect().encloses(r)
+	ok.call("the whole toolbar fits the window", bar_ok); ok.call("the store and the wants show as lines", bar.store.size.x > 5.0 and bar.bars.homes.size.x + bar.bars.trade.size.x + bar.bars.industry.size.x > 2.0)
+	bar.pace(0); await frames.call(240); var lined := true
+	for id in sim.houses: lined = lined and city.items.has(id) and city.items[id].lift == 0.0
+	ok.call("what is drawn matches the rules, and everything has finished rising", lined and city.items.size() == sim.houses.size() + 1 and city.moving.is_empty())
+	var n := sim.houses.size(); var was := var_to_bytes(sim.save()); save_city(); bar.hold("clear"); sim.order(bar.command(Vector2i(212, 248), Vector2i(262, 276))); await frames.call(130); ok.call("clearing empties the ground", sim.houses.size() == 6 and city.items.size() == 7)
+	var roofs_left := 0; for i in range(228, 260): if city.roofs.at((i + 0.5) * Sim.CELL - Sim.HALF, (268.5) * Sim.CELL - Sim.HALF) > 0.01: roofs_left += 1
+	ok.call("no shade is left behind", roofs_left == 0)
+	start_over(load_city().city); await frames.call(4); ok.call("loading brings the city back exactly", sim.houses.size() == n and var_to_bytes(sim.save()) == was and city.items.size() == n + 1)
+	opt.open(true); opt._fresh(); ok.call("one press on New city only asks", sim.houses.size() == n); opt._fresh(); await frames.call(4); ok.call("the second starts from bare rock", sim.houses.size() == 6 and not opt.visible)
+	DirAccess.remove_absolute(save_file); DirAccess.remove_absolute("user://settings_test.cfg"); print("PLAY OK" if bad[0] == 0 else "PLAY: %d FAILED" % bad[0]); get_tree().quit()
+## Spice and the worm the way a player meets them, with real clicks and keys:  bench=desert
+func _desert_check() -> void:
+	save_file = "user://city_test2.save"; if FileAccess.file_exists(save_file): DirAccess.remove_absolute(save_file)
+	var bad := [0]; var ok := func(what: String, yes: bool) -> void: print("  %s  %s" % ["pass" if yes else "FAIL", what]); bad[0] += 0 if yes else 1
+	menu("user://settings_test2.cfg"); begin(); var w: Viewport = bar.get_viewport(); vp = w; world.reparent(self) if off else null; cam.current = true; var d := sim.sands
+	var frames := func(n: int) -> void:
+		for i in n:
+			live_frame(1.0 / 60); glide(1.0 / 60)
+			if i % 6 == n % 6 or i == n - 1: await get_tree().process_frame
+	var key := func(c: int) -> void: for down in [true, false]: var e := InputEventKey.new(); e.keycode = c; e.pressed = down; w.push_input(e)
+	var click := func(p: Vector2) -> void: for down in [true, false]: w.warp_mouse(p); var e := InputEventMouseButton.new(); e.button_index = MOUSE_BUTTON_LEFT; e.pressed = down; e.position = p; e.global_position = p; w.push_input(e)
+	var see := func(x: float, z: float, up := 0.0) -> Vector2: return cam.unproject_position(Vector3(x, land_y(x, z) + up, z))
+	var until := func(n: int, yes: Callable) -> bool:
+		for i in n:
+			live_frame(1.0 / 60); glide(1.0 / 60)
+			if i % 6 == 0: await get_tree().process_frame
+			if yes.call(): return true
+		return false
+	var button := func(words: String) -> Button:
+		for b in bar.find_children("*", "Button", true, false):
+			if b.text.begins_with(words) and b.is_visible_in_tree(): return b
+		return null
+	var press := func(b: Button) -> bool:
+		if b == null: return false
+		click.call(b.get_global_rect().get_center()); await frames.call(1); return true
+	var clear_ := func(p: Vector2) -> bool: return p.x > 20 and p.x < w.get_visible_rect().size.x - 20 and p.y > w.get_visible_rect().size.y * 0.22 and p.y < w.get_visible_rect().size.y * 0.80 # not under the interface
+	d.wake = 1e9; sim.dry_at = 1 << 40; ok.call("the purse and the worm show at the top", bar.facts.money.text.begins_with("5,0") and bar.facts.worm.text == "Far away"); sim.order({do = "road", kind = 1, a = Vector2i(224, 262), b = Vector2i(272, 262)}); await frames.call(10)
+	var m := sim.money; key.call(KEY_P); click.call(see.call((246.5) * 4 - 896, 254.5 * 4 - 896)); ok.call("P and a click build a spice works, and it is paid for", sim.yards.size() == 1 and m - sim.money > 1900.0); key.call(KEY_ESCAPE); await frames.call(30)
+	var r: Dictionary = d.rigs[0]; var u: Dictionary = desert.units[r.id]; var p: Dictionary = d.ships[0]; var sh: Dictionary = desert.units[p.id]; var fl: Dictionary = desert.units[d.flyers[0].id]
+	ok.call("its ship rests on it, with the harvester in the pit", sh.fly[0].visible and absf(sh.y - sh.deck) < 0.1 and absf(u.rig[0].position.y - sh.fly[0].position.y + DesertView.HANG) < 0.1); ok.call("the flyer stands on its perch with folded wings", fl.fold > 0.95 and absf(fl.pos.y - sh.deck + DesertView.DECK - DesertView.PERCH.y) < 0.2)
+	bar._read(); ok.call("the game says a harvester is waiting, with a button", bar.said.contains("waiting") and await press.call(button.call("Choose it")) and bar.tool == "scout"); await frames.call(90); var room := w.get_visible_rect(); ok.call("the camera swings out until the fields are in view", d.fields.any(func(f): return room.has_point(see.call(f.x, f.z))))
+	var best: Dictionary = {}
+	for f in d.fields: if clear_.call(see.call(f.x, f.z)) and (best.is_empty() or f.z > best.z): best = f
+	key.call(KEY_ESCAPE); key.call(KEY_O); ok.call("O picks up the scout", bar.tool == "scout"); ok.call("the mouse finds a field", bar.field_at(see.call(best.x, best.z)) == best.id); click.call(see.call(best.x, best.z)); ok.call("a click sends the flyer and puts the tool down", d.flyers[0].field == best.id and bar.tool == "")
+	sim.speed = 2; var step := [0.0]; var was := [Vector3.ZERO]; var low := [1e9]
+	var watch := func(q: Dictionary, stop: Callable) -> bool:
+		if q.has("last"):
+			if was[0] != Vector3.ZERO: step[0] = maxf(step[0], was[0].distance_to(q.last))
+			was[0] = q.last; low[0] = minf(low[0], q.last.y - land_y(q.last.x, q.last.z))
+		return stop.call()
+	ok.call("it finds the veins", await until.call(2400, func(): return watch.call(fl, func(): return best.seen))); ok.call("flying smoothly, well above the sand (%.0f m; largest step in a frame %.1f m)" % [low[0], step[0]], low[0] > 8.0 and step[0] < 9.5); await frames.call(100); ok.call("the veins show in the sand", desert.known.get(best.id, 0.0) == 1.0)
+	key.call(KEY_N); to.focus = Vector3(best.x, 0, best.z); to.dist = 620.0; await frames.call(80); var at := Vector2(best.x - 18.0, best.z + 12.0); click.call(see.call(at.x, at.y)); ok.call("a click sets the harvester's spot, within a few metres", r.out and Vector2(r.tx, r.tz).distance_to(at) < 6.0); ok.call("and it is chosen, so its orders are at hand", bar.tool == "" and bar.chosen_rig == r.id)
+	step[0] = 0.0; was[0] = Vector3.ZERO; low[0] = 1e9; ok.call("the ship takes it there, without a jump", await until.call(2400, func(): return watch.call(u, func(): return r.state == Sands.WORK)) and step[0] < 7.0 and low[0] > -18.0); print("  largest step %.1f m, lowest %.1f m" % [step[0], low[0]]); await frames.call(60)
+	ok.call("it stands on the sand", absf(u.last.y - land_y(r.x, r.z)) < 0.6 and Vector2(u.last.x - r.x, u.last.z - r.z).length() < 3.0); sim.speed = 1; to.focus = Vector3(r.x, 0, r.z); to.dist = 420.0; await frames.call(60)
+	click.call(see.call(r.x + 45.0, r.z)); ok.call("a click on the sand steers it", r.path.size() == 1 and absf(r.path[0].x - r.x - 45.0) < 8.0 and bar.chosen_rig == r.id); await frames.call(3); ok.call("the line says what it does: %s" % bar.tip.text, bar.tip.text.begins_with("Harvester 1. ") and bar.tip.text.contains("spice, worth"))
+	key.call(KEY_ESCAPE); ok.call("Esc lets go of it, without the menu", bar.chosen_rig == 0 and not opt.visible); var start: Vector2 = see.call(r.x, r.z, 7.0); var before: Vector3 = to.focus
+	for i in 7:
+		var q: Vector2 = start if i == 0 else see.call(r.x + 14.0 * i, r.z - 8.0 * i); w.warp_mouse(q)
+		if i == 0: var e := InputEventMouseButton.new(); e.button_index = MOUSE_BUTTON_LEFT; e.pressed = true; e.position = q; e.global_position = q; w.push_input(e)
+		else: var e := InputEventMouseMotion.new(); e.position = q; e.global_position = q; e.relative = Vector2(9, 3); e.button_mask = MOUSE_BUTTON_MASK_LEFT; w.push_input(e)
+	var up := InputEventMouseButton.new(); up.button_index = MOUSE_BUTTON_LEFT; up.pressed = false; up.position = see.call(r.x + 84.0, r.z - 48.0); up.global_position = up.position; w.push_input(up)
+	ok.call("dragging from it draws a route (%d points), and the camera stays" % r.path.size(), r.path.size() >= 4 and bar.chosen_rig == r.id and to.focus.distance_to(before) < 1.0); var x0: float = r.x; ok.call("it follows the route, and gathers", await until.call(900, func(): return r.x > x0 + 14.0) and r.load > 1.0); var wb: Button = button.call("Ship waits beside it: off"); print("    ", wb and wb.get_global_rect(), " ", w.get_visible_rect(), " ", p.near)
+	ok.call("the ship can be told to wait", await press.call(button.call("Ship waits beside it: off")) and p.near == r.id); ok.call("and does", await until.call(3000, func(): return p.state == Sands.AIR and Vector2(p.x - r.x, p.z - r.z).length() < 50.0)); ok.call("lying still", await press.call(button.call("Lie still")) and r.still); await frames.call(4); ok.call("and starting again", await press.call(button.call("Start again")) and not r.still)
+	key.call(KEY_K); ok.call("K picks up the thumper", bar.tool == "thumper"); m = sim.money; click.call(see.call(r.x + 40.0, r.z + 45.0)); ok.call("a click sends one out, and it is paid for", m - sim.money == Sands.THUMP and d.flyers[0].job == "thump" and bar.tool == ""); ok.call("it stands and beats", await until.call(1500, func(): return d.thumpers.size() == 1 and desert.units.has(d.thumpers[0].id) and desert.units[d.thumpers[0].id].beat > 2)); d.thumpers.clear(); d.worm = {}
+	sim.order({do = "near", rig = r.id, on = false}); d.field(r.field).seen = true; sim.order({do = "scout", field = r.field}); await until.call(1500, func(): return d.flyers[0].state == Sands.WATCH); r.load = 20.0; r.called = false; r.still = false; sim.order({do = "drive", rig = r.id, x = best.x, z = best.z}); await until.call(1500, func(): return p.state == Sands.DOCKED)
+	sim.speed = 3; d.noise = 5.0; d.wake = 0.1; d.rest = 0; await frames.call(3); ok.call("the worm comes, and time slows", d.worm.size() > 0 and sim.speed == 1); d.worm.shy = false; d.worm.seen = true; bar.hold("") if false else null; bar._read(); await frames.call(2); ok.call("the warning offers ways out: %s" % sim.news()[0][2], bar.said.contains("worm") and button.call("Call it back  (Z)") != null and button.call("Lie still") != null)
+	d.worm.x = r.x; d.worm.z = r.z + 900.0; var asked: Button = button.call("Call it back  (Z)"); await frames.call(330); bar._read(); ok.call("the button stays put while the seconds count down", is_instance_valid(asked) and asked.is_inside_tree()); ok.call("the sand rises behind it", desert.trail.size() > 3 and desert.alive > 3); ok.call("pressing it calls the ship", await press.call(asked) and r.called); ok.call("it gets away", await until.call(4000, func(): return r.state == Sands.RIDE) and d.lost == 0); ok.call("and comes home", await until.call(4000, func(): return r.state == Sands.HOME))
+	d.worm = {}; d.rest = 0; d.noise = 0.0; d.wake = 1e9; sim.speed = 3; sim.order({do = "send", field = best.id}); ok.call("it can be sent again", await until.call(3000, func(): return r.state == Sands.WORK)); await until.call(3000, func(): return p.state == Sands.DOCKED); d.noise = 1e10; await frames.call(2); d.worm.shy = false; r.load = 0.0; sim.speed = 3; var top := [-1e9]
+	var rise := func(yes: Callable) -> bool: top[0] = maxf(top[0], desert.worm.position.y + 165.0 if desert.worm.visible else -1e9); return yes.call()
+	ok.call("left alone, the worm takes it", await until.call(3000, func(): r.called = false; return rise.call(func(): return d.lost == 1))); await until.call(200, func(): return rise.call(func(): return false)); ok.call("it rose above the sand (%.0f m)" % top[0], top[0] > 25.0); bar._read(); ok.call("the game says what was lost", bar.said.contains("eaten"))
+	sim.speed = 3; await until.call(3000, func(): return d.worm.is_empty()); await frames.call(1200); ok.call("the sand closes again, and nothing is left over", desert.pit.w == 0.0 and desert.alive == 0 and not desert.worm.visible and desert.units.size() == 2)
+	bar.chosen_rig = 0; bar.chosen_field = 0; bar.chosen = sim.yards[0]; sim.money = 5000.0; bar._paint(); await frames.call(12); ok.call("the works sells another, at half price after the last is lost", await press.call(button.call("Buy a harvester (600)")) and d.rigs.size() == 1); await frames.call(12); ok.call("the works stays chosen after a purchase", bar.chosen == sim.yards[0] and bar.chosen_field == 0); start_over(sim.save()); await frames.call(5); ok.call("a loaded city shows its machines", desert.units.size() == 3)
+	var bar_ok := true
+	for b in bar.cells.values() + bar.clocks: bar_ok = bar_ok and w.get_visible_rect().encloses(b.get_global_rect())
+	ok.call("the longer toolbar fits the window", bar_ok)
+	DirAccess.remove_absolute(save_file); DirAccess.remove_absolute("user://settings_test2.cfg"); print("DESERT PLAY OK" if bad[0] == 0 else "DESERT PLAY: %d FAILED" % bad[0]); get_tree().quit()
+## Frame times while a town grows at the fastest speed, at 4K, with the view from a playing height.
+func _grow_check() -> void: # pace=0 holds the city still, to compare
+	var turn := 0; var slow := []
+	sim.speed = int(args.get("pace", "3")); var ts: Array[float] = []; var work: Array[float] = []; var rid := vp.get_viewport_rid(); RenderingServer.viewport_set_measure_render_time(rid, true); var secs := float(args.get("secs", "24")); var gpu := 0.0
+	_pose(0.35, 0.6, float(args.get("dist", "520")), Vector3(0, 0, 110)); for i in 40: await get_tree().process_frame
+	var t0 := Time.get_ticks_usec(); var last := t0
+	while Time.get_ticks_usec() - t0 < secs * 1e6:
+		var a := Time.get_ticks_usec(); live_frame((a - last) / 1e6); var b := Time.get_ticks_usec(); if sim.tick / 100 != turn: turn = sim.tick / 100; sim.money = 1e6; Town.water(sim); Town.spice(sim)
+		a += Time.get_ticks_usec() - b; work.append((Time.get_ticks_usec() - a) / 1000.0); yaw += 0.0003; _orbit(); await get_tree().process_frame; ts.append((a - last) / 1000.0); slow.append([ts[-1], (a - t0) / 1e6, sim.sands.rigs.map(func(q): return q.state), desert.alive]); last = a; gpu += RenderingServer.viewport_get_measured_render_time_gpu(rid)
+	slow.sort_custom(func(a, b): return a[0] > b[0]); for x in slow.slice(0, 10): print("SLOW %.1f ms at %.2f s  harvesters %s  trail %d" % x)
+	ts.sort(); work.sort(); var sum := 0.0; for t in ts: sum += t
+	print("GROW %d buildings  frame avg %.2f  p99 %.2f  worst %.1f ms | rules and rebuilding: median %.2f  p99 %.2f  worst %.1f ms | gpu %.2f" % [sim.houses.size(), sum / ts.size(), ts[int(ts.size() * 0.99)], ts[-1], work[work.size() / 2], work[int(work.size() * 0.99)], work[-1], gpu / ts.size()])
+	for c in cost: print("COST %-8s mean %.2f  worst %.1f ms" % [c, cost[c][0] / 1000.0 / cost[c][2], cost[c][1] / 1000.0])
+	get_tree().quit()
+## Frame times at 4K while the worm comes up under a harvester, close to the camera, dust and all:  bench=attack
+func _attack_check() -> void:
+	if args.has("parts"): await _attack_parts(); return
+	for k in int(args.get("settle", "60")): live_frame(1.0 / 60); _orbit(); await get_tree().process_frame # let the game settle first, as it does for a player
+	_stage("hunt")
+	if args.has("again"): var kept := sim.save(); await _attack_once(); start_over(kept); snap = true; for k in 60: await get_tree().process_frame # the first attack of a session has things to load; time the second
+	for k in 50: live_frame(1.0 / 60); _pose(0.6, 0.30, float(args.get("dist", "330")), staged); _orbit(); await get_tree().process_frame # setting the scene blocks the window for seconds, and macOS then holds back a frame or two
+	cost.clear(); var held := 0.0; var ts := []; var last := 0; var t0 := Time.get_ticks_usec()
+	while Time.get_ticks_usec() - t0 < 18e6:
+		var a := Time.get_ticks_usec(); live_frame((a - last) / 1e6 if last else 1.0 / 60); var mid := Time.get_ticks_usec(); _pose(0.6, 0.30, float(args.get("dist", "330")), staged); _orbit(); await get_tree().process_frame
+		var own: float = held; held = (mid - a) / 1000.0
+		if last: ts.append([(a - last) / 1000.0, (a - t0) / 1e6, sim.sands.worm.get("state", "gone"), desert.alive, own, sim.sands.worm.get("t", -1)])
+		last = a
+	for want in ["hunt", "strike", "gone"]:
+		var part := ts.filter(func(x): return x[2] == want and x[1] > 0.5).map(func(x): return x[0]); part.sort(); if part.is_empty(): continue
+		var sum := 0.0; for x in part: sum += x
+		print("ATTACK %-6s %4d frames  avg %.2f  p99 %.2f  worst %.1f ms" % [want, part.size(), sum / part.size(), part[int(part.size() * 0.99)], part[-1]])
+	ts.sort_custom(func(x, y): return x[0] > y[0]); for x in ts.slice(0, 4): print("SLOW %.1f ms at %.2f s  %s  trail %d  own work %.1f ms  worm t %.0f" % x)
+	for c in cost: if cost[c][1] > 3000.0: print("SLOW part: %s, worst %.1f ms" % [c, cost[c][1] / 1000.0])
+	get_tree().quit()
+func _attack_once() -> void:
+	var u0 := Time.get_ticks_usec(); while Time.get_ticks_usec() - u0 < 18e6: live_frame(1.0 / 60); _pose(0.6, 0.30, float(args.get("dist", "330")), staged); _orbit(); await get_tree().process_frame
+## Harvesters from three works for days on end: does a ship ever leave a works through its walls, or anything jump or sink into the ground?  bench=berths
+## Milestones the way a player meets them, with real clicks and keys:  bench=miles rank=0 [save=a_copy.save] [out=folder for pictures]
+func _miles_check() -> void:
+	save_file = args.get("save", "user://no_such.save"); var bad := [0]; var ok := func(what: String, yes: bool) -> void: print("  %s  %s" % ["pass" if yes else "FAIL", what]); bad[0] += 0 if yes else 1
+	menu("user://settings_test4.cfg"); begin(); save_file = "user://no_such.save"; snap = true; _orbit(); var w: Viewport = bar.get_viewport(); vp = w; world.reparent(self) if off else null; cam.current = true
+	var frames := func(n: int) -> void: for i in n: live_frame(1.0 / 60); glide(1.0 / 60); if i % 6 == n % 6 or i == n - 1: await get_tree().process_frame; await get_tree().process_frame
+	var key := func(c: int) -> void: for d in [true, false]: var e := InputEventKey.new(); e.keycode = c; e.pressed = d; w.push_input(e)
+	var press := func(b: Control) -> void: var p: Vector2 = b.get_global_rect().get_center(); for d in [true, false]: var e := InputEventMouseButton.new(); e.button_index = MOUSE_BUTTON_LEFT; e.pressed = d; e.position = p; e.global_position = p; w.push_input(e)
+	var words := func(at: Node) -> String: return " / ".join(at.find_children("*", "Label", true, false).map(func(l): return l.text))
+	var shot := func(n: String) -> void: if args.has("out"): await get_tree().process_frame; await get_tree().process_frame; get_viewport().get_texture().get_image().save_png("%s/%s.png" % [args.out, n])
+	var fits := func() -> bool: return bar.cells.values().all(func(b): return w.get_visible_rect().encloses(b.get_global_rect())) and (bar.miles.how == "" or w.get_visible_rect().encloses(bar.miles.get_child(0).get_child(0).get_global_rect()))
+	await frames.call(10)
+	if args.has("save"):
+		ok.call("an older city is told about its stage: %s" % words.call(bar.miles).left(240), bar.miles.how == "older" and sim.stage > 0); ok.call("it all fits", fits.call()); await shot.call("older"); key.call(KEY_ESCAPE); ok.call("Esc closes it, and only it", bar.miles.how == "" and not opt.visible); await frames.call(30); ok.call("and it stays closed", bar.miles.how == "")
+		print("MILES OK" if bad[0] == 0 else "MILES: %d FAILED" % bad[0]); get_tree().quit(); return
+	ok.call("a camp's toolbar is short: %s" % ", ".join(bar.cells.keys()), bar.cells.size() == 8 and not bar.cells.has("trade")); ok.call("no panel at the start", bar.miles.how == "")
+	key.call(KEY_T); ok.call("a locked key says when it opens: %s" % bar.tip.text, bar.tool == "" and bar.tip.text.contains("Outpost") and bar.tip.is_visible_in_tree())
+	key.call(KEY_M); await frames.call(3); ok.call("M shows what is next: %s" % words.call(bar.miles).left(200), bar.miles.how == "look"); await shot.call("look"); ok.call("it fits", fits.call()); key.call(KEY_M); ok.call("and M closes it", bar.miles.how == "")
+	press.call(bar.facts.rank.get_parent()); await frames.call(3); ok.call("so does a click on the stage", bar.miles.how == "look"); key.call(KEY_ESCAPE); ok.call("Esc closes it", bar.miles.how == "" and not opt.visible)
+	Town.plan(sim); Town.nerve = 0.0; Town.grow(sim, 1500)
+	sim.money = 9000.0; if sim.yards.is_empty(): sim.order({do = "place", piece = "spiceworks", at = Town.YARDS[0]})
+	sim.sands.hauled = 200.0; sim.people = 65; sim.speed = 3; await frames.call(80); ok.call("the milestone is announced (stage %d, %d people): %s" % [sim.stage, sim.people, words.call(bar.miles).left(200)], sim.stage == 1 and bar.miles.how == "reached" and sim.speed == 1); ok.call("trade, cisterns and thumpers appear", bar.cells.has("trade") and bar.cells.has("cistern") and bar.cells.has("thumper") and not bar.cells.has("avenue")); await shot.call("reached")
+	press.call(bar.miles.find_children("*", "Button", true, false)[0]); await frames.call(3); ok.call("Carry on closes it", bar.miles.how == ""); key.call(KEY_T); ok.call("and Trade can be picked up", bar.tool == "trade"); key.call(KEY_T)
+	key.call(KEY_R); await frames.call(30); bar.from = Vector2i(224, 262); bar.spot_at.x = -1; ok.call("the land beyond the line is refused with a reason", not sim.inside(224, 350) and sim.plot("airwell", Vector2i(224, 350)).why == "land"); key.call(KEY_ESCAPE)
+	sim.stage = 5; sim.money = 300000.0; sim.people = 900; await frames.call(3); ok.call("at the end all sixteen tools fit the screen", bar.cells.size() == 16 and fits.call()); await shot.call("all")
+	for j in 5: opt.choose(5, j); await frames.call(3); var top_: Rect2 = bar.lintel.get_global_rect(); ok.call("Interface size %s: toolbar, top bar and panel all fit (labels %d high)" % [Settings.ROWS[5][2][j], bar.tip.size.y], fits.call() and not bar.miles.get_child(0).get_child(0).get_global_rect().intersects(bar.cells.street.get_global_rect()) and top_.position.x >= 0.0 and top_.end.x <= w.get_visible_rect().end.x and bar.miles.how != "")
+	opt.choose(5, 2); await frames.call(3); bar.miles.shut()
+	for p in ["shiphall", "citadel"]: Town.left.looked = {}; var at := Town.find(sim, p); ok.call("room for a %s" % p, at.x >= 0 and sim.order({do = "place", piece = p, at = at}) > 0)
+	await frames.call(30); var hall: int = sim.civics.filter(func(q): return sim.houses[q].piece == "shiphall")[0]; var ship: Dictionary = sim.sands.ships.filter(func(q): return q.home == hall)[0]; var mid := sim.middle(sim.houses[hall]); var u: Dictionary = desert.units[ship.id]; ok.call("the second ship stands in its own hall", Vector2(u.last.x - mid.x, u.last.z - mid.y).length() < 1.0)
+	bar.chosen = sim.civics[-1]; bar._paint(); ok.call("the Citadel gives orders to all fleets: %s" % ", ".join(bar.acts.get_children().map(func(b): return b.text)), bar.acts.get_child_count() == 3); await frames.call(2); press.call(bar.acts.get_child(1)); await frames.call(3); ok.call("a click passes them on", sim.yards.all(func(y): return sim.houses[y].get("orders", 0) == 1))
+	bar.chosen = sim.yards[0]; bar._paint(); await frames.call(2); var o: Array = bar.acts.get_children().filter(func(b): return b.text.begins_with("Orders")); ok.call("a spice works shows its own: %s" % o[0].text, o[0].text.contains("near the rock")); press.call(o[0]); await frames.call(3); ok.call("and changes them", sim.houses[sim.yards[0]].orders == 2); sim.speed = 3; await frames.call(500); ok.call("then the fleet works by itself", sim.sands.flyers.any(func(f): return f.state != Sands.IN) or sim.sands.rigs.any(func(r): return r.out or r.state != Sands.HOME))
+	print("MILES OK" if bad[0] == 0 else "MILES: %d FAILED" % bad[0]); get_tree().quit()
+## The start menu, worked with real clicks and keys on a copy of a city:  bench=title save=a_copy.save [out=folder]
+func _title_check() -> void:
+	save_file = args.save; var bad := [0]; var ok := func(what: String, yes: bool) -> void: print("  %s  %s" % ["pass" if yes else "FAIL", what]); bad[0] += 0 if yes else 1
+	menu("user://settings_test5.cfg"); begin(); snap = true; _orbit(); var w: Viewport = bar.get_viewport(); vp = w; world.reparent(self) if off else null; cam.current = true; var light0 := preset; var to0 := to.duplicate(); title.open(true)
+	var frames := func(secs: float) -> void: var t := Time.get_ticks_msec(); while Time.get_ticks_msec() - t < secs * 1000.0: play(1.0 / 60); Engine.max_fps = 0; await get_tree().process_frame
+	var key := func(c: int) -> void: for d in [true, false]: var e := InputEventKey.new(); e.keycode = c; e.pressed = d; w.push_input(e)
+	var press := func(b: Control) -> void: var p: Vector2 = b.get_global_rect().get_center(); for d in [true, false]: var e := InputEventMouseButton.new(); e.button_index = MOUSE_BUTTON_LEFT; e.pressed = d; e.position = p; e.global_position = p; w.push_input(e)
+	var shot := func(n: String) -> void: if args.has("out"): await get_tree().process_frame; await get_tree().process_frame; get_viewport().get_texture().get_image().save_png("%s/%s.png" % [args.out, n])
+	var all := func() -> Array: return title.items.map(func(b): return b.text)
+	var was := FileAccess.get_md5(save_file); var tick := sim.tick; var n := sim.houses.size(); var clock_ := film_clock; await frames.call(1.5)
+	ok.call("it opens on Continue: %s" % ", ".join(all.call()), title.on and title.visible and title.row == 0 and title.items.size() == 4 and not bar.visible and preset == "low"); ok.call("everything fits", title.items.all(func(b): return w.get_visible_rect().encloses(b.get_global_rect()))); await shot.call("title")
+	ok.call("the city waits, its people walk on", sim.tick == tick and film_clock > clock_); save_city(); ok.call("nothing is written meanwhile", FileAccess.get_md5(save_file) == was)
+	key.call(KEY_R); key.call(KEY_M); key.call(KEY_ESCAPE); ok.call("the city's keys and Esc do nothing here", bar.tool == "" and bar.miles.how == "" and not opt.visible)
+	key.call(KEY_DOWN); key.call(KEY_DOWN); ok.call("the arrows move the choice", title.row == 2); key.call(KEY_ENTER); await frames.call(0.2); var words: Array = opt.find_children("*", "Button", true, false).map(func(b): return b.text); ok.call("Enter opens Settings, with only a way back", opt.visible and "Back" in words and not "New city" in words and not "Main menu" in words); await shot.call("title_settings")
+	key.call(KEY_ESCAPE); ok.call("Esc goes back to the start menu", title.on and not opt.visible)
+	press.call(title.items[1]); await frames.call(0.3); ok.call("one press on New city only asks: %s" % title.items[1].text, title.on and sim.houses.size() == n and title.sure)
+	press.call(title.items[0]); await frames.call(2.2); ok.call("Continue brings back the light, the camera and the bars", not title.on and not title.visible and bar.visible and preset == light0 and to == to0 and absf(dist - to.dist) < 1.0 and sim.houses.size() == n); await frames.call(0.5); ok.call("and time runs", sim.tick > tick or sim.speed == 0); await shot.call("city")
+	bar.miles.shut(); key.call(KEY_ESCAPE); await frames.call(0.2); var b: Array = opt.find_children("*", "Button", true, false).filter(func(q): return q.text == "Main menu"); ok.call("Esc shows Settings with a Main menu button", opt.visible and b.size() == 1); await shot.call("settings")
+	press.call(b[0]); await frames.call(1.8); ok.call("which saves and goes back to the start", title.on and not opt.visible and FileAccess.get_md5(save_file) != was and not bar.visible)
+	press.call(title.items[1]); await frames.call(0.2); press.call(title.items[1]); await frames.call(2.4); ok.call("two presses on New city start from bare rock (%d buildings, day %d)" % [sim.houses.size(), sim.day()], not title.on and bar.visible and sim.houses.size() == 6 and sim.day() == 1 and preset == "day"); await shot.call("fresh")
+	saved = false; title.open(); await frames.call(1.8); ok.call("with no city yet there is no Continue: %s" % ", ".join(all.call()), title.items.size() == 3); press.call(title.items[0]); await frames.call(2.0); ok.call("and New city goes straight in", not title.on and sim.houses.size() == 6)
+	print("TITLE OK" if bad[0] == 0 else "TITLE: %d FAILED" % bad[0]); get_tree().quit()
+## What the interface costs at 4K, in the same view with and without it:  bench=ui game=1 ticks=5200
+func _ui_check() -> void:
+	opt = Settings.new("user://settings_test.cfg"); world.add_child(opt); bar = Builder.new(self); world.add_child(bar); sim.speed = 1; _pose(0.6, 0.3, 420.0, Vector3(0, 0, 40)); _orbit(); var rid := vp.get_viewport_rid(); RenderingServer.viewport_set_measure_render_time(rid, true); var got := {}
+	for turn in 3: for what in ["none", "bars", "milestones"]:
+		bar.visible = what != "none"; if what == "milestones": bar.miles.open("reached")
+		else: bar.miles.shut()
+		for i in 30: live_frame(1.0 / 60); await get_tree().process_frame
+		var a: Array = got.get_or_add(what, []); for i in 150: var t := Time.get_ticks_usec(); live_frame(1.0 / 60); await get_tree().process_frame; a.append([(Time.get_ticks_usec() - t) / 1000.0, RenderingServer.viewport_get_measured_render_time_gpu(rid)])
+	for what in got: var all: Array = got[what].map(func(q): return q[0]); all.sort(); var g: Array = got[what].map(func(q): return q[1]); g.sort(); print("UI %-11s frame %.2f ms (worst %.1f)  graphics %.2f ms" % [what, all[all.size() / 2], all[-1], g[g.size() / 2]])
+	get_tree().quit()
+func _berth_check() -> void:
+	_stage("home"); sim.money = 1e5; for q in 2: sim.order({do = "place", piece = "spiceworks", at = Town.YARDS[q + 1]})
+	if args.has("halls"): for q in 3: var at := Town.find(sim, "shiphall"); if at.x >= 0: sim.order({do = "place", piece = "shiphall", at = at}); Town.left.looked = {}
+	for y in sim.yards: for k in 3: sim.order({do = "rig", yard = y})
+	print("BERTH ships ", sim.sands.ships.size()); var d := sim.sands; d.wake = 1e9; d.noise = 0.0; var hit := 0; var walls := 0; var landed := 0; var n := 0; var rows := {}; var was := {}; var jump := 0.0; Town.most = 9; var under := 0; var touch := {}
+	for speed in [1, 2, 3]:
+		for i in [4200, 3000, 2400][speed - 1]:
+			sim.speed = speed; live_frame(1.0 / 30); n += 1
+			if i % 10 == 0:
+				for f in d.fields: f.seen = true; f.left = maxf(f.left, 400.0)
+				Town.sorties(sim, d.fields)
+				for r in d.rigs: if r.state == Sands.WORK and r.load > 40.0 and not r.called: sim.order({do = "back", rig = r.id})
+			if i % 300 == 0: await get_tree().process_frame
+			for id in desert.units:
+				var u: Dictionary = desert.units[id]; if not u.has("last") or not u.parts[0][0].visible: continue
+				var far: float = was[id].distance_to(u.last) if was.has(id) else 0.0; was[id] = u.last; if u.kind != "rig" or d.rig(id).get("state", 0) != Sands.HOME: if far > 9.0 * [1.0, 3.0, 8.0][speed - 1]: jump = maxf(jump, far); rows["jump %s %d m, state %d, speed %d" % [u.kind, far, _state(d, id), speed]] = 1
+				if u.kind == "flyer" and u.last.y < land_y(u.last.x, u.last.z) + 3.0: under += 1
+				if u.kind != "ship": continue
+				var y := sim.middle(sim.houses[_by(d.ships, id).home]); var off := Vector2(u.last.x - y.x, u.last.z - y.y).length(); var up: float = u.last.y - u.deck
+				if off > 1.5 and off < 58.0 and up < DesertView.RISE - 5.0: walls += 1; rows["low %d m up, %d m out, state %d, speed %d" % [snappedf(up, 5), snappedf(off, 10), _state(d, id), speed]] = 1
+				if d.rig(_by(d.ships, id).rig).is_empty() == false and _state(d, id) == Sands.DOCKED: landed += 1
+				for other in desert.units: if other > id and desert.units[other].kind == "ship" and desert.units[other].has("last") and Vector2(u.last.x - desert.units[other].last.x, u.last.z - desert.units[other].last.z).length() < 40.0 and absf(u.last.y - desert.units[other].last.y) < 12.0: hit += 1; var pair := "touch states %d %d" % [_state(d, id), _state(d, other)]; touch[pair] = touch.get(pair, 0) + 1
+			if d.fields.size() < 3: d._blow(sim, sim.chance.randf(), sim.tick)
+	for k in rows.keys().slice(0, 24): print("BERTH ", k)
+	print("BERTH ", touch); print("BERTHS %d frames, %.0f spice hauled, through the walls %d, two ships touching in %d frames, flyer too low %d, biggest jump %.0f m" % [n, d.hauled, walls, hit, under, jump]); get_tree().quit()
+func _by(list: Array, id: int) -> Dictionary:
+	for q in list: if q.id == id: return q
+	return {}
+func _state(d: Sands, id: int) -> int: return _by(d.rigs + d.ships + d.flyers, id).get("state", -1)
+## What each part of the attack costs, on a frozen scene:  bench=attack parts=1
+func _attack_parts() -> void:
+	_stage("strike"); _pose(0.6, 0.30, float(args.get("dist", "330")), staged); _orbit(); for i in 60: await get_tree().process_frame
+	var ground := func(names: Array, on: bool) -> void:
+		for m in soil:
+			for n in names:
+				if not on: m.set_meta(n, m.get_shader_parameter(n))
+				m.set_shader_parameter(n, m.get_meta(n) if on else Vector4.ZERO if n == "pit" else 0)
+	var parts := {all = func(_on): pass, dust = func(on): desert.cloud.visible = on, worm = func(on): desert.worm.visible = on, moved_sand = func(on): ground.call(["worm_n", "pit"], on), spice = func(on): ground.call(["spice_n"], on), cast = func(on): ground.call(["cast_n"], on), sun_shadow = func(on): sun.shadow_enabled = on}
+	var sum := {}
+	for turn in 3:
+		for k in parts:
+			parts[k].call(false); for i in 6: await get_tree().process_frame
+			var a := Time.get_ticks_usec(); for i in 40: await get_tree().process_frame
+			sum[k] = sum.get(k, 0.0) + (Time.get_ticks_usec() - a) / 40000.0 / 3.0; parts[k].call(true)
+	for k in sum: print("PART without %-11s %.2f ms  (%+.2f)" % [k, sum[k], sum[k] - sum.all])
+	get_tree().quit()
+func _bench() -> void:
+	if args.bench == "miles": _miles_check(); return
+	if args.bench == "title": _title_check(); return
+	if args.bench == "ui": _ui_check(); return
+	if args.bench == "walk": await _walk_check(); return
+	if args.bench == "play": _play_check(); return
+	if args.bench == "desert": _desert_check(); return
+	if args.bench == "attack": _attack_check(); return
+	if args.bench == "berths": _berth_check(); return
+	if args.bench == "grow": _grow_check(); return
+	if args.bench == "menu": await _menu_check(); return
+	if args.bench == "ablate": _ablate(); return
+	if args.bench == "path":
+		var all: Array[float] = []
+		for k in 12:
+			_tour(k * 12.0); for i in 12: await get_tree().process_frame
+			var a := Time.get_ticks_usec(); var c := 0
+			while Time.get_ticks_usec() - a < 0.4e6: await get_tree().process_frame; c += 1
+			all.append(snappedf((Time.get_ticks_usec() - a) / 1000.0 / c, 0.1))
+		var sum := 0.0; for x in all: sum += x
+		print("BENCH path avg %.2f ms  worst %.1f  each %s" % [sum / all.size(), all.max(), all]); get_tree().quit(); return
+	if args.bench == "sweep": _sweep(); return
+	if args.bench == "flick": _flick(); return
+	if args.bench == "poses": _poses(); return
+	if args.bench == "replay": _replay(); return
+	if args.bench == "pops": _pops(); return
+	if args.bench == "store": _store_check(); return
+	if args.bench == "szoom": _shadow_zoom(); return
+	if args.bench == "live": _live(); return
+	if args.bench == "shadows": _shadow_check(); return
+	if args.bench == "stress": _stress(float(args.get("secs", "40"))); return
+	if args.bench == "soak": _soak(float(args.get("minutes", "10"))); return
+	var rid := vp.get_viewport_rid(); RenderingServer.viewport_set_measure_render_time(rid, true); var secs := float(args.bench)
+	for s in args.get("views", "play,bowl,residence,desert,wide").split(","):
+		view(s); for i in 40: await get_tree().process_frame
+		var ts: Array[float] = []; var gpu := 0.0; var cpu := 0.0; var t0 := Time.get_ticks_usec(); var last := t0
+		while Time.get_ticks_usec() - t0 < secs * 1e6:
+			await get_tree().process_frame; var now := Time.get_ticks_usec(); ts.append((now - last) / 1000.0); last = now; gpu += RenderingServer.viewport_get_measured_render_time_gpu(rid); cpu += RenderingServer.viewport_get_measured_render_time_cpu(rid)
+		ts.sort(); var sum := 0.0; for t in ts: sum += t
+		print("BENCH %-10s avg %5.2f ms  p99 %5.2f  gpu %5.2f  cpu %4.2f  draws %d  tris %.2fM  vram %d MB" % [s, sum / ts.size(), ts[int(ts.size() * 0.99)], gpu / ts.size(), cpu / ts.size(), RenderingServer.viewport_get_render_info(rid, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME) + RenderingServer.viewport_get_render_info(rid, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_SHADOW, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME), (RenderingServer.viewport_get_render_info(rid, 0, 1) + RenderingServer.viewport_get_render_info(rid, 1, 1)) / 1e6, RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576])
+	get_tree().quit()
+
+func _orbit() -> void:
+	cam.fov = 28.0; focus.y = lerpf(focus.y, maxf(ground_y(focus.x, focus.z), 0.0), 0.2); var clear := ridge(); over = clear if snap else lerpf(over, clear, 0.12); var tilt := maxf(pitch, over)
+	var at := focus + Vector3(sin(yaw) * cos(tilt), sin(tilt), cos(yaw) * cos(tilt)) * dist
+	var floor_y := land_y(at.x, at.z)
+	for k in 8: floor_y = maxf(floor_y, land_y(at.x + 25.0 * sin(k * TAU / 8), at.z + 25.0 * cos(k * TAU / 8)))
+	var need := maxf(floor_y + 8.0 - at.y, 0.0); lift = need if snap else maxf(lerpf(lift, need, 0.15), need - 5.0); at.y += lift
+	cam.position = at; cam.look_at(focus)
+	if desert and desert.shake > 0.0: var j := desert.shake * 1.1 * clampf(1.0 - at.distance_to(desert.worm.position) / 1600.0, 0.0, 1.0); cam.position += Vector3(sin(film_clock * 31.0), sin(film_clock * 37.0 + 1.0), sin(film_clock * 29.0 + 2.0)) * j
+	fit()
+## The lowest tilt that still looks over the mountains between the camera and the city, checked a little to each side so it starts rising early.
+func ridge() -> float:
+	if dist < 450.0: return 0.0
+	var best := 0.0; var horiz := dist * cos(pitch)
+	for k in 7:
+		var a := yaw + (k - 3) * 0.07; var ease_side := 1.0 - 0.08 * absi(k - 3); var r := maxf(400.0, dist * 0.3)
+		while r <= horiz + 120.0:
+			var h := land_y(focus.x + sin(a) * r, focus.z + cos(a) * r)
+			if h > 90.0: best = maxf(best, atan((h + 110.0 - focus.y) / minf(r, horiz)) * ease_side)
+			r += 45.0
+	return minf(best, 1.2)
+var over := 0.0; var lift := 0.0; var snap := true; var to := {yaw = 0.13, pitch = 0.75, dist = 660.0, focus = Vector3(-10, 0, 10)}
+func drag(rel: Vector2) -> void: to.yaw -= rel.x * 0.004; to.pitch = clampf(to.pitch + rel.y * 0.004, 0.12, 1.45)
+func zoom(k: float) -> void: to.dist = clampf(to.dist * k, 70, 2600)
+## Mouse movement arrives in uneven lumps, so the camera glides to where the player is steering instead of jumping there.
+func glide(dt: float) -> void:
+	var k := 1.0 - exp(-minf(dt, 0.1) * 18.0); yaw = lerpf(yaw, to.yaw, k); pitch = lerpf(pitch, to.pitch, k); dist = exp(lerpf(log(dist), log(to.dist), k)); focus.x = lerpf(focus.x, to.focus.x, k); focus.z = lerpf(focus.z, to.focus.z, k); _orbit()
+## Keep a note of every stall, with what was on screen, so a rare one can be traced later.
+var slow_file: FileAccess; var slow_n := 0
+var slow_run := 0; var spy_at := -99.0
+## A long slow spell is usually the whole graphics chip, not this scene, so note which apps were using it (art/gpu_users.py, stays on this Mac).
+func spy(dt: float) -> void:
+	slow_run = slow_run + 1 if dt > 0.030 else maxi(slow_run - 1, 0); var now := Time.get_ticks_msec() / 1000.0
+	if slow_run < 25 or now - spy_at < 20.0 or now < 10.0: return
+	spy_at = now; slow_run = 0; var to_file := ProjectSettings.globalize_path("user://gpu_users.log")
+	OS.create_process("/bin/sh", ["-c", "(echo \"game at %.0f s\"; python3 \"$1/gpu_clock.py\" 1 2; python3 \"$1/gpu_users.py\" 1 1) >> \"$2\" 2>&1" % now, "sh", ProjectSettings.globalize_path("res://").path_join("../art").simplify_path(), to_file])
+func note_slow(dt: float) -> void:
+	if dt < 0.05 or slow_n > 400: return
+	slow_n += 1; if slow_file == null: slow_file = FileAccess.open(args.get("slowlog", "user://slow_moments.log"), FileAccess.WRITE)
+	slow_file.store_line("%.1f s  %d ms  %s  yaw %.2f pitch %.2f dist %d focus %d,%d  near %d far %d  3D %d%%  fullscreen %s  focused %s  mem %d MB" % [Time.get_ticks_msec() / 1000.0, dt * 1000, preset, yaw, pitch, dist, focus.x, focus.z, cam.near, sun.directional_shadow_max_distance, roundi(vp.scaling_3d_scale * 100), get_window().mode == Window.MODE_FULLSCREEN, get_window().has_focus(), RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576]); slow_file.flush()
+var opt: Settings; var cap := 60; var auto_res := true; var film_t := 0.0
+func menu(file := Settings.FILE) -> void:
+	opt = Settings.new(file); add_child(opt); opt.changed.connect(use_settings); opt.quit_asked.connect(func() -> void: save_city(); get_tree().quit()); get_window().size_changed.connect(func() -> void: win_wait = maxf(win_wait, 1.2); use_settings())
+	opt.window_asked.connect(func(full: bool) -> void: win_want = int(full)); use_settings(); if opt.value("window"): win_want = 1
+## Fullscreen. macOS takes about a second to slide in or out and ignores requests meanwhile, after which it and the game disagree about the window
+## (a small picture in a corner, clicks landing elsewhere). So ask only when the player did, never during a slide, and let the menu show what is true.
+var win_want := -1; var win_wait := 0.0
+var win_full := func() -> bool: var m := get_window().mode; return m == Window.MODE_FULLSCREEN or m == Window.MODE_EXCLUSIVE_FULLSCREEN
+var win_set := func(full: bool) -> void: get_window().mode = Window.MODE_FULLSCREEN if full else Window.MODE_WINDOWED
+func mind_window(dt: float) -> void:
+	win_wait = maxf(0.0, win_wait - dt); if win_wait > 0.0: return
+	var full: bool = win_full.call()
+	if win_want >= 0:
+		if (win_want == 1) != full: win_wait = 2.0; win_set.call(win_want == 1)
+		win_want = -1
+	elif opt.value("window") != full: opt.set_silently("window", full) # the green button, or macOS itself
+func use_settings() -> void:
+	cap = opt.value("fps"); late_ms = 18.5 if cap == 0 else 1110.0 / cap # Auto aims for the cap; with no cap it only guards 60 fps
+	var lines: int = opt.value("res"); var was := auto_res; auto_res = lines == 0
+	if auto_res: vp.scaling_3d_scale = LEVELS[level]
+	else: vp.scaling_3d_scale = clampf(lines / vp.get_visible_rect().size.y, 0.25, 1.0); level = 0; set_lod(1.0)
+	if auto_res != was: late_run = 0.0; calm = 0.0; wait = 20.0
+	if Ui.grow != opt.value("size"): Ui.grow = opt.value("size"); _resize_menus.call_deferred() # after the click, since it replaces the button itself
+	hud_show(); var kk := maxf(0.4, vp.get_visible_rect().size.y / 1080.0 * Ui.grow); hud.position = Vector2(18, 92) * kk; hud.add_theme_font_size_override("font_size", roundi(14 * kk)); film(1.0) # below the top bar
+func _resize_menus() -> void:
+	for u in [opt, bar, title]: if u and u.is_inside_tree(): u._build()
+func film(flicker: float) -> void: RenderingServer.global_shader_parameter_set("film", Vector4(opt.value("grain") if opt else float(args.get("grain", "1.0")), 1.0, flicker, 0))
+func _process(dt: float) -> void:
+	town_clock(dt)
+	if not (args.has("shot") or args.has("bench")): play(dt)
+func play(dt: float) -> void:
+	mind_window(dt)
+	var front := get_window().has_focus(); Engine.max_fps = cap if front else 15 # another window is in front: rest the graphics chip
+	film_t += dt; if film_t > 1.0 / 24.0: film_t = fmod(film_t, 1.0 / 24.0); film(1.0 + randf_range(-0.004, 0.004) * float(opt.value("grain"))) # the faint flicker of projected film
+	if live: live_frame(dt); save_t += dt; if save_t > 60.0: save_t = 0.0; save_city()
+	snap = false
+	if title and title.on: title.pose(dt); _count(dt, front); return
+	var m := Vector2.ZERO if opt.visible else Vector2(Input.get_axis("ui_left", "ui_right"), Input.get_axis("ui_up", "ui_down"))
+	if not opt.visible and Input.is_key_pressed(KEY_A): m.x -= 1
+	if not opt.visible and Input.is_key_pressed(KEY_D): m.x += 1
+	if not opt.visible and Input.is_key_pressed(KEY_W): m.y -= 1
+	if not opt.visible and Input.is_key_pressed(KEY_S): m.y += 1
+	if not opt.visible and Input.is_key_pressed(KEY_Q): to.yaw -= dt
+	if not opt.visible and Input.is_key_pressed(KEY_E): to.yaw += dt
+	var v := Vector3(m.x, 0, m.y).rotated(Vector3.UP, yaw) * dist * dt * 0.7; to.focus.x = clampf(to.focus.x + v.x, -900, 900); to.focus.z = clampf(to.focus.z + v.z, -700, 1420); glide(dt); _count(dt, front)
+func _count(dt: float, front: bool) -> void:
+	if front: note_slow(dt); spy(dt)
+	if front and auto_res: govern(dt * 1000.0)
+	t_hist.append(dt); if t_hist.size() > 120: t_hist.pop_front()
+	var s := 0.0; for t in t_hist: s += t
+	hud.text = "%d fps\nworst %.1f ms\n3D at %d%%" % [roundi(t_hist.size() / s), t_hist.max() * 1000, roundi(vp.scaling_3d_scale * 100)]
+func _unhandled_input(e: InputEvent) -> void:
+	if busy(): return
+	if e is InputEventMouseButton and e.pressed: zoom(0.9 if e.button_index == MOUSE_BUTTON_WHEEL_UP else 1.11 if e.button_index == MOUSE_BUTTON_WHEEL_DOWN else 1.0)
+	elif e is InputEventPanGesture: zoom(1 + e.delta.y * 0.03)
+	elif e is InputEventMouseMotion and e.button_mask: drag(e.relative)
+	elif e is InputEventKey and e.pressed and not e.echo:
+		match e.keycode:
+			KEY_1: apply_preset("day")
+			KEY_2: apply_preset("low")
+			KEY_3: apply_preset("dust")
+			KEY_4: apply_preset("night")
+			KEY_F: win_want = int(not win_full.call())

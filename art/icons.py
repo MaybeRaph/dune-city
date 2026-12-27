@@ -1,0 +1,61 @@
+"""The interface's glyphs, cut like stencils from one stone shape each: sloped sides, flat tops, deep slots. White on nothing; the game colors them.
+Run: python3 art/icons.py   Order must match ICONS in game/scripts/ui.gd."""
+from PIL import Image, ImageDraw
+import math, os
+C,SS,COLS=160,4,8; Z=C*SS/64
+NAMES="street avenue homes industry trade airwell greatwell cistern spiceworks scout harvest thumper watchtower shiphall citadel clear money people house work water store worm pause play fast fastest day look back still ship".split()
+class G:
+    def __init__(s): s.im=Image.new("L",(C*SS,C*SS),0); s.d=ImageDraw.Draw(s.im)
+    def poly(s,pts,on=1): s.d.polygon([(x*Z,y*Z) for x,y in pts],fill=255*on)
+    def trap(s,cx,y0,y1,top,bot,on=1): s.poly([(cx-top,y0),(cx+top,y0),(cx+bot,y1),(cx-bot,y1)],on)
+    def box(s,x0,y0,x1,y1,on=1): s.poly([(x0,y0),(x1,y0),(x1,y1),(x0,y1)],on)
+    def disc(s,x,y,r,on=1): s.d.ellipse([(x-r)*Z,(y-r)*Z,(x+r)*Z,(y+r)*Z],fill=255*on)
+    def ring(s,x,y,r,w): s.disc(x,y,r); s.disc(x,y,r-w,0)
+    def line(s,pts,w,on=1):
+        for (a,b),(c,d) in zip(pts,pts[1:]):
+            L=math.hypot(c-a,d-b); nx,ny=-(d-b)/L*w/2,(c-a)/L*w/2; s.poly([(a+nx,b+ny),(c+nx,d+ny),(c-nx,d-ny),(a-nx,b-ny)],on)
+        for a,b in pts[1:-1]: s.disc(a,b,w/2,on)
+def slots(g,cx,y0,y1,n,gap,w,lean=0.):
+    for i in range(n): x=cx+(i-(n-1)/2)*gap; q=(x-cx)*lean; g.poly([(x-w/2-q,y0),(x+w/2-q,y0),(x+w/2+q,y1),(x-w/2+q,y1)],0)
+def street(g): g.poly([(27,8),(37,8),(46,56),(18,56)]); [g.box(30.8,a,33.2,b,0) for a,b in((12,19),(25,33),(40,50))]
+def avenue(g): g.poly([(22,8),(42,8),(58,56),(6,56)]); g.poly([(30.6,8),(33.4,8),(35.4,56),(28.6,56)],0); [g.poly([(32+s*5.6-.9,a),(32+s*5.6+.9,a),(32+s*(5.6+(b-a)*.09)+1.2,b),(32+s*(5.6+(b-a)*.09)-1.2,b)],0) for s in(-1,1) for a,b in((12,19),)]; [g.poly([(32+s*x0-1,a),(32+s*x0+1,a),(32+s*x1+1.4,b),(32+s*x1-1.4,b)],0) for s in(-1,1) for x0,x1,a,b in((8.5,10.2,26,34),(12,14.4,42,51))]
+def homes(g): g.trap(20,30,56,10,14); g.trap(43,16,56,9,14); g.box(17.5,46,22.5,56,0); slots(g,43,24,34,3,5,2.2); g.box(40.5,45,45.5,56,0); g.box(29.6,14,31.2,56,0)
+def industry(g): g.trap(32,38,56,24,27); g.trap(18,12,40,3.6,6.4); g.trap(33,20,40,3.6,6.4); slots(g,32,44,51,6,7.4,3.)
+def trade(g): g.poly([(8,22),(56,22),(50,34),(14,34)]); [g.box(x,34,x+3,56) for x in(14,47)]; g.box(20,44,44,56); [g.poly([(8+i*9.6+4.2,22),(8+i*9.6+5.8,22),(14+i*7.2+4.4,34),(14+i*7.2+3,34)],0) for i in range(5)]
+def airwell(g): g.poly([(20,12),(44,8),(47,56),(17,56)]); g.poly([(24,17),(40,14.4),(41,33),(23,33)],0); [g.box(x,12,x+1.9,34) for x in(28,33,38)]; g.box(12,52,52,56)
+def greatwell(g):
+    for c,t in((14,22),(50,22),(32,10)): g.poly([(c-8,t+3),(c+8,t),(c+9.5,50),(c-9.5,50)]); g.poly([(c-5,t+8),(c+5,t+6.2),(c+5.6,t+22),(c-5.6,t+22)],0); g.box(c-1,t+5,c+1,t+23)
+    g.box(3,52,61,57); g.box(22.6,24,24,50,0); g.box(40,24,41.4,50,0)
+def cistern(g): g.trap(32,26,54,22,27); [g.poly([(c-9,26),(c-6,17),(c+6,17),(c+9,26)]) for c in(21,43)]; g.box(8,31,56,33,0); g.poly([(32,37),(37,45),(32,50.5),(27,45)],0)
+def spiceworks(g): g.trap(32,26,56,25,28); g.poly([(17,26),(47,26),(43,38),(21,38)],0); [g.poly([(x,h),(x+5,h),(x+7,28),(x-1,28)]) for x,h in((8,12),(15.5,8))]; slots(g,32,44,52,6,7.,2.8)
+def scout(g): g.poly([(32,6),(37,18),(36,34),(33.4,58),(30.6,58),(28,34),(27,18)]); [g.poly([(32+s*5,20),(32+s*29,13),(32+s*29,16),(32+s*5,25)]) for s in(-1,1)]; [g.poly([(32+s*5,28),(32+s*25,34),(32+s*25,37),(32+s*5,33)]) for s in(-1,1)]
+def harvest(g): g.poly([(8,40),(12,24),(42,18),(54,28),(58,40)]); [g.box(x,41.5,x+6,50) for x in(12,23,34,45)]; g.box(6,52,58,54.4); slots(g,28,28,35,4,6.4,2.6)
+def thumper(g): g.poly([(29,8),(35,8),(34,48),(32,56),(30,48)]); g.box(24,8,40,13); g.poly([(26,18),(38,18),(36.5,28),(27.5,28)]); [g.d.arc([(32-r)*Z,(52-r*.42)*Z,(32+r)*Z,(52+r*.42)*Z],200 if r>20 else 190,-20,fill=255,width=int(2.3*Z)) or g.d.arc([(32-r)*Z,(52-r*.42)*Z,(32+r)*Z,(52+r*.42)*Z],20,160,fill=255,width=int(2.3*Z)) for r in(14,25)]
+def watchtower(g): g.trap(32,24,56,6,9.5); g.poly([(20,8),(44,8),(41,24),(23,24)]); g.box(24.5,13,39.5,17,0); g.poly([(31,26),(33,26),(33.4,56),(30.6,56)],0); g.box(16,53,48,57); g.box(31.3,2,32.7,9)
+def shiphall(g): g.poly([(6,56),(10,16),(20,16),(20,40),(44,40),(44,28),(54,28),(58,56)]); slots(g,32,45,52,7,6.6,2.6); g.poly([(24,30),(29,22),(45,20),(50,24),(47,30)]); g.box(13,22,16.6,38,0)
+def citadel(g): g.trap(32,46,57,22,28); g.trap(32,34,44.6,15,19.5); g.trap(32,6,32.6,5.5,11.5); g.box(31,6,33,33,0); slots(g,32,49,54,7,6.8,2.6); slots(g,32,37,42,5,6,2.4)
+def clear(g): g.trap(32,34,54,18,24); g.poly([(14,34),(26,34),(21,41),(27,46),(19,54),(8,54)],0); g.line([(18,10),(46,30)],4.4); g.line([(46,10),(18,30)],4.4)
+def money(g): g.poly([(32,6),(54,32),(32,58),(10,32)]); g.poly([(32,15),(46.5,32),(32,49),(17.5,32)],0); g.poly([(32,22),(40.5,32),(32,42),(23.5,32)])
+def people(g): g.disc(32,17,7.2); g.poly([(24,27),(40,27),(46,57),(18,57)]); g.poly([(31,34),(33,34),(34,57),(30,57)],0)
+def house(g): g.trap(32,18,56,16,22); g.box(27,38,37,56,0); slots(g,32,25,31,3,8,3.)
+def work(g): g.line([(20,56),(38,20)],5.4); g.poly([(24,12),(50,18),(54,28),(44,28),(22,20)]); g.box(10,54,54,57.5)
+def water(g): g.poly([(32,4),(46.4,31),(17.6,31)]); g.disc(32,40,16.8); g.d.pieslice([(32-10)*Z,(39-10)*Z,(32+10)*Z,(39+10)*Z],10,170,fill=0)
+def store(g): g.trap(32,12,56,14,20); g.poly([(22,20),(42,20),(43.6,32),(20.4,32)],0); g.box(12,54,52,58)
+def worm(g):
+    g.ring(32,32,27,4.2)
+    for n,r,L in((14,21.5,8.5),(9,11.5,7.)):
+        for i in range(n): a=i/n*math.tau; w=.62*math.pi/n; g.poly([(32+math.cos(a-w)*r,32+math.sin(a-w)*r),(32+math.cos(a+w)*r,32+math.sin(a+w)*r),(32+math.cos(a)*(r-L),32+math.sin(a)*(r-L))])
+def pause(g): g.poly([(17,12),(28,12),(28,52),(17,52)]); g.box(36,12,47,52)
+def tri(g,x,w,h=20): g.poly([(x,32-h),(x+w,32),(x,32+h)])
+def play(g): tri(g,19,31)
+def fast(g): tri(g,9,23); tri(g,33,23)
+def fastest(g): tri(g,4,18,17); tri(g,23,18,17); tri(g,42,18,17)
+def day(g): g.disc(32,28,13); g.poly([(4,48),(20,41),(36,47),(50,41),(60,45),(60,50),(50,46),(36,52),(20,46),(4,53)])
+def look(g): g.poly([(4,32),(18,18),(32,14),(46,18),(60,32),(46,46),(32,50),(18,46)]); g.disc(32,32,12,0); g.disc(32,32,6)
+def back(g): g.poly([(6,30),(26,10),(26,22),(56,22),(56,38),(26,38),(26,50)]); 
+def still(g): g.poly([(8,46),(12,32),(42,27),(54,35),(57,46)]); g.box(4,49,60,52.4); [g.box(x,14,x+9,17) for x in(14,27.5,41)]
+def ship(g): g.poly([(8,30),(14,22),(50,22),(56,30),(50,38),(14,38)]); [g.ring(x,30,8,3.2) for x in(11,53)]; g.box(22,40,24.6,52); g.box(39.4,40,42,52); g.box(18,51,46,54)
+if __name__=="__main__":
+    rows=(len(NAMES)+COLS-1)//COLS; A=Image.new("L",(COLS*C,rows*C),0)
+    for i,n in enumerate(NAMES): g=G(); globals()[n](g); A.paste(g.im.resize((C,C),Image.LANCZOS),(i%COLS*C,i//COLS*C))
+    W=Image.new("RGBA",A.size,(255,255,255,0)); W.putalpha(A); P=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),"game","assets","icons.png"); W.save(P); print("ICONS",len(NAMES),A.size)

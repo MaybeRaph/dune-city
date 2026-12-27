@@ -1,0 +1,39 @@
+config_version=5
+[application]
+config/name="dune-city"
+config/version="0.5.0"
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.7")
+[audio]
+driver/driver="Dummy"
+[display]
+window/size/viewport_width=1920
+window/size/viewport_height=1080
+window/dpi/allow_hidpi=true
+[rendering]
+renderer/rendering_method="mobile"
+lights_and_shadows/directional_shadow/size=4096
+lights_and_shadows/tighter_shadow_caster_culling=false
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality=2
+lights_and_shadows/directional_shadow/16_bits=true
+textures/default_filters/anisotropic_filtering_level=2
+anti_aliasing/quality/msaa_3d=0
+[shader_globals]
+sky_fill={"type":"vec3","value":Vector3(0.2,0.2,0.2)}
+bounce={"type":"vec3","value":Vector3(0.2,0.15,0.1)}
+haze_col={"type":"vec3","value":Vector3(0.8,0.78,0.7)}
+haze_far={"type":"vec3","value":Vector3(0.8,0.78,0.7)}
+haze_k={"type":"vec4","value":Vector4(0.0002,60,0.0,0)}
+sun_dir={"type":"vec3","value":Vector3(0,1,0)}
+near_h={"type":"sampler2D","value":""}
+occ_a={"type":"sampler2D","value":""}
+occ_b={"type":"sampler2D","value":""}
+occ_c={"type":"sampler2D","value":""}
+grain_tex={"type":"sampler2D","value":""}
+film={"type":"vec4","value":Vector4(1, 1, 0, 0)}
+crowd={"type":"vec4","value":Vector4(0, 0, 0, 0)}
+eye={"type":"vec4","value":Vector4(0, 0, 0, 1)}
+sun_land={"type":"sampler2D","value":""}
+sun_city={"type":"sampler2D","value":""}
+sun_store={"type":"float","value":0.0}
+town_time={"type":"float","value":0.0}

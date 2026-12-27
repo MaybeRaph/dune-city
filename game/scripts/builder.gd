@@ -1,0 +1,365 @@
+class_name Builder extends Ui
+## The toolbar, and what the mouse does while a tool is held. It never changes the city itself: it sends commands to the rules (Sim.order), as a friend's copy will.
+const TOOLS := [
+	["street", "Street", KEY_R, "Drag to draw a street, 8 m wide. It has to join the landing pad's road."],
+	["avenue", "Avenue", KEY_V, "Drag to draw an avenue, 16 m wide."],
+	["homes", "Housing", KEY_H, "Drag over land beside a road. Tents come first, then stone houses, then dense blocks. The line under the button shows how much more the city wants."],
+	["industry", "Industry", KEY_I, "Drag over land beside a road. Work for most people. It uses some water."],
+	["trade", "Trade", KEY_T, "Drag over land beside a road. Markets give work too, but a city only needs so many."],
+	["airwell", "Air well", KEY_G, "Click beside a road. Catches water from the air, enough for about 100 people. Open ground around it catches more."],
+	["greatwell", "Great well", KEY_B, "Click beside a road. Water for up to 900 people, but it needs 40 workers and open ground."],
+	["cistern", "Cistern", KEY_C, "Click beside a road. Stores 800 water, for when a dry wind stops the air wells."],
+	["spiceworks", "Spice works", KEY_P, "Click beside a road. Spice pays for the city. It comes with a harvester, a ship and a scout. Room for more harvesters comes with your milestones."],
+	["scout", "Scout", KEY_O, "Click a spice field. A flyer finds its rich veins, then stays to watch for the worm."],
+	["harvest", "Harvest", KEY_N, "Click the exact spot where a harvester should be set down. Scouted fields show their veins in dark red."],
+	["thumper", "Thumper", KEY_K, "Click the open sand. A flyer plants a thumper there and the worm goes for that instead. The worm learns, so it works less often if you use it a lot."],
+	["watchtower", "Watch tower", KEY_U, "Click beside a road. Its spotters call the ship by themselves when the worm goes for a harvester."],
+	["shiphall", "Ship hall", KEY_Y, "Click beside a road. The nearest spice works gets a second ship, so two harvesters can be carried at once."],
+	["citadel", "Citadel", KEY_0, "Click beside a road. From here you give standing orders: whole fleets go out and come home by themselves."],
+	["clear", "Clear", KEY_X, "Drag to remove buildings, districts and roads. The camp stays."]]
+const ZONES := {homes = Sim.HOUSING, industry = Sim.INDUSTRY, trade = Sim.TRADE}
+const PLACED := ["airwell", "greatwell", "cistern", "spiceworks", "watchtower", "shiphall", "citadel"]
+const ORDERS := ["wait for you", "work near the rock", "work every field"]
+const STAGES := {Sim.HOUSING: ["Tents", "Stone house", "Large house", "Grand block"], Sim.INDUSTRY: ["Shed", "Workshop", "Great workshop"], Sim.TRADE: ["Stall", "Market hall", "Great market"]}
+const NOWHERE := Vector2(-1e6, -1e6)
+const HUES := {watchtower = SAND, shiphall = SPICE, citadel = SAND, spiceworks = SPICE, harvest = SPICE, scout = SPICE, thumper = SPICE, airwell = Color(0.62, 0.86, 0.90), greatwell = Color(0.62, 0.86, 0.90), cistern = Color(0.62, 0.86, 0.90), homes = Color(0.35, 0.72, 0.78), industry = Color(0.80, 0.30, 0.14), trade = Color(1.0, 0.68, 0.22), street = Color(0.95, 0.90, 0.80), avenue = Color(0.95, 0.90, 0.80), clear = Color(0.85, 0.12, 0.05)}
+var main: Node; var me := 0 # which player this is
+var miles: Milestones; var tight := 1.0; var shown := -1; var city: Sim # the stage the toolbar was built for, and in which city
+var tool := ""; var from := Vector2i(-1, -1); var cells := {}; var clocks: Array[Button] = []; var tip: Label; var day: Label; var dock: Control; var facts := {}; var bars := {}; var store: ColorRect; var notes: VBoxContainer; var said := ""; var due := 0.0; var chosen := 0; var pressed := Vector2(-1, -1); var spot := {}; var spot_at := Vector3i(-1, 0, 0); var acts: HBoxContainer; var acts_now := ""; var said_labels: Array[Label] = []; var chosen_rig := 0; var chosen_field := 0; var marks: Marks; var threat: ColorRect; var lintel: Slab; var aim := Vector3.INF; var drawing := 0; var route_end := Vector2.ZERO # the rig whose route is being drawn, and where that has got to
+const DESERT := ["scout", "harvest", "thumper"]
+func _init(m: Node) -> void: main = m; layer = 5
+func _ready() -> void: _build(); get_viewport().size_changed.connect(func() -> void: _build())
+func _build(slim := 1.0, close := false) -> void: # close: narrower cells, the first thing to try when the toolbar is too long
+	tight = slim
+	for c in get_children(): remove_child(c); c.queue_free()
+	cells.clear(); clocks.clear(); facts.clear(); bars.clear(); said = ""; acts_now = ""; var size := get_viewport().get_visible_rect().size; k = maxf(0.2, minf(size.y / 1080.0, size.x / 1880.0) * grow); marks = Marks.new(self); add_child(marks)
+	var bottom := VBoxContainer.new(); bottom.set_anchors_preset(Control.PRESET_BOTTOM_WIDE); bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN; bottom.offset_bottom = 12 * k; _gap(bottom, 12); bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(bottom); dock = bottom # the plinth runs on below the screen's edge
+	var tips := Slab.new(k, Vector4(22, 10, 22, 10), 6.0).with("groove", 0.0).with("solid", 0.90); tips.size_flags_horizontal = Control.SIZE_SHRINK_CENTER; bottom.add_child(tips); var line := HBoxContainer.new(); _gap(line, 14); line.mouse_filter = Control.MOUSE_FILTER_IGNORE; tips.add_child(line); tip = _label("", 17, SAND); line.add_child(tip); acts = HBoxContainer.new(); _gap(acts, 6); acts.mouse_filter = Control.MOUSE_FILTER_IGNORE; line.add_child(acts)
+	var full := k; k *= tight # a long toolbar gets a little smaller, so that it fits
+	var bar := Slab.new(k, Vector4(34, 13, 34, 26), 20.0); bar.mouse_filter = Control.MOUSE_FILTER_STOP; bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER; bottom.add_child(bar)
+	var row := HBoxContainer.new(); _gap(row, 2); bar.add_child(row)
+	var when := VBoxContainer.new(); _gap(when, 5); when.alignment = BoxContainer.ALIGNMENT_CENTER; row.add_child(when); day = _head("Day 1", 16, SAND, 0.16); day.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; when.add_child(day); var hands := HBoxContainer.new(); _gap(hands, 1); when.add_child(hands)
+	for i in 4:
+		var b := _button("", 12, pace.bind(i)); b.icon = icon(["pause", "play", "fast", "fastest"][i]); b.expand_icon = true; b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER; b.custom_minimum_size = Vector2(33, 27) * k; hands.add_child(b); clocks.append(b)
+		b.mouse_entered.connect(func() -> void: tip.text = ["Pause  (Space)", "Normal speed", "Three times as fast", "Eight times as fast"][i]; _tips(true)); b.mouse_exited.connect(_paint)
+	_rule(row)
+	shown = main.sim.stage; city = main.sim
+	for t in TOOLS:
+		if not Stages.opened(shown, t[0]): continue # what a later stage opens stays out of sight
+		if t[0] in ["homes", "airwell", "spiceworks", "watchtower", "clear"]: _rule(row)
+		var b := _button(t[1], 13, hold.bind(t[0])); b.icon = icon(t[0]); b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER; b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP; b.add_theme_constant_override("icon_max_width", roundi(38 * k)); b.add_theme_constant_override("h_separation", roundi(1 * k)); b.custom_minimum_size.x = (74 if close else 84) * k
+		cells[t[0]] = b; var v := VBoxContainer.new(); _gap(v, 4); row.add_child(v); v.add_child(b)
+		b.mouse_entered.connect(func() -> void: tip.text = "%s%s  (%s)" % [t[3], price(t[0]), OS.get_keycode_string(t[2])]; _tips(true)); b.mouse_exited.connect(_paint)
+		if ZONES.has(t[0]): var h := MarginContainer.new(); h.add_theme_constant_override("margin_left", roundi(10 * k)); h.add_theme_constant_override("margin_right", roundi(10 * k)); h.mouse_filter = Control.MOUSE_FILTER_IGNORE; v.add_child(h); bars[t[0]] = _track(h, 0.0, 3, HUES[t[0]])
+	k = full
+	var was := miles.how if miles else ""; miles = Milestones.new(self); add_child(miles); if was != "": miles.open(was)
+	_top(); _paint(); _read()
+	var need := bar.get_combined_minimum_size().x
+	if need > size.x - 24 * k and slim == 1.0:
+		if close: _build((size.x - 60 * k) / need, true)
+		else: _build(1.0, true)
+## A lintel across the top: the city's stage in the middle, its purse and people on the left, water and worm on the right. What needs attention hangs below.
+func _top(bare := false, slim := 1.0) -> void: # bare: without glyphs, when the lintel is too long
+	var full := k; k *= slim
+	var top := VBoxContainer.new(); top.set_anchors_preset(Control.PRESET_TOP_WIDE); top.offset_top = -12 * k; _gap(top, 10); top.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(top)
+	var panel := Slab.new(k, Vector4(40, 20, 40, 14), -20.0); panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER; top.add_child(panel); lintel = panel
+	var row := HBoxContainer.new(); _gap(row, 4); panel.add_child(row)
+	for f in [["money", "Money", 176, "money"], ["people", "People", 146, "people"], ["homes", "Free homes", 84, "house"], ["work", "Open jobs", 92, "work"], ["rank"], ["water", "Water used a day", 154, "water"], ["store", "Water in store", 154, "store"], ["worm", "Worm", 170, "worm"]]:
+		if f[0] != "money": _rule(row)
+		if f[0] == "rank":
+			var rank := VBoxContainer.new(); _gap(rank, 3); rank.custom_minimum_size.x = 232 * k; rank.mouse_filter = Control.MOUSE_FILTER_STOP; rank.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND; row.add_child(rank)
+			var name_ := _head("", 23, SAND, 0.26); name_.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; rank.add_child(name_); facts.rank = name_; facts.gone = _track(rank, 0.0, 3); var next := _label("", 13, DIM); next.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; rank.add_child(next); facts.next = next
+			rank.gui_input.connect(func(e: InputEvent) -> void: if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT: milestones.call_deferred())
+			rank.mouse_entered.connect(func() -> void: name_.add_theme_color_override("font_color", GLOW); tip.text = "How far your city has come. Click to see what the next stage takes and brings.  (M)"; _tips(true)); rank.mouse_exited.connect(func() -> void: name_.add_theme_color_override("font_color", SAND); _paint()); continue
+		var h := HBoxContainer.new(); _gap(h, 9); row.add_child(h); var g := _glyph(f[3], 29, Color(SAND, 0.72)); g.visible = not bare; h.add_child(g); facts[f[0] + "_mark"] = g
+		var v := VBoxContainer.new(); _gap(v, 1); v.custom_minimum_size.x = f[2] * k; v.alignment = BoxContainer.ALIGNMENT_CENTER; h.add_child(v); var head := _label(f[1], 13, DIM); v.add_child(head); var l := _label("", 20, SAND, 500); v.add_child(l); facts[f[0]] = l; facts[f[0] + "_head"] = head
+		if f[0] == "store": store = _track(v, 0.0, 3, HUES.airwell)
+		if f[0] == "worm": threat = _track(v, 0.0, 3)
+	notes = VBoxContainer.new(); _gap(notes, 6); notes.mouse_filter = Control.MOUSE_FILTER_IGNORE; top.add_child(notes); k = full
+	var room := get_viewport().get_visible_rect().size.x - 24 * k; var need := panel.get_combined_minimum_size().x
+	if need > room and slim == 1.0: remove_child(top); top.queue_free(); _top(true, room / need if bare else 1.0)
+## Lets go of everything, for when a menu comes in front.
+func put_down() -> void:
+	if tool != "": hold(tool)
+	chosen = 0; chosen_rig = 0; chosen_field = 0; if miles.how != "": miles.shut()
+	_paint()
+func _tips(on: bool) -> void: tip.get_parent().get_parent().visible = on
+## Opens and shuts the milestone panel.
+func milestones() -> void:
+	if miles.how != "": miles.shut()
+	else: miles.open("look")
+static func _big(n: float) -> String: var t := str(roundi(n)); return t if t.length() < 4 else t.left(-3) + "," + t.right(3)
+func _read() -> void:
+	var s: Sim = main.sim; var free := maxi(s.homes - s.people, 0); var open: int = maxi(s.jobs - s.people / 2, 0); var trend := s.trend()
+	facts.rank.text = s.rank().name; facts.next.text = "Next: %s" % Stages.LIST[s.stage + 1].name if s.stage < Stages.LAST else "Milestones"; facts.gone.anchor_right = Milestones.share(s)
+	day.text = "Day %d" % s.day(); facts.people.text = _big(s.people) + ("   %+d today" % trend if trend != 0 else ""); facts.homes.text = _big(free)
+	facts.work_head.text = "Out of work" if s.idle > 0 else "Open jobs"; facts.work.text = _big(s.idle if s.idle > 0 else open); facts.work.add_theme_color_override("font_color", SPICE if s.idle > s.people * 0.06 and s.idle > 5 else SAND)
+	facts.water.text = "%s of %s" % [_big(s.used), _big(s.made)]; facts.water.add_theme_color_override("font_color", SPICE if s.used > s.made else SAND); facts.store.text = "%s of %s" % [_big(s.water), _big(s.holds)]
+	store.anchor_right = clampf(s.water / maxf(s.holds, 1.0), 0.0, 1.0); for b in bars: bars[b].anchor_right = clampf(s.want[ZONES[b]], 0.0, 1.0)
+	cells.harvest.modulate.a = 1.0 if s.sands.rigs.size() else 0.45; cells.scout.modulate.a = 1.0 if s.sands.flyers.size() else 0.45; if cells.has("thumper"): cells.thumper.modulate.a = 1.0 if s.sands.flyers.size() and s.money >= Sands.THUMP else 0.45
+	for t in PLACED: if cells.has(t): cells[t].modulate.a = 1.0 if s.money >= Sim.WORKS[t].cost else 0.45
+	var day_pay := s.steady + s.spice_pay(); facts.money.text = "%s   %+d a day" % [_big(s.money), roundi(day_pay)]; facts.money.add_theme_color_override("font_color", SPICE if s.money < 150.0 else SAND)
+	var d := s.sands; var fear := 1.0 if d.worm.size() else clampf(d.noise / d.wake, 0.0, 1.0) * 0.9; facts.worm.text = "Turning away" if d.worm.get("state", "") == "leave" else "Coming" if d.worm.size() else "Resting" if s.tick < d.rest else "Far away" if fear < 0.3 else "Listening" if fear < 0.65 else "Stirring"; facts.worm.add_theme_color_override("font_color", RED if d.worm.get("state", "") in ["hunt", "strike"] else SAND)
+	threat.anchor_right = fear; threat.color = RED if fear > 0.65 else SPICE; facts.worm_mark.modulate = Color(SAND, 0.72).lerp(threat.color, smoothstep(0.25, 0.7, fear))
+	var now := s.news().slice(0, 2); var key := str(now.map(func(n): return [n[1], n[3].get("back", false), n[3].get("still", false), n[3].get("all", false), n[3].get("rig", 0)] if n.size() > 3 else [n[1]]))
+	for i in now.size(): if key == said: said_labels[i].text = now[i][2] # only the words changed: keep the buttons under the mouse
+	if key != said:
+		said_labels.clear()
+		said = key; for c in notes.get_children(): notes.remove_child(c); c.queue_free()
+		for n in now:
+			var p := Slab.new(k, Vector4(24, 9, 22, 9), 0.0).with("groove", 0.0).with("solid", 0.92).light(1, [Color(SAND, 0.55), SPICE, RED][n[0]]); p.size_flags_horizontal = Control.SIZE_SHRINK_CENTER; notes.add_child(p)
+			var line := HBoxContainer.new(); line.add_theme_constant_override("separation", roundi(12 * k)); line.mouse_filter = Control.MOUSE_FILTER_IGNORE; p.add_child(line); if n[1] in ["worm", "strike", "tremor"]: line.add_child(_glyph("worm", 22, RED if n[0] == 2 else SPICE))
+			var l := _label(n[2], 17, SAND, 500); line.add_child(l); said_labels.append(l); var can: Dictionary = n[3] if n.size() > 3 else {}
+			if can.get("back", false): line.add_child(_small("Call it back  (Z)", call_back.bind(can.rig), true))
+			if can.get("still", false): line.add_child(_small("Lie still  (L)", lie_still.bind(can.rig, true), false))
+			if can.get("all", false): line.add_child(_small("Call all back  (Z)", call_back.bind(0), true))
+			if can.has("x"): line.add_child(_small("Show me  (J)" if n[1] in ["worm", "strike", "tremor"] else "Show me", look_at.bind(can.x, can.z), false))
+			if can.has("tool") and tool != can.tool: line.add_child(_small("Choose it", hold.bind(can.tool), false))
+	if tool == "" and (chosen or chosen_rig or chosen_field): _paint()
+## A small button in a line of text. It acts after the click is over, since acting may remove the button itself.
+func _small(t: String, act: Callable, bright: bool) -> Button:
+	var b := _button(t, 16, func() -> void: act.call_deferred()); _dress(b, bright, Vector2(14, 5), true); b.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS; return b
+func price(t: String) -> String: return " Costs %d." % Sands.THUMP if t == "thumper" else " Costs %s." % _big(Sim.WORKS[t].cost) if Sim.WORKS.has(t) else " Costs %d for every 10 m." % roundi(Sim.PAVE[Sim.STREET if t == "street" else Sim.AVENUE] * Sim.WIDE[1 if t == "street" else 2] * 2.5) if t in ["street", "avenue"] else ""
+## How risky a field is, in words.
+func danger(f: Dictionary) -> String: var v := Sands.deep(f.z); return "low risk" if v < 0.33 else "some risk" if v < 0.67 else "high risk"
+func about_field(f: Dictionary) -> String: return "Spice field. About %d left, %s. Its spice is worth %.1f each. %s" % [f.left, danger(f), Sands.PRICE * Sands.pure(f.z), "The veins are known." if f.seen else "Nobody has seen its veins yet."]
+func call_back(rig: int) -> void: main.sim.order({do = "back", who = me, rig = rig}); due = 0.0; _paint()
+func lie_still(rig: int, on: bool) -> void: main.sim.order({do = "still", who = me, rig = rig, on = on}); due = 0.0; _paint()
+func look_at(x: float, z: float) -> void: main.to.focus = Vector3(x, 0, z); main.to.dist = clampf(main.to.dist, 420.0, 900.0)
+func look_at_trouble() -> void: for n in main.sim.news(): if n.size() > 3 and n[3].has("x"): look_at(n[3].x, n[3].z); return
+## The field or harvester under a point on the screen, 0 for none.
+func field_at(m: Vector2) -> int:
+	var cam: Camera3D = main.cam; var p := pick_land(cam.project_ray_origin(m), cam.project_ray_normal(m)); if p == Vector3.INF: return 0
+	for f in main.sim.sands.fields: if Vector2(f.x - p.x, f.z - p.z).length() < f.r * 1.2: return f.id
+	return 0
+func rig_at(m: Vector2) -> int:
+	var best := 0; var near := 34.0 * maxf(k, 0.5)
+	for r in main.sim.sands.rigs:
+		if r.state != Sands.WORK: continue
+		var u: Dictionary = main.desert.units.get(r.id, {}); if not u.has("last") or main.cam.is_position_behind(u.last): continue
+		var wide: float = maxf(near, 17.0 * main.vp.get_visible_rect().size.y / maxf(main.cam.position.distance_to(u.last), 1.0) * 2.0); var q: float = main.cam.unproject_position(u.last + Vector3(0, 7, 0)).distance_to(m); if q < wide: near = q; best = r.id
+	return best
+func about_rig(r: Dictionary) -> String:
+	var d: Sands = main.sim.sands; var head := "Harvester %d. " % d.number(r)
+	if r.state == Sands.HOME: return head + ("Next to go out." if r.out else "In the works.")
+	if r.state == Sands.RIDE: return head + ("The ship is taking it out." if r.out else "The ship is bringing it home, %d spice on board." % r.load)
+	var doing := "Lying still" if r.still else "Waiting for the ship" if r.called else "Rich sand" if r.rich > 0.7 else "Good sand" if r.rich > 0.35 else "Thin sand"
+	return head + "%s. %d of %d spice, worth %s. The ship needs %d seconds to lift it.%s" % [doing, r.load, Sands.HOLD, _big(r.worth * Sands.PRICE), ceili(d.lift_in(main.sim, r)), "" if r.called or r.still or r.path.size() else " Click the sand to steer it."]
+## Buttons beside the line at the bottom: what can be done with the thing that was clicked.
+func _acts() -> void:
+	var s: Sim = main.sim; var want := []; var h: Dictionary = s.houses.get(chosen, {})
+	if tool == "" and not h.is_empty() and h.kind == Sim.SPICE:
+		if s.berths(chosen) > 0: want.append(["Buy a harvester (%s)" % _big(s.rig_price()), "rig", s.money >= s.rig_price()])
+		if s.has("citadel"): var o: int = h.get("orders", 0); want.append(["Orders: %s" % ORDERS[o], "orders", true])
+	if tool == "" and not h.is_empty() and h.piece == "citadel" and h.on: for i in 3: want.append(["All fleets %s" % ORDERS[i], "all%d" % i, s.yards.any(func(y): return s.houses[y].get("orders", 0) != i)])
+	var r: Dictionary = s.sands.rig(chosen_rig) if tool == "" else {}
+	if not r.is_empty() and r.state == Sands.WORK:
+		want.append(["Call it back", "back", true] if not r.called else ["Stay out here", "stay", r.load < Sands.HOLD - 0.5])
+		want.append(["Start again" if r.still else "Lie still  (L)", "still", true])
+	if not r.is_empty() and r.state != Sands.HOME: want.append(["Ship waits beside it: %s" % ("on" if s.sands.minder(r).size() else "off"), "near", true])
+	elif not r.is_empty() and r.out: want.append(["Don't go", "back", true])
+	var f: Dictionary = s.sands.field(chosen_field) if tool == "" else {}
+	if not f.is_empty(): want.append(["Send the scout", "scout", s.sands.flyers.size() > 0]); want.append(["Send a harvester", "send", not s.sands.free_rig(s, me).is_empty()])
+	if str(want) == acts_now: return
+	acts_now = str(want); for c in acts.get_children(): acts.remove_child(c); c.queue_free()
+	for w in want: if w[0] != "": var b := _small(w[0], _act.bind(w[1]), false); b.disabled = not w[2]; b.modulate.a = 1.0 if w[2] else 0.4; acts.add_child(b)
+func _act(what: String) -> void:
+	match what:
+		"rig": main.sim.order({do = "rig", who = me, yard = chosen})
+		"orders": main.sim.order({do = "orders", who = me, yard = chosen, to = (main.sim.houses[chosen].get("orders", 0) + 1) % 3})
+		"all0", "all1", "all2": for y in main.sim.yards: main.sim.order({do = "orders", who = me, yard = y, to = int(what.right(1))})
+		"back": call_back(chosen_rig)
+		"stay": main.sim.order({do = "stay", who = me, rig = chosen_rig})
+		"still": lie_still(chosen_rig, not main.sim.sands.rig(chosen_rig).get("still", false))
+		"near": var r: Dictionary = main.sim.sands.rig(chosen_rig); main.sim.order({do = "near", who = me, rig = chosen_rig, on = main.sim.sands.minder(r).is_empty()})
+		"send": hold("harvest")
+		"scout": main.sim.order({do = "scout", who = me, field = chosen_field})
+	due = 0.0; _paint()
+## What a building is and how it is doing, in a line.
+func about(id: int) -> String:
+	var s: Sim = main.sim; if not s.houses.has(id): return ""
+	var h: Dictionary = s.houses[id]
+	if h.kind == Sim.WATER:
+		var name: String = TOOLS.filter(func(t): return t[0] == h.piece)[0][1]
+		if not h.on: return "%s. It has lost its road and stands still." % name
+		if h.piece == "cistern": return "Cistern. Holds %s water when full." % _big(Sim.WORKS.cistern.store)
+		return "%s. Catches %s water a day%s: %d%% of what fully open ground would give." % [name, _big(Sim.WORKS[h.piece].water * h.open * (Sim.DRY if s.dry() else 1.0)), " in this dry wind" if s.dry() else "", roundi(h.open * 100)]
+	if h.kind == Sim.SPICE:
+		var here := s.sands.rigs.filter(func(r): return r.yard == id).size(); return "Spice works. %d of %d harvesters, %d%% staffed.%s" % [here, s.rank().berths, roundi(s.crew * 100), " Refining %d spice." % h.spice if h.spice >= 1.0 else ""] if h.on else "Spice works. It has lost its road and stands still."
+	if h.kind == Sim.CIVIC:
+		if not h.on: return "%s. It has lost its road and stands still." % Sim.NAMES[h.piece].capitalize()
+		if h.piece == "watchtower": return "Watch tower. Its spotters call the ship when the worm goes for a harvester."
+		if h.piece == "shiphall": return "Ship hall. " + ("Its ship serves the nearest spice works." if s.sands.ships.any(func(p): return p.home == id) else "Every spice works has two ships already, so it waits for a new one.")
+		return "The Citadel. Tell your fleets what to do while you are busy. You can still steer any harvester yourself, and it brings more home that way."
+	if h.homes: return "%s. %d people, room for %d." % ["Camp tent" if h.kind == Sim.CAMP else STAGES[h.kind][h.stage - 1] if not h.piece.begins_with("hut") else "Small stone house", h.people, h.homes]
+	if h.piece == "pad": return "Landing pad. The landers bring %d water a day, and every new settler." % int(Sim.SHIPPED)
+	return "%s. %d jobs, %d%% filled." % ["Camp hall" if h.kind == Sim.CAMP else STAGES[h.kind][h.stage - 1], h.jobs, roundi(s.staff * 100)]
+## An upright cut between groups: dark, with a lit lip.
+func _rule(row: Control) -> void:
+	var c := ColorRect.new(); c.color = Color(0, 0, 0, 0.6); c.custom_minimum_size = Vector2(maxf(1, 1.5 * k), 0); var q := ColorRect.new(); q.color = Color(0.52, 0.41, 0.29, 0.40); q.anchor_left = 1.0; q.anchor_right = 1.0; q.anchor_bottom = 1.0; q.offset_right = maxf(1, k); c.add_child(q)
+	var m := MarginContainer.new(); for e in [["left", 9], ["right", 9], ["top", 3], ["bottom", 3]]: m.add_theme_constant_override("margin_" + e[0], roundi(e[1] * k))
+	m.mouse_filter = Control.MOUSE_FILTER_IGNORE; m.add_child(c); row.add_child(m)
+func _paint() -> void:
+	var full := k; k *= tight
+	for t in cells: _dress(cells[t], t == tool, Vector2(4, 5))
+	for i in clocks.size(): _dress(clocks[i], i == main.sim.speed, Vector2(5, 5))
+	k = full
+	tip.text = about(chosen) if tool == "" else ""; for t in TOOLS: if t[0] == tool: tip.text = t[3] + price(t[0])
+	if tool == "" and chosen_rig: var r: Dictionary = main.sim.sands.rig(chosen_rig); tip.text = about_rig(r) if not r.is_empty() else ""
+	if tool == "" and chosen_field: var f: Dictionary = main.sim.sands.field(chosen_field); tip.text = about_field(f) if not f.is_empty() else ""
+	_acts()
+	tip.get_parent().get_parent().visible = tip.text != ""
+func _process(dt: float) -> void:
+	if main.sim != city: # another city was loaded or started
+		_build()
+		if main.sim.ranked: miles.open("older")
+	elif main.sim.stage != shown:
+		_build(); miles.open("reached")
+	due -= dt; if due <= 0.0: due = 0.2; _read()
+	if tool != "": _preview()
+func pace(i: int) -> void: main.sim.order({do = "speed", who = me, to = i}); _paint()
+func hold(t: String) -> void:
+	if t != "" and not Stages.opened(main.sim.stage, t): tip.text = "%s opens when your city is a%s %s.  (M shows your milestones)" % [TOOLS.filter(func(q): return q[0] == t)[0][1], "n" if Stages.LIST[Stages.opens_at(t)].name[0] in "AO" else "", Stages.LIST[Stages.opens_at(t)].name]; _tips(true); return
+	if miles.how != "": miles.shut()
+	tool = "" if t == tool else t; chosen = 0; chosen_rig = 0; chosen_field = 0; spot_at.x = -1; from = Vector2i(-1, -1); _show([], Color.TRANSPARENT); _paint(); said = ""; if tool in DESERT: _to_desert()
+## Swing the camera out to the sand, unless a field is already in view.
+func _to_desert() -> void:
+	var all: Array = main.sim.sands.fields; var room := get_viewport().get_visible_rect().grow(-60 * k)
+	if all.is_empty() or all.any(func(f): return room.has_point(marks.on_screen(f.x, f.z))): return
+	var mid := Vector3.ZERO; for f in all: mid += Vector3(f.x, 0, f.z) / all.size()
+	main.to.focus = mid + Vector3(0, 0, -60); main.to.dist = 1700.0; main.to.pitch = maxf(main.to.pitch, 0.62)
+## The cell under the mouse: follow the line of sight down to the ground.
+func pick() -> Vector2i: return pick_at(get_viewport().get_mouse_position())
+func pick_at(m: Vector2) -> Vector2i:
+	var cam: Camera3D = main.cam; return pick_ray(cam.project_ray_origin(m), cam.project_ray_normal(m))
+func pick_ray(o: Vector3, d: Vector3, roofs := false) -> Vector2i: # roofs: stop at buildings too
+	var p := pick_land(o, d, roofs); var c := Vector2i(floori((p.x + Sim.HALF) / Sim.CELL), floori((p.z + Sim.HALF) / Sim.CELL)) if p != Vector3.INF else Vector2i(-1, -1); return c if Rect2i(0, 0, Sim.N, Sim.N).has_point(c) else Vector2i(-1, -1)
+func pick_land(o: Vector3, d: Vector3, roofs := false) -> Vector3:
+	var top := func(x: float, z: float) -> float: return main.land_y(x, z) + (main.city.roofs.at(x, z) if roofs and absf(x) < Sim.HALF - 4 and absf(z) < Sim.HALF - 4 else 0.0)
+	if d.y > -0.01: return Vector3.INF
+	var t := maxf((o.y - 130.0) / -d.y, 0.0); var step := 6.0
+	for i in 900:
+		var p := o + d * t
+		if p.y < top.call(p.x, p.z):
+			for q in 7: step *= 0.5; p = o + d * t; t += step if p.y > top.call(p.x, p.z) else -step
+			return o + d * t
+		t += step
+	return Vector3.INF
+func area(a: Vector2i, b: Vector2i) -> Rect2i: return Rect2i(Vector2i(mini(a.x, b.x), mini(a.y, b.y)), (a - b).abs() + Vector2i.ONE)
+func command(a: Vector2i, b: Vector2i) -> Dictionary:
+	match tool:
+		"street", "avenue": return {do = "road", who = me, kind = Sim.STREET if tool == "street" else Sim.AVENUE, a = a, b = b}
+		"clear": return {do = "clear", who = me, area = area(a, b)}
+		"airwell", "greatwell", "cistern", "spiceworks", "watchtower", "shiphall", "citadel": return {do = "place", who = me, piece = tool, at = b}
+	return {do = "zone", who = me, kind = ZONES[tool], area = area(a, b)}
+func _preview() -> void:
+	if tool in DESERT:
+		var d: Sands = main.sim.sands; var words: String = TOOLS.filter(func(t): return t[0] == tool)[0][3] + price(tool); var m := get_viewport().get_mouse_position(); var cam: Camera3D = main.cam
+		aim = pick_land(cam.project_ray_origin(m), cam.project_ray_normal(m)) if get_viewport().gui_get_hovered_control() == null else Vector3.INF; var f: Dictionary = d.field_at(aim.x, aim.z) if aim != Vector3.INF else {}; marks.over = f.get("id", 0)
+		if d.flyers.is_empty(): words = "Build a spice works first. It comes with a harvester, a ship and a scout flyer."
+		elif tool == "harvest" and not f.is_empty():
+			var v := d.under(aim.x, aim.z); words = "%s here, %s. " % ["A rich vein" if v > 17.0 else "Some spice" if v > 7.0 else "Hardly any spice", danger(f)] if f.seen else "Nobody has seen the veins here, %s. Scouting first pays off. " % danger(f)
+			words += "Click to set a harvester down." if not d.free_rig(main.sim, me).is_empty() else "You have no harvester free."
+		elif tool == "scout" and not f.is_empty(): words = "%d spice, %s. " % [f.left, danger(f)] + ("Click to keep watch here." if f.seen else "Click to find its veins.")
+		elif tool == "thumper" and aim != Vector3.INF and not Sands.LAND.grow(80).has_point(Vector2(aim.x, aim.z)): words = "A thumper only works in the open sand."
+		if tip.text != words: tip.text = words
+		return
+	var c := pick(); if c.x < 0 or get_viewport().gui_get_hovered_control() != null: _show([], Color.TRANSPARENT); return
+	var a := from if from.x >= 0 else c
+	if tool in PLACED:
+		var now := Vector3i(c.x, c.y, main.sim.tick / 10)
+		if now != spot_at: spot_at = now; spot = main.sim.plot(tool, c); tip.text = verdict()
+		_show([spot.area], HUES[tool] if spot.why == "" else HUES.clear); return
+	if tool in ["street", "avenue"]:
+		var parts := Sim.road_parts(a, c, Sim.STREET if tool == "street" else Sim.AVENUE); var fits := parts.all(func(r): return main.sim.road_fits(r)); var cost: int = main.sim.road_cost(parts, Sim.STREET if tool == "street" else Sim.AVENUE); if cost > main.sim.money: fits = false
+		_show(parts, HUES[tool] if fits else HUES.clear); if from.x >= 0: tip.text = ("Costs %s." % _big(cost)) + (" You have %s." % _big(main.sim.money) if cost > main.sim.money else "")
+		if parts.any(func(r): return not main.sim.inside_all(r)): tip.text = BEYOND
+	else: _show([area(a, c)], HUES[tool]); if tool != "clear": tip.text = BEYOND if not main.sim.inside(c.x, c.y) else TOOLS.filter(func(t): return t[0] == tool)[0][3]
+const BEYOND := "Beyond the city's land, which ends at the bright line. It grows with every milestone."
+## What the player learns before placing a water work here.
+func verdict() -> String:
+	var p: Dictionary = Sim.WORKS[tool]
+	match spot.why:
+		"land": return BEYOND
+		"enough": return "A%s %s can run %s. The next milestone allows more." % ["n" if main.sim.rank().name[0] in "AO" else "", main.sim.rank().name.to_lower(), "one spice works" if main.sim.rank().yards == 1 else "%d spice works" % main.sim.rank().yards]
+		"one": return "A city has only one Citadel."
+		"noyard": return "Every spice works has two ships already. Build another spice works first."
+		"road": return "Too far from a road that leads to the landing pad."
+		"slope": return "The ground is too uneven here."
+		"taken": return "Something is in the way."
+		"money": return "This costs %s. You have %s." % [_big(p.cost), _big(main.sim.money)]
+	if tool == "spiceworks": return "Room for a spice works here. It costs %s and needs %d workers." % [_big(p.cost), p.jobs]
+	if tool in ["watchtower", "shiphall", "citadel"]: return "Room for it here. It costs %s, needs %d workers and %d money a day." % [_big(p.cost), p.jobs, p.keep]
+	return "Room for 800 water here." if tool == "cistern" else "Would catch %d water a day here: %d%% of what fully open ground gives." % [roundi(p.water * spot.open), roundi(spot.open * 100)]
+func _show(parts: Array, col: Color) -> void:
+	var v := [Vector4.ZERO, Vector4.ZERO]; for i in mini(parts.size(), 2): var r: Rect2i = parts[i]; v[i] = Vector4(r.position.x, r.position.y, r.end.x, r.end.y)
+	var c := col.srgb_to_linear()
+	for m in main.soil: m.set_shader_parameter("pv_a", v[0]); m.set_shader_parameter("pv_b", v[1]); m.set_shader_parameter("pv_col", Vector4(c.r, c.g, c.b, col.a))
+func _input(e: InputEvent) -> void: # before the settings menu sees it
+	if e is InputEventKey and e.pressed and e.keycode == KEY_ESCAPE and (tool != "" or chosen_rig or miles.how != "") and not main.busy():
+		if miles.how != "": miles.shut()
+		else: hold(tool)
+		get_viewport().set_input_as_handled()
+func _still_key() -> void:
+	var d: Sands = main.sim.sands; var r := d.rig(chosen_rig if chosen_rig else d.worm.get("rig", 0))
+	if not r.is_empty(): lie_still(r.id, not r.still)
+## The player's harvesters by number, with the camera on the one that was asked for.
+func choose_rig(n: int) -> void:
+	var mine: Array = main.sim.sands.rigs.filter(func(r): return r.who == me)
+	if n >= mine.size(): return
+	if tool != "": hold(tool)
+	chosen = 0; chosen_field = 0; chosen_rig = mine[n].id; look_at(mine[n].x, mine[n].z); _paint()
+func _land(m: Vector2) -> Vector3: var cam: Camera3D = main.cam; return pick_land(cam.project_ray_origin(m), cam.project_ray_normal(m))
+func _desert_click(m: Vector2) -> void:
+	var d: Sands = main.sim.sands; var p := _land(m)
+	if p == Vector3.INF: return
+	var f := d.field_at(p.x, p.z); due = 0.0
+	match tool:
+		"scout": if not f.is_empty() and main.sim.order({do = "scout", who = me, field = f.id}): hold("scout")
+		"thumper": if main.sim.order({do = "thump", who = me, x = p.x, z = p.z}): hold("thumper")
+		"harvest":
+			var r := d.free_rig(main.sim, me)
+			if main.sim.order({do = "send", who = me, x = p.x, z = p.z}) and d.free_rig(main.sim, me).is_empty(): hold("harvest"); chosen_rig = r.id; _paint()
+func _click(m: Vector2, add: bool) -> void:
+	var r := rig_at(m); var p := _land(m)
+	if not r and chosen_rig and p != Vector3.INF and p.z > Sands.LAND.position.y - 30.0 and main.sim.order({do = "drive", who = me, rig = chosen_rig, x = p.x, z = p.z, add = add}): _paint(); return
+	var cam: Camera3D = main.cam; var c := pick_ray(cam.project_ray_origin(m), cam.project_ray_normal(m), true); chosen = 0; chosen_field = 0; chosen_rig = r
+	if not chosen_rig: chosen = main.sim.built[c.y * Sim.N + c.x] if c.x >= 0 else 0
+	if not chosen_rig and not chosen: chosen_field = field_at(m)
+	_paint()
+## Dragging from a harvester draws the way it should go.
+func _draw_route(m: Vector2) -> void:
+	var p := _land(m); var r: Dictionary = main.sim.sands.rig(drawing)
+	if p == Vector3.INF or r.is_empty(): return
+	var at := Vector2(p.x, p.z); var first := route_end == Vector2.INF
+	if at.distance_to(Vector2(r.x, r.z) if first else route_end) < (22.0 if first else 15.0): return
+	if main.sim.order({do = "drive", who = me, rig = drawing, x = at.x, z = at.y, add = not first}): route_end = at; chosen_rig = drawing; chosen = 0; chosen_field = 0
+func _unhandled_input(e: InputEvent) -> void:
+	if main.busy(): return
+	if e is InputEventKey and e.pressed and not e.echo and not e.is_command_or_control_pressed():
+		for t in TOOLS: if t[2] == e.keycode: hold(t[0]); get_viewport().set_input_as_handled(); return
+		if e.keycode == KEY_M: milestones(); get_viewport().set_input_as_handled()
+		if e.keycode == KEY_Z: call_back(0); get_viewport().set_input_as_handled()
+		if e.keycode == KEY_L: _still_key(); get_viewport().set_input_as_handled()
+		if e.keycode in [KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9] and not e.shift_pressed: choose_rig(e.keycode - KEY_1); get_viewport().set_input_as_handled()
+		if e.keycode == KEY_J: look_at_trouble(); get_viewport().set_input_as_handled()
+		if e.keycode == KEY_SPACE: pace(1 if main.sim.speed == 0 else 0); get_viewport().set_input_as_handled()
+	elif tool in DESERT and e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
+		if e.pressed: pressed = e.position
+		elif pressed != NOWHERE: pressed = NOWHERE; _desert_click(e.position) # the press began on the map too, not on a button that has gone since
+		get_viewport().set_input_as_handled()
+	elif tool != "" and e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
+		var c := pick_at(e.position)
+		if e.pressed: from = c
+		elif from.x >= 0: if c.x >= 0: main.sim.order(command(from, c))
+		if not e.pressed: from = Vector2i(-1, -1)
+		get_viewport().set_input_as_handled()
+	elif tool == "" and e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT: # a click, not a drag, asks about a building
+		if e.pressed:
+			pressed = e.position; drawing = rig_at(e.position); route_end = Vector2.INF
+			if drawing: get_viewport().set_input_as_handled()
+		elif drawing and route_end != Vector2.INF: drawing = 0; pressed = NOWHERE; _paint(); get_viewport().set_input_as_handled() # the route is drawn
+		elif pressed.distance_to(e.position) < 6.0 * maxf(k, 1.0): pressed = NOWHERE; drawing = 0; _click(e.position, e.shift_pressed)
+		else: drawing = 0
+	elif drawing and e is InputEventMouseMotion and e.button_mask == MOUSE_BUTTON_MASK_LEFT: _draw_route(e.position); get_viewport().set_input_as_handled()
+	elif tool != "" and e is InputEventMouseMotion and e.button_mask == MOUSE_BUTTON_MASK_LEFT: get_viewport().set_input_as_handled()
