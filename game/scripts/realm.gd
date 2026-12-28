@@ -1,0 +1,153 @@
+class_name Realm extends RefCounted
+## A whole game: the planet, the cities, and who plays which. Alone, every city runs here. In a shared world each player's computer runs that player's own city,
+## so building never waits for the network. The host's computer decides everything between cities: who holds what, the freighters and the pace of time.
+## A friend's city is kept as its last picture (`kept`). While you visit it, a copy runs here too, fed with their commands (`follow`).
+const MEND := 6.0 # seconds between whole cities at most: a Mac and a PC may round differently, and a copy that is a hair off still looks right
+var rules := Planet.alone(); var me := 0; var shared := false; var link: Link = null; var name := ""
+var sims := {}                  # city -> Sim, for every city that runs here
+var kept := {}                  # city -> what Sim.save() gave, for those that don't
+var sums := {}                  # city -> the few numbers everyone sees
+var here: Array[int] = [0]      # players who are in the game now
+var follows := {}               # city -> {base, upto, orders, fresh, since}: friends' cities being visited
+var pace := 1; var left := 0.0; var drift := 0.0; var cur := 0; var waiting := {}; var slowed := ""
+var news: Array[Dictionary] = [] # {text, level, acts, until}
+var blank := func(_j: int) -> Variant: return null # the bare land of a city, once it has been read: Sim or null
+var fresh := func(_j: int) -> void: pass           # a city's look from afar has changed
+static func world(host_name: String, title: String) -> Realm:
+	var r := Realm.new(); r.rules = Planet.new(); r.rules.players = [{name = host_name}]; r.shared = true; r.name = title; return r
+func mine(j: int) -> bool: return j >= 0 and rules.cities[j].who == me
+func home() -> int: var h := rules.held(me); return h[0] if not h.is_empty() else -1
+func decides() -> bool: return link == null or link.host
+func online(who: int) -> bool: return who in here
+func player(who: int) -> String: return rules.players[who].name if who >= 0 and who < rules.players.size() else ""
+func now() -> float: return Time.get_ticks_msec() / 1000.0
+func tell(text: String, level := 0, acts := [], long := 14.0) -> void:
+	news = news.filter(func(n): return n.text != text); news.append({text = text, level = level, acts = acts, until = now() + long}); if news.size() > 6: news.pop_front()
+## The latest message, or an empty one.
+func word() -> Dictionary: var t := now(); news = news.filter(func(n): return n.until > t); return news[-1] if news.size() else {}
+func hush(text: String) -> void: news = news.filter(func(n): return n.text != text)
+
+# ---- time ----
+func set_pace(i: int) -> void:
+	i = clampi(i, 0, Sim.SPEEDS.size() - 1)
+	if decides(): pace_is(i, me)
+	else: link.tell({do = "pace", to = i})
+func pace_is(i: int, who: int) -> void:
+	if i == pace: return
+	var was := pace; pace = i; for j in sims: sims[j].speed = i
+	if link and link.host: link.all({do = "pace", to = i, who = who})
+	if shared and who != me: tell("%s %s." % [player(who), "paused the game" if i == 0 else "started the game again" if was == 0 else "set the speed to %s" % ["", "normal", "three times", "eight times"][i]])
+func run(dt: float) -> void:
+	for j in sims: if mine(j) and sims[j].speed != pace and (j == cur or shared): set_pace(sims[j].speed); break
+	left = minf(left + dt * Sim.RATE * Sim.SPEEDS[pace] + (drift * dt if pace else 0.0), 6.0); rules.waits = not decides()
+	while left >= 1.0: left -= 1.0; rules.step()
+	for j in sims:
+		var s: Sim = sims[j]; s.speed = pace
+		if mine(j): s.run(dt)
+		elif follows.has(j) and follows[j].fresh:
+			var f: Dictionary = follows[j]
+			if not s.follow(dt, f.upto, f.orders) and now() - f.get("mended", -99.0) > MEND: f.mended = now(); f.fresh = false; link.tell({do = "lost", j = j}) # it went wrong: ask for the whole city again
+			elif follows[j].upto - s.tick > 400: follows[j].fresh = false; link.tell({do = "lost", j = j})
+		if j != cur: s.added.clear(); s.removed.clear()
+	_unload(); _again()
+## Which of a friend's cities this computer looks at.
+func follow(j: int, on: bool) -> void:
+	if on == follows.has(j) or mine(j): return
+	if on: follows[j] = {base = {}, upto = 0, orders = [], fresh = false, since = now()}
+	else: follows.erase(j)
+	if link: link.watch(j, on)
+	if not on and sims.has(j): sims.erase(j)
+## A copy of that city, made as soon as both its land and its state are here. Without news from its player it stands as it was last seen.
+func shade(j: int) -> bool:
+	if sims.has(j): return true
+	if not follows.has(j) or not kept.has(j): return false
+	var b: Variant = blank.call(j); var f: Dictionary = follows[j]; if b == null or f.base.is_empty() and link and online(rules.cities[j].who) and now() - f.since < 2.0: return false
+	var s := Sim.like(b); s.restore(kept[j] if f.base.is_empty() else f.base); s.added.clear(); s.removed.clear(); s.speed = pace; sims[j] = s; f.base = {}; return true
+## A picture of a friend's city has come in.
+func take(j: int, data: Dictionary) -> void:
+	kept[j] = data; if decides(): rules.got(j, data.get("trade", {}).get("got", 0))
+	if follows.has(j) and not follows[j].fresh:
+		var f: Dictionary = follows[j]; f.fresh = true; f.orders = []; f.upto = data.tick; f.base = data
+		if sims.has(j): mend(sims[j], data); f.base = {}
+	fresh.call(j)
+## Set a running copy right, touching only the buildings that differ, so the picture hardly shows it.
+static func mend(s: Sim, data: Dictionary) -> void:
+	var was: Array[Dictionary] = s.removed.duplicate(); var rev := s.sands.rev; s.removed.clear(); s.added.clear(); s.restore(data); s.sands.rev = rev + 1; var old := {}; for h in s.removed: old[h.id] = h
+	var same := {}; for id in s.added: var h: Dictionary = s.houses.get(id, {}); if old.has(id) and old[id].piece == h.piece and old[id].x == h.x and old[id].z == h.z: same[id] = 1
+	s.added = s.added.filter(func(id): return not same.has(id)); s.removed = was + s.removed.filter(func(h): return not same.has(h.id))
+## What everyone may see of a city from anywhere.
+func sum(j: int) -> Dictionary:
+	if not sims.has(j) or not mine(j): return sums.get(j, {}) if not sims.has(j) or sums.has(j) else of(sims[j])
+	return of(sims[j])
+static func of(s: Sim) -> Dictionary: return {people = s.people, stage = s.stage, money = int(s.money), water = int(s.water + s.barrels), holds = int(s.holds), stock = int(s.stock), dry = s.short > 0.02, hunt = s.sands.worm.get("state", "") == "hunt", day = s.day(), got = s.got}
+static func of_save(d: Dictionary) -> Dictionary: # the same, from a city that isn't running
+	var n := 0; for h in d.houses: n += h.people
+	var t: Dictionary = d.get("trade", {}); return {people = n, stage = d.get("stage", 0), money = int(d.get("money", 0)), water = int(d.get("water", 0) + t.get("barrels", 0.0)), holds = 0, stock = int(t.get("stock", 0)), dry = false, hunt = false, day = int(d.tick) / Sim.DAY + 1, got = t.get("got", 0)}
+
+# ---- cities ----
+## Start or carry on the city at j, which this player holds. b: its bare land.
+func settle(j: int, b: Sim) -> Sim:
+	var s := Sim.like(b); var from: Dictionary = kept.get(j, {})
+	if from.is_empty() or not s.restore(from):
+		s = Sim.like(b); s.start_camp(); if shared: var p: Dictionary = Planet.SITES[j]; s.gift = {air = p.air, spice = p.spice, work = p.work}
+	s.speed = pace; sims[j] = s; kept.erase(j); return s
+## Every city as it is now, to be written to disk.
+func cities() -> Dictionary:
+	var out := kept.duplicate(); for j in sims: if mine(j): out[j] = sims[j].save()
+	return out
+
+# ---- goods ----
+## Load your freighter at city j and send it off. Returns why not, or "".
+func send(j: int, to: int, load: Dictionary, again := false) -> String:
+	var s := rules.ship_of(j)
+	if not mine(j) or not sims.has(j) or s.is_empty(): return "You have no freighter here."
+	if s.busy or waiting.has(s.id): return "Your freighter is still under way."
+	if to == j or to < 0 or rules.cities[to].who < 0: return "Choose where it should go."
+	var l := {spice = int(load.get("spice", 0)), water = int(load.get("water", 0)), money = int(load.get("money", 0))}; var c: Sim = sims[j]
+	if l.spice + l.water + l.money < 1: return "Choose something to send."
+	if l.spice + l.water > Planet.HOLD: return "A freighter holds %d." % Planet.HOLD
+	l.fresh = maxi(l.spice - ceili(c.foreign), 0); if c.order({do = "load", who = 0, spice = l.spice, water = l.water, money = l.money}) == 0: return "Your city doesn't have that much."
+	var o := {do = "fly", who = me, ship = s.id, to = to, load = l, again = again}
+	if decides():
+		if rules.order(o) == 0: _refund(j, l); return "The freighter could not leave."
+	else: waiting[s.id] = [j, l]; rules.order(o); link.tell(o); link.soon[j] = true
+	return ""
+func _refund(j: int, l: Dictionary) -> void: if sims.has(j): sims[j].order({do = "unload", who = 0, n = 0, spice = l.spice, water = l.water, money = l.money, fresh = 0})
+## The host says a freighter could not leave: the goods go back into the stores.
+func refused(id: int) -> void: if waiting.has(id): _refund(waiting[id][0], waiting[id][1]); waiting.erase(id); tell("The freighter could not leave. Its goods are back in your stores.", 1)
+func repeat(j: int, on: bool) -> void:
+	var s := rules.ship_of(j); if s.is_empty(): return
+	var o := {do = "again", who = me, ship = s.id, on = on}; rules.order(o); if not decides(): link.tell(o)
+static func goods(l: Dictionary) -> String:
+	var w := []; for q in [["spice", "%s spice"], ["water", "%s water"], ["money", "%s money"]]: if int(l.get(q[0], 0)) > 0: w.append(q[1] % Builder._big(l[q[0]]))
+	return "nothing" if w.is_empty() else w[0] if w.size() == 1 else ", ".join(w.slice(0, -1)) + " and " + w[-1]
+func _unload() -> void:
+	for j in rules.mail:
+		if not mine(j) or not sims.has(j): continue
+		for m in rules.mail[j].duplicate():
+			if m.n <= sims[j].got: continue
+			sims[j].order({do = "unload", who = 0, n = m.n, spice = m.load.spice, water = m.load.water, money = m.load.money, fresh = m.load.fresh}); tell("%s brought %s to %s." % ["A freighter from " + rules.cities[m.from].name, goods(m.load), rules.cities[j].name]); if link: link.soon[j] = true
+		if decides(): rules.got(j, sims[j].got)
+## Freighters that keep running the same load leave again once the city can spare it: water only while a day's worth stays behind.
+func _again() -> void:
+	for s in rules.ships:
+		if s.who != me or s.busy or s.again.is_empty() or waiting.has(s.id) or not sims.has(s.home): continue
+		var c: Sim = sims[s.home]; var a: Dictionary = s.again; if c.stock >= a.spice and (a.water == 0 or c.water + c.barrels - a.water >= c.used) and c.money >= a.money: send(s.home, a.to, a, true)
+## Ask the player of another city for something. They get a message with a button that sends it.
+func ask(to: int, j: int, l: Dictionary) -> void:
+	if link: link.tell({do = "ask", to = to, from = j, load = l}); tell("You asked %s for %s." % [player(rules.cities[to].who), goods(l)])
+func asked(from: int, j: int, l: Dictionary) -> void:
+	var text := "%s asks for %s." % [player(rules.cities[from].who), goods(l)]
+	tell(text, 1, [["Send it", func() -> void: hush(text); var why := send(j, from, l); tell(why if why != "" else "Your freighter is loading %s for %s." % [goods(l), rules.cities[from].name], 1 if why != "" else 0)], ["Not now", func() -> void: hush(text)]], 90.0)
+
+# ---- following the host ----
+func take_rules(d: Dictionary) -> void:
+	var was := {}; for s in rules.ships: was[s.id] = s
+	if not rules.restore(d): return
+	for s in rules.ships:
+		var o: Dictionary = was.get(s.id, {}); if not o.is_empty() and o.busy == s.busy and o.back == s.back and o.b == s.b and absf(o.t - s.t) < 25.0: s.t = o.t # a small difference is smoothed out over time instead
+		if waiting.has(s.id) and s.busy: waiting.erase(s.id)
+func take_tick(t: int, p: int) -> void:
+	var d := t - rules.tick; if p != pace: pace = p; for j in sims: sims[j].speed = p
+	if absi(d) > 40: rules.tick = t; for s in rules.ships: if s.busy: s.t += d
+	drift = clampf(d * 0.4, -3.0, 3.0) if absi(d) <= 40 else 0.0

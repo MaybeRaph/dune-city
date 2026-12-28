@@ -352,3 +352,10 @@ All from cut stone like the rest, no metal, seen from far away as one shape each
 - **Citadel** (over 90 m, the tallest thing in the city): three battered tiers with tall wedge buttresses, and a tower split from foot to crown by a slot of shade.
 - **Measured at 4K, short runs:** a growing town took 8.3 ms a frame with all three in it and 8.4 ms without. A worm attack 11.6 to 12.3 ms, as before.
 
+## 12. The planet
+- **Seen as an ocean:** sand seas, rock islands, pale salt flats, ice at the poles. From space the desert turns a deep ochre, with a thin lit rim of air and black space behind.
+- **How it is drawn:** six baked maps (`art/planet.py`) plus two repeating tiles of dunes and crags; square tiles of ground that split as the camera nears (`planetview.gd`, `planet.gdshader`). About 61 MB of graphics memory.
+- **Sun:** it keeps its place in the sky wherever you look, so the side you see is always lit. From space it stands a little aside, to show the round.
+- **Cities from afar:** drawn in full up to 42 km, then as a relief of their roofs and rocks.
+- **Hills throw no live shadows.** The stored sunlight already holds their shade. Turning live ones on put dark smudges on the sand at dusk and night.
+- **Measured at 4K, short runs:** 7.3 to 9.6 ms a frame at every height from 300 m to 420 km. The growing town took 8.4 and 8.3 ms, against 8.2 for v0.5.1, turn about.

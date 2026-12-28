@@ -1,8 +1,8 @@
 # dune-city (working title)
 
-Dune-inspired city builder with a 4X layer, made in Godot 4.7. You start with a landing pad on bare rock, draw roads and paint districts, and the city grows by itself as long as there is water, work and room. Harvesters bring spice from the open desert to pay for it, until the worm hears them. Co-op and the planet map come next.
+Dune-inspired city builder with a 4X layer, made in Godot 4.7. You start with a landing pad on bare rock, draw roads and paint districts, and the city grows by itself as long as there is water, work and room. Harvesters bring spice from the open desert to pay for it, until the worm hears them. Zoom out to the whole planet, and share it with up to three friends.
 
-**Version 0.5.1.** Playable alone from a bare camp to a capital: roads and districts, water and people, spice and the worm, six milestones, and a start menu. Still to come before 1.0: co-op for 1 to 4 players, the planet map, sound, a real name, and balancing from play.
+**Version 0.6.0.** Alone or with up to three friends on one planet, from a bare camp to a capital: roads and districts, water and people, spice and the worm, six milestones, a globe to zoom out to, freighters with real cargo, and co-op. Still to come before 1.0: sound, a real name, rival houses, and balancing from play.
 
 The look, the reasons for it and the measured frame times are in [docs/art-direction.md](docs/art-direction.md). Game rules and the co-op plan (1 to 4 players) are in [docs/game-design.md](docs/game-design.md).
 
@@ -40,13 +40,24 @@ Then:
 | X | Clear |
 | Click a building | Who lives or works there. On a spice works: buy harvesters. Harvesters and spice fields can be clicked too |
 | Space | Pause. People, machines, the worm and dust all hold still; you can keep building and planning |
+| Tab | The whole planet, and back |
+| Enter | Cargo: send goods to another city, or ask for them |
 | Esc | Put the tool down, or open settings (new city, main menu and quit are there) |
 
 The city saves itself every minute and when you quit. To see the finished showcase city used for look and speed tests, add `-- showcase`.
 
+## The planet
+Zoom out past the city, or press Tab. Click a city to fly there, or the freighter to follow it. To rebuild it: `JOBS=3 ./art/build.sh planet`, then `Godot --headless --path game --script res://tools/pack_planet.gd`. To play its test on a copy of a save: `./art/godot.sh -- bench=planet game=empty res=1600x900 save=COPY`.
+
+## Playing together
+Start menu, Play together. One player opens a world, the others join from their list (same network) or with the host's code (internet). To try it alone, `./play_two.sh` opens two windows; in the second, join with `127.0.0.1` as the code. The rules and limits are in [docs/game-design.md](docs/game-design.md).
+
+## Builds for friends
+`./art/release.sh mac` makes the Mac app, and `./art/release.sh windows PATH/TO/GODOT_WIN64.exe` the Windows folder, both zipped in `art/tmp/release`. Each holds Godot itself and the game's files, so nothing has to be installed. The builds are not signed by Apple or Microsoft, so each computer asks once before opening them. Everyone in a shared world needs the same version.
+
 ## Folders
 
-- `game/` the Godot project. `scripts/sim.gd` is the city's rules, `stages.gd` the milestones and `milestones.gd` their panel, `sands.gd` the rules of spice, harvesters and the worm, `desertview.gd` draws those, `marks.gd` the markers over the desert, `cityview.gd` draws it live, `builder.gd` is the toolbar, `main.gd` builds the scene; `shaders/arrakis.gdshaderinc` is the shared light.
+- `game/` the Godot project. `scripts/sim.gd` is the city's rules, `stages.gd` the milestones and `milestones.gd` their panel, `planet.gd` the rules between cities, `realm.gd` a whole game (alone or shared), `link.gd` the network, `together.gd` and `cargo.gd` their panels, `planetview.gd` and `planetmarks.gd` draw the planet, `sands.gd` the rules of spice, harvesters and the worm, `desertview.gd` draws those, `marks.gd` the markers over the desert, `cityview.gd` draws it live, `builder.gd` is the toolbar, `main.gd` builds the scene; `shaders/arrakis.gdshaderinc` is the shared light.
 - `art/` scripts that generate every model, texture and terrain in Blender. No downloaded assets.
 
 | Script | Does |
@@ -57,10 +68,12 @@ The city saves itself every minute and when you quit. To see the finished showca
 | `art/ab.sh OLD_GAME_DIR play,bowl` | Time an older copy against this one, in turn |
 | `art/shot.sh OUT play,bowl:dust` | Save pictures at 4K |
 | `art/bench.sh mobile 2 play,bowl` | Frame times. `ablate` times each feature, `soak` is the heat test, `stress` plays like a restless player |
-| `art/rules.sh` | Tests the city's rules (`tests/rules.gd`) water and people (`tests/water.gd`), spice and the worm (`tests/desert.gd`) and milestones (`tests/stages.gd`, add `-- save=copy.save` for an older city), side by side in a few seconds |
+| `art/rules.sh` | Tests the city's rules (`tests/rules.gd`) water and people (`tests/water.gd`), spice and the worm (`tests/desert.gd`) milestones and four players sharing a world (`tests/stages.gd`, `tests/coop.gd`; for the first add `-- save=copy.save` for an older city), side by side in a few seconds |
 | `Godot --headless --path game --script res://tests/pace.gd` | How fast a patient player's town grows, day by day. Use it when changing any number |
 | `Godot --headless --path game --script res://tests/climb.gd -- days=300 seed=7 every=20` | How long a patient player needs from camp to capital. Use it when changing `stages.gd` |
 | `art/godot.sh -- bench=miles game=empty res=1600x900 rank=0 [save=copy.save]` | Plays through the milestones with real clicks and keys. `rank=0..5` sets the stage in any test |
+| `art/godot.sh -- bench=flight game=empty save=copy.save` | Every freighter route: never a jump, never through a mountain. Run after changing the planet's land |
+| `art/godot.sh -- bench=coop role=host port=27000 game=empty res=1600x900 save=copy.save out=DIR`, and the same with `role=guest` at the same time | Two whole games play together with real clicks. Add `again=1` to both to close, reopen and rejoin a world |
 | `python3 art/icons.py`, `Blender -b -P art/relief.py [-- frieze\|emblem]` | Redraw the interface's glyphs, or its carvings |
 | `art/godot.sh -- bench=title game=empty res=1600x900 rank=0 save=copy.save` | Works the start menu with real clicks and keys. It writes to the save it is given, so always pass a copy |
 | `art/godot.sh -- bench=ui game=1 ticks=5200` | What the interface costs at 4K |

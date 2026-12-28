@@ -1,6 +1,6 @@
 """Terrain heights, tiling textures and the test city layout.
 Run through art/build.sh, which splits terrain into strips (near:0 .. near:3), then merges them."""
-import numpy as np, os, json, random, bpy, sys
+import numpy as np, os, json, random, bpy, sys, zlib
 PART=sys.argv[sys.argv.index('--')+1:]
 R=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); OUT=os.path.join(R,"game","assets"); TMP=os.path.join(R,"art","tmp"); os.makedirs(TMP,exist_ok=True)
 rng=np.random.default_rng(7)
@@ -63,8 +63,16 @@ def gully(h,cell,rock,z0,waves=((420,.13),(210,.115),(105,.085),(52,.05),(26,.03
         h+=(r-.75)*wl*amt*s0
     return h
 STRIPS=4; PAD=72
+# Other places a city can stand (files start with this name). Same plan everywhere, so the rules work: a level shelf, mountains to the north, sand to the south.
+ISL2=[(-640,-190,85,60),(330,-210,105,70),(-160,-300,70,44),(610,120,75,52),(-40,-190,42,24),(-700,150,60,30),(720,-90,70,66)]
+ISL3=[(-420,-230,80,52),(120,-260,110,66),(520,-60,70,44),(-620,60,70,38),(-130,-150,50,28),(660,200,60,40),(380,-310,80,60)]
+ISL4=[(-260,-260,120,80),(80,-340,80,48),(470,-180,90,58),(-560,-60,80,46),(640,90,70,36),(240,-130,44,22),(-700,220,64,44)]
+def site(pre):
+    global _P,_G,ISL
+    if pre: r=np.random.default_rng(sum(map(ord,pre))*31); _P=r.permutation(1024); _G=r.normal(size=(1024,2)); _G/=np.linalg.norm(_G,axis=1,keepdims=True); ISL=dict(s2=ISL2,s3=ISL3,s4=ISL4)[pre]
 def level(name,N,size,k):
     """One horizontal strip of the terrain, with padding so strips meet exactly."""
+    site(name[:-4] if name.endswith("near") else name[:-3])
     c=(np.arange(N)+.5)/N*size-size/2; r0,r1=N*k//STRIPS,N*(k+1)//STRIPS; a,b=max(0,r0-PAD),min(N,r1+PAD)
     X,Z=np.meshgrid(c,c[a:b]); h,rk=base(X,Z); cell=size/N
     w=smooth(4,34,rk); h=gully(h,cell,w*(1-.62*smooth(700,520,np.hypot(X,Z*1.25))),a)
@@ -82,7 +90,10 @@ def level(name,N,size,k):
     np.savez(os.path.join(TMP,f"{name}_{k}.npz"),h=h[s0].astype(np.float32),n=np.stack([n[...,0]*.5+.5,n[...,2]*.5+.5,cav,rock],-1)[s0].astype(np.float32))
 def merge(name):
     P=[np.load(os.path.join(TMP,f"{name}_{k}.npz")) for k in range(STRIPS)]
-    np.concatenate([p["h"] for p in P]).tofile(os.path.join(OUT,name+"_h.bin")); save_png(name+"_n",np.concatenate([p["n"] for p in P]))
+    h=np.concatenate([p["h"] for p in P])
+    if name in ("near","far"): h.tofile(os.path.join(OUT,name+"_h.bin"))
+    else: open(os.path.join(OUT,name+"_h.z"),"wb").write(zlib.compress((np.round(h*32)/32).astype(np.float32).tobytes(),9)) # to 3 cm, packed
+    save_png(name+"_n",np.concatenate([p["n"] for p in P]))
 def nrm(h,s): gy,gx=np.gradient(h); gx=np.where(abs(gx)>4*gx.std(),0,gx); n=np.stack([-gx*s,-gy*s,np.ones_like(h)],-1); return n/np.linalg.norm(n,axis=-1,keepdims=True)
 def pack(name,alb,h,s,a): n=nrm(h,s); save_png(name,np.stack([alb,n[...,0]*.5+.5,n[...,1]*.5+.5,a],-1))
 def textures(n=1024):
@@ -110,8 +121,8 @@ def textures(n=1024):
     save_png("noise",np.stack([np.clip(.5+.17*tile_noise(256,1,60,1.2,seed=30+i),0,1) for i in range(4)],-1))
 if "textures" in PART: textures()
 for q in PART:
-    if ":" in q: nm,k=q.split(":"); level(nm,2048,dict(near=3072.,far=24576.)[nm],int(k))
-    elif q in ("near","far"): merge(q)
+    if ":" in q: nm,k=q.split(":"); level(nm,2048,3072. if nm.endswith("near") else 24576.,int(k))
+    elif q.endswith(("near","far")): merge(q)
 if "layout" not in PART: sys.exit()
 near=np.fromfile(os.path.join(OUT,"near_h.bin"),np.float32).reshape(2048,2048)
 

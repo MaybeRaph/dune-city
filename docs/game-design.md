@@ -7,7 +7,7 @@ Read this before building any game mechanics.
 - Dune-inspired city builder with Cities: Skylines 2-style mechanics, plus a 4X layer.
 - **Co-op for 1 to 4 players** (26 December 2026). "Probably", so the upper number may change. Playing alone must work too.
 
-- **The order of work** (agreed 27 December 2026), each step playable: 1 bare rock and a camp, 2 roads and districts, 3 water and people, 4 spice and the worm, 5 co-op, 6 planet map. Steps 1 to 4 are built.
+- **The order of work** (agreed 27 December 2026), each step playable: 1 bare rock and a camp, 2 roads and districts, 3 water and people, 4 spice and the worm, 5 co-op, 6 planet map. All six have a first version.
 - **All architecture follows the Dune films**, including small things like tents and stores: sloped heavy walls, blunt single masses, deep slots, little ornament.
 
 ## How the city grows (built)
@@ -87,22 +87,44 @@ The user's notes after playing step 4: milestones that unlock buildings, a loop 
 **3. Menus in the style of the films** (built 2026-12-27, not yet judged by the player; the look is described in the art guide)
 - Own design, from the films' interiors and instruments: carved stone and dark metal, thin engraved lines, light from behind, few words. Covers the bars, warnings, milestones, settings and a real start menu.
 
-## What co-op means for the code
+## The planet (first test built 27 December 2026)
+Agreed by voice: one planet you can zoom out to and turn right round, desert between the cities, ships you can find and follow, room for several cities per player. For now it stays on this one planet; other planets, space travel and fighting rival houses come later.
+- **Size:** a globe 200 km across, 628 km round, about 126,000 square km. Cities stand about 70 km apart, so there is room for dozens. A flight between the two takes almost five days (five minutes at normal speed).
+- **One zoom:** the city's own camera works up to 2.6 km and is unchanged. Beyond that the planet camera takes over, up to 430 km. The ground is the same land all the way; flat city land bends onto the globe while you zoom.
+- **Cities:** your own, and a grown second one to visit and build in. Both run at once; only the one you look at is drawn. A city can stand only where its land has been made in advance (`SITES` in `game/scripts/planet.gd`, then `art/build.sh`).
+- **Freighters** carry real goods (see Playing together). Each city has one. It rises straight up, keeps at least 190 m above every mountain on its way, and turns while it rises and lands. `bench=flight` checks every route. The camera is tied to the ship it follows, so uneven frames never make it shake.
+- **Controls:** wheel or Tab to go out and back, click a city to fly there, click a ship to follow it, drag to turn, W A S D to move. A city's label warns when a worm hunts there.
+- **Saving:** both cities, the ship and its place are saved. Older saves open as before and simply gain the planet.
+- **Known limits:** mountains far from any city look soft from close by. There is no way yet to found a further city.
+- **Next, not agreed:** founding cities at chosen places.
 
-Rules 1, 2 and 4 are built and tested: two copies given the same commands at the same steps make exactly the same city.
+## Playing together (first version built 28 December 2026)
+Agreed by voice: one to four players on one planet, a camp each, one player hosts, and goods can be sent between cities. Rival houses run by the computer, war, alliances, a moving market and other planets come later; every city, ship and cargo already has an owner so they can be added.
 
-1. **Keep the simulation apart from the picture.** City state lives in plain data with no scene nodes in it. The 3D view only reads it.
-2. **Every change is a command** (place road, zone area, send harvester). Clicks never edit the city directly. Solo play uses the same path, so co-op is not a second version of the game.
-3. **One player hosts and their game decides.** Others send commands and receive the results. Solo is simply hosting with no guests.
-4. **Fixed simulation steps**, separate from the frame rate, with pause and speed shared by everyone.
-5. **Send decisions, not details.** Buildings, resources and events are synced. Walking people, dust and traffic are decoration that each computer makes for itself.
-6. **Test with two copies running from the first mechanic on.**
+**For the player**
+- **Start menu, Play together:** type a name, open a world or join one. Worlds on the same network show up by themselves. Over the internet the host's router is asked to let friends in, and the host gets a ten-letter code to send. A plain address works in the same field.
+- **Four lands, one each:** the High Shelf (a bit of everything), the Red Basin (spice pays 1.5 times, wells catch 0.6), the Crossing (jobs pay 1.35 times, spice 0.8), the North Rim (wells catch 1.6 times, spice pays 0.55). The differences are there to make trade worth it. Playing alone has none of them.
+- **Cargo (Enter):** choose where, and how much spice, water and money. A freighter holds 800 of spice and water together; money weighs nothing. "Keep sending it" repeats the load whenever the city can spare it. Spice works can keep half or all of their spice instead of selling it. You can also ask a friend for goods; they get a message with a button that sends them.
+- **Water that arrives** waits in barrels and tops up the city's store, so it counts when the city is short. Spice counts for a milestone once, for the first city it is sent to, not again when it is passed on.
+- **A friend's city** can be visited and watched live, not built in.
+- **Time is shared.** Anyone may pause or change speed, and everyone reads who did it.
+- **A city rests while its player is away.** Nothing goes wrong in it, and freighters that arrive wait to be unloaded. Friends can come and go, and find their city as they left it.
+- **The world is saved on the host's computer**, a file for each world, apart from the city played alone, which is never touched.
 
-Cost to watch: the host runs the simulation and draws at 4K 60 on an 8 GB Mac, so the simulation needs its own time limit per frame.
+**For the code**
+1. City state is plain data, every change is a command, and steps are fixed. The same commands at the same steps make the same city.
+2. **Each player's computer runs that player's own city** (`realm.gd`), so building never waits for the network and the host's Mac doesn't carry four cities. The host decides everything between cities: who holds what, the freighters and the pace (`planet.gd`).
+3. A visitor's computer runs a copy of the city, fed with its owner's commands five times a second. A fingerprint is compared each time; if a copy has gone wrong, a full picture of the city sets it right.
+4. `link.gd` is the network: small messages over UDP, no server and no account. A guest is trusted only about their own city. A secret kept on each computer brings a player back to their city; only the host sees it.
+5. Before a host closes the world, every guest's latest city is collected.
+
+**Limits**
+- Everyone needs the same version of the game. The game checks and says which two versions met.
+- A Mac and a Windows PC may round numbers a hair differently. A visited city is then set right at most every 6 seconds. Not tried with a real PC yet.
+- Joining over the internet needs a router that lets games open a port, and has not been tried with a real router.
+- A code holds the host's internet address, so it should go only to friends. The game says so.
+- If the host's computer crashes, up to about a minute and a half of play is lost.
 
 ## Still open
-
-- **One shared city** is assumed (told to the user, not objected to). Every road and zone stores who laid it, so one city each stays possible.
-- Is money and water shared or separate?
-- Who can pause or change speed?
-- Can a friend join a game already in progress?
+- Founding further cities, rival houses, war, alliances and a market: agreed for later, not planned yet.
+- Names for the four lands and the game itself are placeholders until the user picks.

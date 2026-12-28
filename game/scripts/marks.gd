@@ -7,6 +7,7 @@ func on_screen(x: float, z: float, up := 0.0) -> Vector2:
 	var cam: Camera3D = bar.main.cam; var p := Vector3(x, bar.main.land_y(x, z) + up, z); return Vector2(-1e6, 0) if cam.is_position_behind(p) else cam.unproject_position(p)
 ## A quiet label: dark plate, thin line, small text.
 func _tag(at: Vector2, rows: Array, line: Color, filled := false) -> void:
+	if not Rect2(Vector2.ZERO, size).grow(400.0 * bar.k).has_point(at): return # far off the screen its corners would fall together, which can't be drawn
 	var k := bar.k; var fs := roundi(15 * k); var w := 0.0; for r in rows: w = maxf(w, font.get_string_size(r, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x)
 	var box := Rect2(at - Vector2(w / 2 + 9 * k, 0), Vector2(w + 18 * k, (19 * rows.size() + 9) * k)); var s := 4.0 * k; var a := box.position; var b := box.end
 	draw_colored_polygon(PackedVector2Array([a + Vector2(s, 0), Vector2(b.x - s, a.y), Vector2(b.x + s, b.y), Vector2(a.x - s, b.y)]), line if filled else Ui.NIGHT); draw_rect(Rect2(a.x + s, a.y, box.size.x - 2 * s, maxf(2, 2 * k)), line)

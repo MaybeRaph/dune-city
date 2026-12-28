@@ -9,6 +9,17 @@ global uniform sampler2D occ_c : filter_linear, repeat_disable;   // ~35 m blur
 global uniform vec4 eye; // camera position, w: scale on every detail distance
 // 0 = full detail, 1 = folded down to what the next, simpler version shows. Matches the distance Godot switches at.
 float folding(vec3 centre, float end){ return end > 0.0 ? smoothstep(0.70, 0.97, distance(eye.xyz, centre) / (end * eye.w)) : 0.0; }
+// The planet. The city's own ground is flat; as the camera backs away it bends onto the globe (bend 0 to 1), which hangs below the origin.
+const float PLANET = 100000.0; global uniform float bend;
+vec3 curve(vec3 p){ // where flat ground lies once bent. The middle, where the buildings stand, stays put
+	float r = length(p.xz); if (bend <= 0.0 || r < 700.0) return p; float R = PLANET / bend; float a = r / R; float s = sin(a * 0.5);
+	return mix(p, vec3(p.x / r * sin(a) * (R + p.y), p.y * cos(a) - 2.0 * R * s * s, p.z / r * sin(a) * (R + p.y)), smoothstep(700.0, 1500.0, r));
+}
+float rise(vec3 p){ return bend < 1.0 ? p.y + bend * dot(p.xz, p.xz) / (2.0 * PLANET) : length(vec3(p.x, p.y + PLANET, p.z)) - PLANET; } // height above the sand
+float ship_outline(vec2 q, vec4 way){ // a freighter from above, for its shadow; way: heading, size
+	vec2 p = vec2(q.x * way.x + q.y * way.y, q.y * way.x - q.x * way.y) / way.z; vec2 a = abs(p); vec2 b = a - vec2(17.0, 5.0); vec2 c = abs(vec2(a.x - 11.0, a.y)) - vec2(3.0, 14.0);
+	return min(min(length(a - vec2(11.0, 17.4)) - 6.4, max(b.x, b.y) - 2.0), max(c.x, c.y)) * way.z;
+}
 const float NEAR = 3072.0; const float CITY = 1792.0;
 // Stored sunlight (scripts/sunmap.gd): how high the shade reaches at each spot. sun_store: 0 = live shadows only, 1 = the stored map.
 global uniform sampler2D sun_city : filter_linear, repeat_disable; global uniform sampler2D sun_land : filter_linear, repeat_disable; global uniform float sun_store;
@@ -44,8 +55,14 @@ vec3 ambient(vec3 n, float vis){
 }
 vec4 haze(vec3 p, vec3 cam){
 	vec3 d = p - cam; float L = length(d); float k = haze_k.x;
-	float hf = haze_k.y; float dy = d.y / hf; float e = abs(dy) < 0.001 ? 1.0 : (1.0 - exp(-dy)) / dy;
-	float t = k * L * exp(-max(cam.y, 0.0) / hf) * e * 1.0 + k * 0.35 * L;
+	float hf = haze_k.y; float t;
+	if (bend <= 0.0){ float dy = d.y / hf; float e = abs(dy) < 0.001 ? 1.0 : (1.0 - exp(-dy)) / dy; t = k * L * exp(-max(cam.y, 0.0) / hf) * e + k * 0.35 * L; } // over the city the ground is flat
+	else {
+	float yc = rise(cam); float yp = rise(p); float dy = (yp - yc) / hf;
+	if (dy < -20.0) t = -k * L * exp(-yp / hf) / dy; else { float e = abs(dy) < 0.001 ? 1.0 : (1.0 - exp(-dy)) / dy; t = k * L * exp(-max(yc, 0.0) / hf) * e; } // the first is the same sum, without its huge numbers
+	float air = L; if (bend >= 1.0 && yc > 2600.0){ float m = dot(normalize(vec3(p.x, p.y + PLANET, p.z)), -d / L); m = max(m, 0.0) * PLANET; air = min(L, sqrt(m * m + 2.0 * PLANET * 2600.0) - m); } // the air is 2.6 km deep; from space the ray crosses little of it, except at the rim
+	t += k * 0.35 * air * (bend >= 1.0 ? mix(1.0, 0.42, smoothstep(6000.0, 90000.0, yc)) : 1.0); t *= 1.0 - 0.42 * bend * smoothstep(1500.0, 7000.0, yc);
+	}
 	float f = 1.0 - exp(-t);
 	float s = pow(max(dot(d / L, sun_dir), 0.0), 6.0);
 	return vec4(mix(haze_col, haze_far, smoothstep(0.35, 0.95, f)) * (1.0 + 0.35 * s), f);

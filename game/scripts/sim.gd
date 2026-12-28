@@ -58,6 +58,8 @@ const TANK := 60.0               # what the camp itself can hold
 const THIRST := [0.0, 0.0, 0.5, 0.25, 0.0, 0.0, 1.0, 0.0] # water a filled job uses a day, by kind. A person uses 1
 const PULSE := 10                # people and water are worked out every so many steps
 const ASIDE := 0.10             # share of the water always put aside for the store; newcomers never count on it
+const LEND := 8.0                # newcomers count on barrels to last this many days
+const CELLAR := 400.0            # spice a city can keep, and what every spice works adds
 const DRY := 0.4                 # what the air wells still catch in a dry wind
 
 var ok := PackedByteArray()      # 1 where the land can carry a building
@@ -89,6 +91,13 @@ var steady := 0.0                # money a day from taxes, less upkeep
 var sales: Array[float] = []     # what spice brought in each pulse, over the last three days
 var crew := 0.0                  # share of the spice works' jobs with someone in them
 var water := TANK                # in store now
+var barrels := 0.0               # water brought by freighters that doesn't fit yet. It tops up the store as that empties
+var stock := 0.0                 # refined spice kept back to trade
+var keep := 0                    # what happens to refined spice: 0 all sold, 1 half kept, 2 all kept
+var foreign := 0.0               # how much of the stock came from other cities, which has counted for a milestone already
+var got := 0                     # the last delivery that was unloaded
+var gift := {air = 1.0, spice = 1.0, work = 1.0} # what this land is good and bad at, see Planet.SITES
+var journal: Variant = null      # an Array while someone else follows this city: every command, with the step it came after
 var holds := TANK                # how much fits
 var made := SHIPPED              # caught and shipped, a day
 var usual := SHIPPED             # the same without a dry wind
@@ -114,7 +123,7 @@ var map_changed := true
 
 func _init(heights: PackedFloat32Array, hn: int, hsize: float) -> void:
 	for a in [ok, road, linked, zone, owner, near, way]: a.resize(N * N)
-	built.resize(N * N); high.resize(N * N); near.fill(FAR); chance.seed = 7
+	built.resize(N * N); high.resize(N * N); near.fill(FAR); chance.seed = 7; if hn == 0: return
 	for j in N:
 		for i in N:
 			var lo := 1e9; var hi := -1e9
@@ -129,6 +138,9 @@ func z0(j: int) -> float: return j * CELL - HALF # beyond this the land is open 
 # ---- commands ----
 ## Everything a player can do goes through here. Returns how many cells it changed; 0 means it was refused.
 func order(c: Dictionary) -> int:
+	if journal != null and c.get("do", "") != "speed": journal.append([tick, c.duplicate()])
+	return _order(c)
+func _order(c: Dictionary) -> int:
 	var what: String = c.get("do", ""); var tool: String = c.get("piece", "") if what == "place" else "avenue" if what == "road" and int(c.kind) == AVENUE else "trade" if what == "zone" and int(c.kind) == TRADE else "thumper" if what == "thump" else ""
 	if tool != "" and not Stages.opened(stage, tool): return 0
 	match what:
@@ -140,6 +152,14 @@ func order(c: Dictionary) -> int:
 		"orders": # {yard, to}: 0 none, 1 the near fields, 2 every field
 			if not has("citadel") or not houses.has(int(c.yard)) or houses[int(c.yard)].kind != SPICE: return 0
 			houses[int(c.yard)].orders = clampi(int(c.to), 0, 2); return 1
+		"keep": keep = clampi(int(c.to), 0, 2); return 1
+		"load": # {spice, water, money}: onto a freighter. All of it or nothing
+			if minf(minf(c.spice, c.water), c.money) < 0.0 or c.spice > stock or c.water > water + barrels or c.money > money: return 0
+			stock -= c.spice; foreign = maxf(foreign - c.spice, 0.0); money -= c.money; var more := minf(c.water, barrels); barrels -= more; water -= c.water - more; return 1
+		"unload": # {n, spice, water, money, fresh}: fresh spice has not counted for anyone's milestones but its finder's
+			if c.n > 0 and c.n <= got: return 0
+			if c.n > 0: got = c.n
+			stock += c.spice; foreign += c.spice; sands.hauled += c.fresh; money += c.money; barrels += c.water; return 1
 		"send", "back", "stay", "drive", "still", "near", "scout", "thump": return sands.act(self, c)
 		"speed": speed = clampi(int(c.to), 0, SPEEDS.size() - 1); return 1
 	return 0
@@ -392,9 +412,9 @@ func _pulse() -> void:
 	var first := minf(1.0, float(hands) / maxf(works[WATER], 1.0)); var held := works[WATER] + works[SPICE] + works[CIVIC]; crew = clampf(float(hands - works[WATER]) / maxf(works[SPICE] + works[CIVIC], 1.0), 0.0, 1.0); staff = clampf(float(hands - held) / maxf(jobs - held, 1.0), 0.0, 1.0); idle = maxi(hands - jobs, 0) # water comes first, then spice, then everything else
 	var caught := 0.0
 	for id in wells: var h: Dictionary = houses[id]; if h.on: caught += WORKS[h.piece].water * h.open * first
-	usual = SHIPPED + caught; made = SHIPPED + caught * (DRY if dry() else 1.0); used = people + staff * (works[INDUSTRY] * THIRST[INDUSTRY] + works[TRADE] * THIRST[TRADE]) + crew * works[SPICE] * THIRST[SPICE]
+	caught *= gift.air; usual = SHIPPED + caught + barrels / LEND; made = SHIPPED + caught * (DRY if dry() else 1.0); used = people + staff * (works[INDUSTRY] * THIRST[INDUSTRY] + works[TRADE] * THIRST[TRADE]) + crew * works[SPICE] * THIRST[SPICE]
 	_trade(part, mini(hands, jobs))
-	water = minf(water + (made - used) * part, holds); short = 0.0
+	var pour := clampf(holds - water - (made - used) * part, 0.0, barrels); barrels -= pour; water = minf(water + (made - used) * part + pour, holds); short = 0.0
 	if water <= 0.0: water = 0.0; short = clampf(1.0 - made / maxf(used, 1.0), 0.0, 1.0)
 	thirsty = thirsty + PULSE if short > 0.02 else maxi(thirsty - PULSE * 3, 0)
 	# who would come, and what is missing
@@ -413,10 +433,14 @@ func _pulse() -> void:
 	past.append(people); if past.size() > DAY / PULSE: past.pop_front()
 ## Taxes in, upkeep out, and spice refined and shipped with the landers. The purse never goes below nothing.
 func _trade(part: float, working: int) -> void:
-	steady = GRANT + working * TAX; for id in wells + yards + civics: steady -= WORKS[houses[id].piece].keep
-	var sold := 0.0; for id in yards: var h: Dictionary = houses[id]; var n := minf(h.spice, Sands.REFINE * part * crew) if h.on else 0.0; h.spice -= n; sold += n * Sands.PRICE
+	steady = GRANT + working * TAX * gift.work; for id in wells + yards + civics: steady -= WORKS[houses[id].piece].keep
+	var sold := 0.0
+	for id in yards: # sell it, or put it by while there is room
+		var h: Dictionary = houses[id]; var n := minf(h.spice, Sands.REFINE * part * crew) if h.on else 0.0; h.spice -= n; var by := minf(n * keep * 0.5, maxf(cellar() - stock, 0.0)); stock += by; sold += (n - by) * Sands.PRICE
+	if keep == 0 and stock > 0.0: var n := minf(stock, Sands.REFINE * part); stock -= n; foreign = minf(foreign, stock); sold += n * Sands.PRICE
 	sales.append(sold); if sales.size() > 3 * DAY / PULSE: sales.pop_front()
 	money = maxf(money + steady * part + sold, 0.0)
+func cellar() -> float: return CELLAR * (1 + yards.size())
 ## Money from spice a day, averaged over the last three days.
 func spice_pay() -> float:
 	var n := 0.0; for v in sales: n += v
@@ -433,7 +457,7 @@ func dry() -> bool: return tick >= dry_at
 func trend() -> int: return people - past[0] if not past.is_empty() else 0
 ## What the player should know, most urgent first: [how bad it is (2 bad, 1 soon, 0 a hint), what it is, in plain words].
 func news() -> Array:
-	var out := []; var lose := used - made; var days := water / lose if lose > 0.5 else 99.0; var desert := sands.news(self); for n in desert: if n[0] == 2: out.append(n)
+	var out := []; var lose := used - made; var days := (water + barrels) / lose if lose > 0.5 else 99.0; var desert := sands.news(self); for n in desert: if n[0] == 2: out.append(n)
 	if short > 0.02: out.append([2, "thirst", "The water has run out and people are leaving. Build an air well." if thirsty > DAY / 4 else "The water has run out. People will leave soon."])
 	elif days < 2.0: out.append([2, "dry", "Water for only %s more." % ("a few hours" if days < 0.5 else "a day" if days < 1.3 else "two days")])
 	if dry(): out.append([1, "wind", "A dry wind is blowing. Air wells catch less than half until it passes."])
@@ -486,7 +510,7 @@ func day() -> int: return tick / DAY + 1
 # ---- saving ----
 const VERSION := 5
 func save() -> Dictionary:
-	return {version = VERSION, tick = tick, speed = speed, next_id = next_id, seed = chance.seed, state = chance.state, road = road, zone = zone, owner = owner, houses = houses.values(), water = water, thirsty = thirsty, coming = coming, going = going, want = want.duplicate(), staff = staff, dry_at = dry_at, dry_long = dry_long, money = money, sales = sales.duplicate(), crew = crew, sands = sands.save(), stage = stage}
+	return {version = VERSION, tick = tick, speed = speed, next_id = next_id, seed = chance.seed, state = chance.state, road = road, zone = zone, owner = owner, houses = houses.values(), water = water, thirsty = thirsty, coming = coming, going = going, want = want.duplicate(), staff = staff, dry_at = dry_at, dry_long = dry_long, money = money, sales = sales.duplicate(), crew = crew, sands = sands.save(), stage = stage, trade = {barrels = barrels, stock = stock, keep = keep, foreign = foreign, got = got, gift = gift.duplicate()}}
 func restore(s: Dictionary) -> bool:
 	if not s.get("version", 0) in [1, 2, 3, 4, VERSION] or s.get("road", PackedByteArray()).size() != N * N or s.get("zone", PackedByteArray()).size() != N * N or s.get("owner", PackedByteArray()).size() != N * N: return false
 	for id in houses.keys(): _remove(id)
@@ -508,4 +532,20 @@ func restore(s: Dictionary) -> bool:
 	else: # from before milestones: it starts at the stage its people and buildings have earned, with the spice that asks for
 		while stage < Stages.LAST - 1 and people >= Stages.LIST[stage + 1].people and built_any(Stages.LIST[stage + 1].piece): stage += 1
 		sands.hauled = maxf(sands.hauled, Stages.LIST[stage].spice)
+	var t: Dictionary = s.get("trade", {}); barrels = t.get("barrels", 0.0); stock = t.get("stock", 0.0); keep = t.get("keep", 0); foreign = t.get("foreign", 0.0); got = t.get("got", 0); gift = t.get("gift", {air = 1.0, spice = 1.0, work = 1.0}).duplicate()
 	past.clear(); _roads_changed(); return true
+## A city on the same land, without measuring the land again.
+static func like(o: Sim) -> Sim: var s := Sim.new(PackedFloat32Array(), 0, 0.0); s.ok = o.ok.duplicate(); s.high = o.high.duplicate(); return s
+## A few numbers that tell two copies of a city apart as soon as they differ.
+func mark() -> int: return hash([tick, chance.state, next_id, people, roundi(money), sands.next_id])
+## Run as the copy of a city that someone else plays: their commands at their steps, and never ahead of them.
+func follow(dt: float, upto: int, orders: Array) -> bool: # false: this copy has gone wrong
+	left = minf(left + dt * RATE * maxi(SPEEDS[speed], 1) * (1.0 + clampf((upto - tick - (4 if speed else 0)) * 0.1, -0.5, 4.0)), 8.0); var sound := true
+	while true:
+		while not orders.is_empty() and orders[0][0] <= tick:
+			var o: Array = orders.pop_front(); if o[1] is int: sound = sound and (o[0] < tick or o[1] == mark())
+			else: _order(o[1])
+		if left < 1.0 or tick >= upto: break
+		left -= 1.0; step()
+	if tick >= upto: left = minf(left, 1.0)
+	return sound

@@ -50,11 +50,12 @@ func _build() -> void:
 	var keys := GridContainer.new(); keys.columns = 4; keys.add_theme_constant_override("h_separation", roundi(20 * k)); keys.add_theme_constant_override("v_separation", roundi(5 * k)); v.add_child(keys)
 	for q in KEYS: var a := _label(q[0], 15, SAND, 500); keys.add_child(a); var b := _label(q[1], 15, DIM); b.custom_minimum_size.x = 230 * k; keys.add_child(b)
 	v.add_child(_line()); var foot := HBoxContainer.new(); _gap(foot, 10); foot.alignment = BoxContainer.ALIGNMENT_CENTER; v.add_child(foot)
-	for q in [["Back", func() -> void: open(false)]] if front else [["Resume", func() -> void: open(false)], ["New city", _fresh], ["Main menu", func() -> void: open(false); title_asked.emit()], ["Quit game", func() -> void: quit_asked.emit()]]:
+	for q in [["Back", func() -> void: open(false)]] if front else [["Resume", func() -> void: open(false)]] + ([] if together else [["New city", _fresh]]) + [["Leave this world" if together else "Main menu", func() -> void: open(false); title_asked.emit()], ["Quit game", func() -> void: quit_asked.emit()]]:
 		var b := _button(q[0], 19, q[1]); foot.add_child(b); _dress(b, false, Vector2(20, 8), true); if q[0] == "New city": fresh = b
 	_paint()
-const KEYS := [["W A S D", "Move"], ["Q  E", "Turn"], ["Wheel", "Zoom"], ["Right drag", "Tilt and turn"], ["Space", "Pause"], ["M", "Milestones"], ["Shift + 1 to 4", "Day, low sun, dust, night"], ["F", "Fullscreen"]]
+const KEYS := [["W A S D", "Move"], ["Q  E", "Turn"], ["Wheel", "Zoom"], ["Right drag", "Tilt and turn"], ["Space", "Pause"], ["M", "Milestones"], ["Tab", "The planet"], ["Enter", "Cargo"], ["Shift + 1 to 4", "Day, low sun, dust, night"], ["F", "Fullscreen"]]
 var front := false # opened from the start menu
+var together := false # in a shared world, where nobody can start over
 func _paint() -> void:
 	for i in ROWS.size():
 		var r: Array = ROWS[i]; names[r[0]].add_theme_color_override("font_color", SPICE if i == row else SAND)
@@ -70,14 +71,16 @@ func _fresh() -> void:
 	else: sure = true; fresh.text = "Lose this city and start over?"; _dress(fresh, true, Vector2(20, 8))
 func open(on: bool, from_front := false) -> void:
 	visible = on; sure = false
-	if on and front != from_front: front = from_front; _build()
-	if not front: fresh.text = "New city"
+	var shared_: bool = in_world.call()
+	if on and (front != from_front or together != shared_): front = from_front; together = shared_; _build()
+	if not front and not together: fresh.text = "New city"
 	if on: _paint()
 	else: shut.emit()
 signal shut
 func set_silently(key: String, v: Variant) -> void: # for changes made outside the menu, such as the F key
 	for r in ROWS: if r[0] == key: pick[key] = r[3].find(v)
 	_paint(); save()
+var in_world := func() -> bool: return false
 var hold_back := func() -> bool: return false # true while the start menu is in front, where Esc opens nothing
 func _input(e: InputEvent) -> void:
 	if not (e is InputEventKey and e.pressed): return

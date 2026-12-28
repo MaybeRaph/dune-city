@@ -26,14 +26,15 @@ const HUES := {watchtower = SAND, shiphall = SPICE, citadel = SAND, spiceworks =
 var main: Node; var me := 0 # which player this is
 var miles: Milestones; var tight := 1.0; var shown := -1; var city: Sim # the stage the toolbar was built for, and in which city
 var tool := ""; var from := Vector2i(-1, -1); var cells := {}; var clocks: Array[Button] = []; var tip: Label; var day: Label; var dock: Control; var facts := {}; var bars := {}; var store: ColorRect; var notes: VBoxContainer; var said := ""; var due := 0.0; var chosen := 0; var pressed := Vector2(-1, -1); var spot := {}; var spot_at := Vector3i(-1, 0, 0); var acts: HBoxContainer; var acts_now := ""; var said_labels: Array[Label] = []; var chosen_rig := 0; var chosen_field := 0; var marks: Marks; var threat: ColorRect; var lintel: Slab; var aim := Vector3.INF; var drawing := 0; var route_end := Vector2.ZERO # the rig whose route is being drawn, and where that has got to
+var foot: Control
 const DESERT := ["scout", "harvest", "thumper"]
 func _init(m: Node) -> void: main = m; layer = 5
 func _ready() -> void: _build(); get_viewport().size_changed.connect(func() -> void: _build())
 func _build(slim := 1.0, close := false) -> void: # close: narrower cells, the first thing to try when the toolbar is too long
 	tight = slim
 	for c in get_children(): remove_child(c); c.queue_free()
-	cells.clear(); clocks.clear(); facts.clear(); bars.clear(); said = ""; acts_now = ""; var size := get_viewport().get_visible_rect().size; k = maxf(0.2, minf(size.y / 1080.0, size.x / 1880.0) * grow); marks = Marks.new(self); add_child(marks)
-	var bottom := VBoxContainer.new(); bottom.set_anchors_preset(Control.PRESET_BOTTOM_WIDE); bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN; bottom.offset_bottom = 12 * k; _gap(bottom, 12); bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(bottom); dock = bottom # the plinth runs on below the screen's edge
+	cells.clear(); clocks.clear(); facts.clear(); bars.clear(); said = ""; acts_now = ""; var size := get_viewport().get_visible_rect().size; k = maxf(0.2, minf(size.y / 1080.0, size.x / 1880.0) * grow); marks = Marks.new(self); add_child(marks); marks.visible = not aside
+	var bottom := VBoxContainer.new(); foot = bottom; bottom.visible = not aside; bottom.set_anchors_preset(Control.PRESET_BOTTOM_WIDE); bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN; bottom.offset_bottom = 12 * k; _gap(bottom, 12); bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(bottom); dock = bottom # the plinth runs on below the screen's edge
 	var tips := Slab.new(k, Vector4(22, 10, 22, 10), 6.0).with("groove", 0.0).with("solid", 0.90); tips.size_flags_horizontal = Control.SIZE_SHRINK_CENTER; bottom.add_child(tips); var line := HBoxContainer.new(); _gap(line, 14); line.mouse_filter = Control.MOUSE_FILTER_IGNORE; tips.add_child(line); tip = _label("", 17, SAND); line.add_child(tip); acts = HBoxContainer.new(); _gap(acts, 6); acts.mouse_filter = Control.MOUSE_FILTER_IGNORE; line.add_child(acts)
 	var full := k; k *= tight # a long toolbar gets a little smaller, so that it fits
 	var bar := Slab.new(k, Vector4(34, 13, 34, 26), 20.0); bar.mouse_filter = Control.MOUSE_FILTER_STOP; bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER; bottom.add_child(bar)
@@ -42,9 +43,10 @@ func _build(slim := 1.0, close := false) -> void: # close: narrower cells, the f
 	for i in 4:
 		var b := _button("", 12, pace.bind(i)); b.icon = icon(["pause", "play", "fast", "fastest"][i]); b.expand_icon = true; b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER; b.custom_minimum_size = Vector2(33, 27) * k; hands.add_child(b); clocks.append(b)
 		b.mouse_entered.connect(func() -> void: tip.text = ["Pause  (Space)", "Normal speed", "Three times as fast", "Eight times as fast"][i]; _tips(true)); b.mouse_exited.connect(_paint)
-	_rule(row)
-	shown = main.sim.stage; city = main.sim
-	for t in TOOLS:
+	shown = main.sim.stage; city = main.sim; guest = main.visiting_friend()
+	if guest: _rule(row); var l := _label("You are a guest here. Only %s can build." % main.realm.player(main.realm.rules.cities[main.globe.cur].who), 18, SAND); l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER; row.add_child(l); _rule(row); row.add_child(_small("Send something  (Enter)", main.cargo.open, true)); row.add_child(_small("Go home", func() -> void: main.globe.go(main.realm.home()), false))
+	else: _rule(row)
+	for t in ([] if guest else TOOLS):
 		if not Stages.opened(shown, t[0]): continue # what a later stage opens stays out of sight
 		if t[0] in ["homes", "airwell", "spiceworks", "watchtower", "clear"]: _rule(row)
 		var b := _button(t[1], 13, hold.bind(t[0])); b.icon = icon(t[0]); b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER; b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP; b.add_theme_constant_override("icon_max_width", roundi(38 * k)); b.add_theme_constant_override("h_separation", roundi(1 * k)); b.custom_minimum_size.x = (74 if close else 84) * k
@@ -87,21 +89,25 @@ func _tips(on: bool) -> void: tip.get_parent().get_parent().visible = on
 ## Opens and shuts the milestone panel.
 func milestones() -> void:
 	if miles.how != "": miles.shut()
-	else: miles.open("look")
+	elif not guest: miles.open("look")
 static func _big(n: float) -> String: var t := str(roundi(n)); return t if t.length() < 4 else t.left(-3) + "," + t.right(3)
 func _read() -> void:
 	var s: Sim = main.sim; var free := maxi(s.homes - s.people, 0); var open: int = maxi(s.jobs - s.people / 2, 0); var trend := s.trend()
-	facts.rank.text = s.rank().name; facts.next.text = "Next: %s" % Stages.LIST[s.stage + 1].name if s.stage < Stages.LAST else "Milestones"; facts.gone.anchor_right = Milestones.share(s)
+	facts.rank.text = s.rank().name if not guest else main.realm.rules.cities[main.globe.cur].name; facts.next.text = s.rank().name if guest else "Next: %s" % Stages.LIST[s.stage + 1].name if s.stage < Stages.LAST else "Milestones"; facts.gone.anchor_right = Milestones.share(s)
 	day.text = "Day %d" % s.day(); facts.people.text = _big(s.people) + ("   %+d today" % trend if trend != 0 else ""); facts.homes.text = _big(free)
 	facts.work_head.text = "Out of work" if s.idle > 0 else "Open jobs"; facts.work.text = _big(s.idle if s.idle > 0 else open); facts.work.add_theme_color_override("font_color", SPICE if s.idle > s.people * 0.06 and s.idle > 5 else SAND)
-	facts.water.text = "%s of %s" % [_big(s.used), _big(s.made)]; facts.water.add_theme_color_override("font_color", SPICE if s.used > s.made else SAND); facts.store.text = "%s of %s" % [_big(s.water), _big(s.holds)]
+	facts.water.text = "%s of %s" % [_big(s.used), _big(s.made)]; facts.water.add_theme_color_override("font_color", SPICE if s.used > s.made else SAND); facts.store.text = "%s of %s" % [_big(s.water), _big(s.holds)] + (" +%s" % _big(s.barrels) if s.barrels >= 1.0 else "")
 	store.anchor_right = clampf(s.water / maxf(s.holds, 1.0), 0.0, 1.0); for b in bars: bars[b].anchor_right = clampf(s.want[ZONES[b]], 0.0, 1.0)
-	cells.harvest.modulate.a = 1.0 if s.sands.rigs.size() else 0.45; cells.scout.modulate.a = 1.0 if s.sands.flyers.size() else 0.45; if cells.has("thumper"): cells.thumper.modulate.a = 1.0 if s.sands.flyers.size() and s.money >= Sands.THUMP else 0.45
+	if not guest: cells.harvest.modulate.a = 1.0 if s.sands.rigs.size() else 0.45; cells.scout.modulate.a = 1.0 if s.sands.flyers.size() else 0.45
+	if cells.has("thumper"): cells.thumper.modulate.a = 1.0 if s.sands.flyers.size() and s.money >= Sands.THUMP else 0.45
 	for t in PLACED: if cells.has(t): cells[t].modulate.a = 1.0 if s.money >= Sim.WORKS[t].cost else 0.45
 	var day_pay := s.steady + s.spice_pay(); facts.money.text = "%s   %+d a day" % [_big(s.money), roundi(day_pay)]; facts.money.add_theme_color_override("font_color", SPICE if s.money < 150.0 else SAND)
 	var d := s.sands; var fear := 1.0 if d.worm.size() else clampf(d.noise / d.wake, 0.0, 1.0) * 0.9; facts.worm.text = "Turning away" if d.worm.get("state", "") == "leave" else "Coming" if d.worm.size() else "Resting" if s.tick < d.rest else "Far away" if fear < 0.3 else "Listening" if fear < 0.65 else "Stirring"; facts.worm.add_theme_color_override("font_color", RED if d.worm.get("state", "") in ["hunt", "strike"] else SAND)
 	threat.anchor_right = fear; threat.color = RED if fear > 0.65 else SPICE; facts.worm_mark.modulate = Color(SAND, 0.72).lerp(threat.color, smoothstep(0.25, 0.7, fear))
-	var now := s.news().slice(0, 2); var key := str(now.map(func(n): return [n[1], n[3].get("back", false), n[3].get("still", false), n[3].get("all", false), n[3].get("rig", 0)] if n.size() > 3 else [n[1]]))
+	var now := s.news(); if guest: now = now.filter(func(n): return n[0] > 1).map(func(n): return n.slice(0, 3))
+	if aside: now = []
+	var post: Dictionary = main.realm.word() if main.realm else {}; if not post.is_empty(): now.insert(0 if now.is_empty() or now[0][0] < 2 else 1, [post.level, "post " + post.text, post.text, {post = post.acts}])
+	now = now.slice(0, 2); var key := str(now.map(func(n): return [n[1], n[3].get("back", false), n[3].get("still", false), n[3].get("all", false), n[3].get("rig", 0)] if n.size() > 3 else [n[1]]))
 	for i in now.size(): if key == said: said_labels[i].text = now[i][2] # only the words changed: keep the buttons under the mouse
 	if key != said:
 		said_labels.clear()
@@ -114,6 +120,7 @@ func _read() -> void:
 			if can.get("still", false): line.add_child(_small("Lie still  (L)", lie_still.bind(can.rig, true), false))
 			if can.get("all", false): line.add_child(_small("Call all back  (Z)", call_back.bind(0), true))
 			if can.has("x"): line.add_child(_small("Show me  (J)" if n[1] in ["worm", "strike", "tremor"] else "Show me", look_at.bind(can.x, can.z), false))
+			for a in can.get("post", []): line.add_child(_small(a[0], a[1], a == can.post[0]))
 			if can.has("tool") and tool != can.tool: line.add_child(_small("Choose it", hold.bind(can.tool), false))
 	if tool == "" and (chosen or chosen_rig or chosen_field): _paint()
 ## A small button in a line of text. It acts after the click is over, since acting may remove the button itself.
@@ -122,9 +129,9 @@ func _small(t: String, act: Callable, bright: bool) -> Button:
 func price(t: String) -> String: return " Costs %d." % Sands.THUMP if t == "thumper" else " Costs %s." % _big(Sim.WORKS[t].cost) if Sim.WORKS.has(t) else " Costs %d for every 10 m." % roundi(Sim.PAVE[Sim.STREET if t == "street" else Sim.AVENUE] * Sim.WIDE[1 if t == "street" else 2] * 2.5) if t in ["street", "avenue"] else ""
 ## How risky a field is, in words.
 func danger(f: Dictionary) -> String: var v := Sands.deep(f.z); return "low risk" if v < 0.33 else "some risk" if v < 0.67 else "high risk"
-func about_field(f: Dictionary) -> String: return "Spice field. About %d left, %s. Its spice is worth %.1f each. %s" % [f.left, danger(f), Sands.PRICE * Sands.pure(f.z), "The veins are known." if f.seen else "Nobody has seen its veins yet."]
-func call_back(rig: int) -> void: main.sim.order({do = "back", who = me, rig = rig}); due = 0.0; _paint()
-func lie_still(rig: int, on: bool) -> void: main.sim.order({do = "still", who = me, rig = rig, on = on}); due = 0.0; _paint()
+func about_field(f: Dictionary) -> String: return "Spice field. About %d left, %s. Its spice is worth %.1f each. %s" % [f.left, danger(f), Sands.PRICE * Sands.pure(f.z) * main.sim.gift.spice, "The veins are known." if f.seen else "Nobody has seen its veins yet."]
+func call_back(rig: int) -> void: main.order({do = "back", who = me, rig = rig}); due = 0.0; _paint()
+func lie_still(rig: int, on: bool) -> void: main.order({do = "still", who = me, rig = rig, on = on}); due = 0.0; _paint()
 func look_at(x: float, z: float) -> void: main.to.focus = Vector3(x, 0, z); main.to.dist = clampf(main.to.dist, 420.0, 900.0)
 func look_at_trouble() -> void: for n in main.sim.news(): if n.size() > 3 and n[3].has("x"): look_at(n[3].x, n[3].z); return
 ## The field or harvester under a point on the screen, 0 for none.
@@ -147,33 +154,33 @@ func about_rig(r: Dictionary) -> String:
 	return head + "%s. %d of %d spice, worth %s. The ship needs %d seconds to lift it.%s" % [doing, r.load, Sands.HOLD, _big(r.worth * Sands.PRICE), ceili(d.lift_in(main.sim, r)), "" if r.called or r.still or r.path.size() else " Click the sand to steer it."]
 ## Buttons beside the line at the bottom: what can be done with the thing that was clicked.
 func _acts() -> void:
-	var s: Sim = main.sim; var want := []; var h: Dictionary = s.houses.get(chosen, {})
+	var s: Sim = main.sim; var want := []; var h: Dictionary = s.houses.get(chosen, {}) if not guest else {}
 	if tool == "" and not h.is_empty() and h.kind == Sim.SPICE:
 		if s.berths(chosen) > 0: want.append(["Buy a harvester (%s)" % _big(s.rig_price()), "rig", s.money >= s.rig_price()])
 		if s.has("citadel"): var o: int = h.get("orders", 0); want.append(["Orders: %s" % ORDERS[o], "orders", true])
 	if tool == "" and not h.is_empty() and h.piece == "citadel" and h.on: for i in 3: want.append(["All fleets %s" % ORDERS[i], "all%d" % i, s.yards.any(func(y): return s.houses[y].get("orders", 0) != i)])
-	var r: Dictionary = s.sands.rig(chosen_rig) if tool == "" else {}
+	var r: Dictionary = s.sands.rig(chosen_rig) if tool == "" and not guest else {}
 	if not r.is_empty() and r.state == Sands.WORK:
 		want.append(["Call it back", "back", true] if not r.called else ["Stay out here", "stay", r.load < Sands.HOLD - 0.5])
 		want.append(["Start again" if r.still else "Lie still  (L)", "still", true])
 	if not r.is_empty() and r.state != Sands.HOME: want.append(["Ship waits beside it: %s" % ("on" if s.sands.minder(r).size() else "off"), "near", true])
 	elif not r.is_empty() and r.out: want.append(["Don't go", "back", true])
-	var f: Dictionary = s.sands.field(chosen_field) if tool == "" else {}
+	var f: Dictionary = s.sands.field(chosen_field) if tool == "" and not guest else {}
 	if not f.is_empty(): want.append(["Send the scout", "scout", s.sands.flyers.size() > 0]); want.append(["Send a harvester", "send", not s.sands.free_rig(s, me).is_empty()])
 	if str(want) == acts_now: return
 	acts_now = str(want); for c in acts.get_children(): acts.remove_child(c); c.queue_free()
 	for w in want: if w[0] != "": var b := _small(w[0], _act.bind(w[1]), false); b.disabled = not w[2]; b.modulate.a = 1.0 if w[2] else 0.4; acts.add_child(b)
 func _act(what: String) -> void:
 	match what:
-		"rig": main.sim.order({do = "rig", who = me, yard = chosen})
-		"orders": main.sim.order({do = "orders", who = me, yard = chosen, to = (main.sim.houses[chosen].get("orders", 0) + 1) % 3})
-		"all0", "all1", "all2": for y in main.sim.yards: main.sim.order({do = "orders", who = me, yard = y, to = int(what.right(1))})
+		"rig": main.order({do = "rig", who = me, yard = chosen})
+		"orders": main.order({do = "orders", who = me, yard = chosen, to = (main.sim.houses[chosen].get("orders", 0) + 1) % 3})
+		"all0", "all1", "all2": for y in main.sim.yards: main.order({do = "orders", who = me, yard = y, to = int(what.right(1))})
 		"back": call_back(chosen_rig)
-		"stay": main.sim.order({do = "stay", who = me, rig = chosen_rig})
+		"stay": main.order({do = "stay", who = me, rig = chosen_rig})
 		"still": lie_still(chosen_rig, not main.sim.sands.rig(chosen_rig).get("still", false))
-		"near": var r: Dictionary = main.sim.sands.rig(chosen_rig); main.sim.order({do = "near", who = me, rig = chosen_rig, on = main.sim.sands.minder(r).is_empty()})
+		"near": var r: Dictionary = main.sim.sands.rig(chosen_rig); main.order({do = "near", who = me, rig = chosen_rig, on = main.sim.sands.minder(r).is_empty()})
 		"send": hold("harvest")
-		"scout": main.sim.order({do = "scout", who = me, field = chosen_field})
+		"scout": main.order({do = "scout", who = me, field = chosen_field})
 	due = 0.0; _paint()
 ## What a building is and how it is doing, in a line.
 func about(id: int) -> String:
@@ -182,8 +189,9 @@ func about(id: int) -> String:
 	if h.kind == Sim.WATER:
 		var name: String = TOOLS.filter(func(t): return t[0] == h.piece)[0][1]
 		if not h.on: return "%s. It has lost its road and stands still." % name
+		var air: float = s.gift.air
 		if h.piece == "cistern": return "Cistern. Holds %s water when full." % _big(Sim.WORKS.cistern.store)
-		return "%s. Catches %s water a day%s: %d%% of what fully open ground would give." % [name, _big(Sim.WORKS[h.piece].water * h.open * (Sim.DRY if s.dry() else 1.0)), " in this dry wind" if s.dry() else "", roundi(h.open * 100)]
+		return "%s. Catches %s water a day%s: %d%% of what fully open ground would give." % [name, _big(Sim.WORKS[h.piece].water * h.open * air * (Sim.DRY if s.dry() else 1.0)), " in this dry wind" if s.dry() else "", roundi(h.open * 100)]
 	if h.kind == Sim.SPICE:
 		var here := s.sands.rigs.filter(func(r): return r.yard == id).size(); return "Spice works. %d of %d harvesters, %d%% staffed.%s" % [here, s.rank().berths, roundi(s.crew * 100), " Refining %d spice." % h.spice if h.spice >= 1.0 else ""] if h.on else "Spice works. It has lost its road and stands still."
 	if h.kind == Sim.CIVIC:
@@ -210,15 +218,18 @@ func _paint() -> void:
 	_acts()
 	tip.get_parent().get_parent().visible = tip.text != ""
 func _process(dt: float) -> void:
+	if main.sim.speed != seen_pace: seen_pace = main.sim.speed; _paint() # a friend may have changed it
 	if main.sim != city: # another city was loaded or started
 		_build()
-		if main.sim.ranked: miles.open("older")
+		if main.sim.ranked and not guest: miles.open("older")
 	elif main.sim.stage != shown:
-		_build(); miles.open("reached")
+		_build(); if not guest: miles.open("reached")
 	due -= dt; if due <= 0.0: due = 0.2; _read()
+	if main.visiting_friend() != guest: _build()
 	if tool != "": _preview()
-func pace(i: int) -> void: main.sim.order({do = "speed", who = me, to = i}); _paint()
+func pace(i: int) -> void: main.order({do = "speed", who = me, to = i}); _paint()
 func hold(t: String) -> void:
+	if guest and t != "": return
 	if t != "" and not Stages.opened(main.sim.stage, t): tip.text = "%s opens when your city is a%s %s.  (M shows your milestones)" % [TOOLS.filter(func(q): return q[0] == t)[0][1], "n" if Stages.LIST[Stages.opens_at(t)].name[0] in "AO" else "", Stages.LIST[Stages.opens_at(t)].name]; _tips(true); return
 	if miles.how != "": miles.shut()
 	tool = "" if t == tool else t; chosen = 0; chosen_rig = 0; chosen_field = 0; spot_at.x = -1; from = Vector2i(-1, -1); _show([], Color.TRANSPARENT); _paint(); said = ""; if tool in DESERT: _to_desert()
@@ -290,7 +301,7 @@ func verdict() -> String:
 		"money": return "This costs %s. You have %s." % [_big(p.cost), _big(main.sim.money)]
 	if tool == "spiceworks": return "Room for a spice works here. It costs %s and needs %d workers." % [_big(p.cost), p.jobs]
 	if tool in ["watchtower", "shiphall", "citadel"]: return "Room for it here. It costs %s, needs %d workers and %d money a day." % [_big(p.cost), p.jobs, p.keep]
-	return "Room for 800 water here." if tool == "cistern" else "Would catch %d water a day here: %d%% of what fully open ground gives." % [roundi(p.water * spot.open), roundi(spot.open * 100)]
+	return "Room for 800 water here." if tool == "cistern" else "Would catch %d water a day here: %d%% of what fully open ground gives." % [roundi(p.water * spot.open * main.sim.gift.air), roundi(spot.open * 100)]
 func _show(parts: Array, col: Color) -> void:
 	var v := [Vector4.ZERO, Vector4.ZERO]; for i in mini(parts.size(), 2): var r: Rect2i = parts[i]; v[i] = Vector4(r.position.x, r.position.y, r.end.x, r.end.y)
 	var c := col.srgb_to_linear()
@@ -315,14 +326,14 @@ func _desert_click(m: Vector2) -> void:
 	if p == Vector3.INF: return
 	var f := d.field_at(p.x, p.z); due = 0.0
 	match tool:
-		"scout": if not f.is_empty() and main.sim.order({do = "scout", who = me, field = f.id}): hold("scout")
-		"thumper": if main.sim.order({do = "thump", who = me, x = p.x, z = p.z}): hold("thumper")
+		"scout": if not f.is_empty() and main.order({do = "scout", who = me, field = f.id}): hold("scout")
+		"thumper": if main.order({do = "thump", who = me, x = p.x, z = p.z}): hold("thumper")
 		"harvest":
 			var r := d.free_rig(main.sim, me)
-			if main.sim.order({do = "send", who = me, x = p.x, z = p.z}) and d.free_rig(main.sim, me).is_empty(): hold("harvest"); chosen_rig = r.id; _paint()
+			if main.order({do = "send", who = me, x = p.x, z = p.z}) and d.free_rig(main.sim, me).is_empty(): hold("harvest"); chosen_rig = r.id; _paint()
 func _click(m: Vector2, add: bool) -> void:
 	var r := rig_at(m); var p := _land(m)
-	if not r and chosen_rig and p != Vector3.INF and p.z > Sands.LAND.position.y - 30.0 and main.sim.order({do = "drive", who = me, rig = chosen_rig, x = p.x, z = p.z, add = add}): _paint(); return
+	if not r and chosen_rig and p != Vector3.INF and p.z > Sands.LAND.position.y - 30.0 and main.order({do = "drive", who = me, rig = chosen_rig, x = p.x, z = p.z, add = add}): _paint(); return
 	var cam: Camera3D = main.cam; var c := pick_ray(cam.project_ray_origin(m), cam.project_ray_normal(m), true); chosen = 0; chosen_field = 0; chosen_rig = r
 	if not chosen_rig: chosen = main.sim.built[c.y * Sim.N + c.x] if c.x >= 0 else 0
 	if not chosen_rig and not chosen: chosen_field = field_at(m)
@@ -333,9 +344,18 @@ func _draw_route(m: Vector2) -> void:
 	if p == Vector3.INF or r.is_empty(): return
 	var at := Vector2(p.x, p.z); var first := route_end == Vector2.INF
 	if at.distance_to(Vector2(r.x, r.z) if first else route_end) < (22.0 if first else 15.0): return
-	if main.sim.order({do = "drive", who = me, rig = drawing, x = at.x, z = at.y, add = not first}): route_end = at; chosen_rig = drawing; chosen = 0; chosen_field = 0
+	if main.order({do = "drive", who = me, rig = drawing, x = at.x, z = at.y, add = not first}): route_end = at; chosen_rig = drawing; chosen = 0; chosen_field = 0
+## Out on the planet there is nothing to build on: the toolbar steps aside until the camera is back at a city.
+func wide(on: bool) -> void: aside = on; _step_aside()
+var aside := false; var guest := false; var seen_pace := -1 # guest: this is a friend's city
+func _step_aside() -> void:
+	if foot: foot.visible = not aside
+	if marks: marks.visible = not aside
+	if notes: notes.visible = true
 func _unhandled_input(e: InputEvent) -> void:
 	if main.busy(): return
+	if e is InputEventKey and e.pressed and not e.echo and e.keycode in [KEY_ENTER, KEY_KP_ENTER] and main.cargo: main.cargo.toggle(); get_viewport().set_input_as_handled(); return
+	if aside and not (e is InputEventKey and e.keycode == KEY_SPACE): return
 	if e is InputEventKey and e.pressed and not e.echo and not e.is_command_or_control_pressed():
 		for t in TOOLS: if t[2] == e.keycode: hold(t[0]); get_viewport().set_input_as_handled(); return
 		if e.keycode == KEY_M: milestones(); get_viewport().set_input_as_handled()
@@ -351,7 +371,7 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif tool != "" and e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
 		var c := pick_at(e.position)
 		if e.pressed: from = c
-		elif from.x >= 0: if c.x >= 0: main.sim.order(command(from, c))
+		elif from.x >= 0: if c.x >= 0: main.order(command(from, c))
 		if not e.pressed: from = Vector2i(-1, -1)
 		get_viewport().set_input_as_handled()
 	elif tool == "" and e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT: # a click, not a drag, asks about a building

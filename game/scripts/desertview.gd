@@ -15,9 +15,9 @@ var mm: MultiMesh; var cloud: MultiMeshInstance3D; var puff: Array[Dictionary] =
 func _init(m: Node) -> void:
 	main = m; skin = m.shader("machine"); skin.set_shader_parameter("wall_tex", m.tex_array(["stone", "cast"])); skin.set_shader_parameter("noise_tex", m.tex("noise")); var mesh: Dictionary = m._models("machines")
 	for k in ["harvester", "carrier", "flyer", "wing", "thumper", "hammer"]: kinds[k] = [mesh[k + "_lod0"], mesh[k + "_lod1"], mesh[k + "_lod2"]]
-	hide = m.shader("worm"); hide.set_shader_parameter("noise_tex", m.tex("noise")); hide.set_shader_parameter("wall_tex", m.tex_array(["rock", "stone"])); worm = MeshInstance3D.new(); worm.mesh = m._models("worm").worm; worm.material_override = hide; worm.scale = Vector3.ONE * BIG; worm.visible = false; worm.extra_cull_margin = 60.0; m.world.add_child(worm)
+	hide = m.shader("worm"); hide.set_shader_parameter("noise_tex", m.tex("noise")); hide.set_shader_parameter("wall_tex", m.tex_array(["rock", "stone"])); worm = MeshInstance3D.new(); worm.mesh = m._models("worm").worm; worm.material_override = hide; worm.scale = Vector3.ONE * BIG; worm.visible = false; worm.extra_cull_margin = 60.0; m.land.add_child(worm)
 	mm = MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true; mm.mesh = QuadMesh.new(); mm.instance_count = PUFFS; mm.visible_instance_count = 0; buf.resize(PUFFS * 16)
-	cloud = MultiMeshInstance3D.new(); cloud.multimesh = mm; cloud.material_override = m.plume_mat; cloud.custom_aabb = AABB(Vector3(-1100, -80, -900), Vector3(2200, 420, 2600)); cloud.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; m.world.add_child(cloud)
+	cloud = MultiMeshInstance3D.new(); cloud.multimesh = mm; cloud.material_override = m.plume_mat; cloud.custom_aabb = AABB(Vector3(-1100, -80, -900), Vector3(2200, 420, 2600)); cloud.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; m.land.add_child(cloud)
 	for i in PUFFS: puff.append({t = 1.0, long = 0.0})
 	for k in 2: var im := Image.create_empty(Sands.GW, Sands.GH, false, Image.FORMAT_RH); lies.append(ImageTexture.create_from_image(im))
 	for s in m.soil: s.set_shader_parameter("loose_tex", lies[0]); s.set_shader_parameter("seam_tex", lies[1])
@@ -48,7 +48,7 @@ func _free(id: int) -> void:
 func _make(k: String, look: float) -> Array:
 	var out := []
 	for i in 3:
-		var n := MeshInstance3D.new(); n.mesh = kinds[k][i]; n.material_override = skin; n.visibility_range_begin = 0.0 if i == 0 else ENDS[i - 1]; n.visibility_range_end = ENDS[i]; n.set_instance_shader_parameter("unit", Vector4(look, 0.0, 0.0, 0.0)); n.visible = false; n.extra_cull_margin = 4.0; main.world.add_child(n); out.append(n)
+		var n := MeshInstance3D.new(); n.mesh = kinds[k][i]; n.material_override = skin; n.visibility_range_begin = 0.0 if i == 0 else ENDS[i - 1]; n.visibility_range_end = ENDS[i]; n.set_instance_shader_parameter("unit", Vector4(look, 0.0, 0.0, 0.0)); n.visible = false; n.extra_cull_margin = 4.0; main.land.add_child(n); out.append(n)
 	return out
 ## One of each machine side by side on open sand, for pictures.
 func zoo() -> Vector3:
@@ -70,7 +70,7 @@ func _warm_up() -> void:
 	if warm_from < 0:
 		warm_from = drawn
 		for q in kinds.harvester + kinds.carrier + kinds.flyer + kinds.wing + kinds.thumper + kinds.hammer + [worm.mesh]:
-			var n := MeshInstance3D.new(); n.mesh = q; n.material_override = hide if q == worm.mesh else skin; n.extra_cull_margin = 4.0; main.world.add_child(n); warm.append(n)
+			var n := MeshInstance3D.new(); n.mesh = q; n.material_override = hide if q == worm.mesh else skin; n.extra_cull_margin = 4.0; main.land.add_child(n); warm.append(n)
 	for n in warm: n.global_transform = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.0002), main.cam.global_position - main.cam.global_basis.z * (main.cam.near + 30.0))
 	if drawn - warm_from > 12: for n in warm: n.queue_free()
 	if drawn - warm_from > 12: warm.clear(); warm_from = 1 << 40

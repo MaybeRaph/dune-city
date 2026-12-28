@@ -20,6 +20,7 @@ const VIEWS := {
 	"street": [Vector3(-10, 38, -215), Vector3(30, 14, -380), 40.0],
 }
 const CITY := 1792.0
+var land: Node3D; var globe: PlanetView; var land_tex := []; var tops_land := PackedFloat32Array(); var far_tiles: Array[MeshInstance3D] = []; var tiles := []; var sun_dir := Vector3.UP # land: everything that belongs to the city on screen, its ground too
 var off := false; var live := false # live: the player's own city; otherwise the finished showcase city that tests and pictures use
 const NEAR := 3072.0
 var args := {}; var vp: Viewport; var world: Node3D; var cam: Camera3D; var sun: DirectionalLight3D; var sky: ShaderMaterial; var dust_mat: ShaderMaterial; var hud: Label
@@ -28,8 +29,9 @@ var lod_nodes: Array[MultiMeshInstance3D] = []; var land_nodes: Array[MeshInstan
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		var p := a.split("=", true, 1); args[p[0]] = p[1] if p.size() > 1 else "1"
+	if args.has("profile"): profile = "user://profile_%s.cfg" % args.profile; save_file = "user://city_%s.save" % args.profile; worlds_dir = "user://worlds_%s" % args.profile # a second player on the same computer, for trying things out
 	off = args.has("shot") or args.has("bench"); live = args.has("game") or not (off or args.has("showcase"))
-	world = Node3D.new()
+	world = Node3D.new(); land = Node3D.new(); world.add_child(land)
 	if off:
 		var w := get_window(); w.set_flag(Window.FLAG_NO_FOCUS, true); w.size = Vector2i(480, 270); w.position = DisplayServer.screen_get_position() + Vector2i(40, 80)
 		var sv := SubViewport.new(); var r: PackedStringArray = args.get("res", "3840x2160").split("x"); sv.size = Vector2i(int(r[0]), int(r[1])); sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS
@@ -49,7 +51,8 @@ func _ready() -> void:
 	print("BUILD ms ", Time.get_ticks_msec() - t0, " ", stats)
 	cam = Camera3D.new(); cam.near = 5.0; cam.far = 14000.0; world.add_child(cam); cam.current = true
 	apply_preset(args.get("time", "day"))
-	if args.has("shot"): _shots()
+	if args.has("globe"): _planet_pics()
+	elif args.has("shot"): _shots()
 	elif args.has("bench"): _bench()
 	else: menu(); begin(); snap = true; _orbit(); title.open(true)
 
@@ -73,8 +76,18 @@ func land_y(x: float, z: float) -> float:
 ## Coarse map (48 m cells) of the highest thing in each cell, land or roof, so the camera knows what it might cut into.
 const TN := 192
 const TC := 48.0
-func _tops() -> void:
-	tops.resize(TN * TN); for j in TN: for i in TN: _top(i, j)
+func _tops() -> void: # the bare land is worked out once; the city's own part again whenever it is replaced
+	if tops_land.is_empty(): tops_land = land_tops(near_img, far_img)
+	tops = tops_land.duplicate(); var a := int(TN / 2 - CITY / 2 / TC) - 1; for j in range(a, TN - a): for i in range(a, TN - a): _top(i, j)
+static func land_tops(near: Image, far: Image) -> PackedFloat32Array:
+	var out := PackedFloat32Array(); out.resize(TN * TN)
+	for j in TN: for i in TN:
+		var top := -50.0
+		for q in 16:
+			var x := (i - TN / 2 + (q % 4 + 0.5) / 4.0) * TC; var z := (j - TN / 2 + (q / 4 + 0.5) / 4.0) * TC
+			top = maxf(top, near.get_pixel(clampi(int((x / NEAR + 0.5) * 2048), 0, 2047), clampi(int((z / NEAR + 0.5) * 2048), 0, 2047)).r if absf(x) < NEAR / 2 - 4 and absf(z) < NEAR / 2 - 4 else far.get_pixel(clampi(int((x / 24576.0 + 0.5) * 2048), 0, 2047), clampi(int((z / 24576.0 + 0.5) * 2048), 0, 2047)).r)
+		out[j * TN + i] = top + 12.0
+	return out
 func _top(i: int, j: int) -> void:
 	var top := -50.0
 	for q in 16:
@@ -101,21 +114,46 @@ func _ground() -> void:
 	RenderingServer.global_shader_parameter_set("near_h", hn)
 	var mats := []
 	for far in 4: # near mesh in three versions, then the far land
-		var m := shader("ground"); m.set_shader_parameter("next_cell", [4.0, 8.0, 0.0, 0.0][far]); m.set_shader_parameter("fold_end", [900.0, 1900.0, 0.0, 0.0][far]); m.set_shader_parameter("h_near", hn); m.set_shader_parameter("h_far", hf); m.set_shader_parameter("n_near", tex("near_n")); m.set_shader_parameter("n_far", tex("far_n"))
+		var m := shader("ground"); m.set_shader_parameter("next_cell", [4.0, 8.0, 0.0, 0.0][far]); m.set_shader_parameter("fold_end", [900.0, 1900.0, 0.0, 0.0][far]); m.set_shader_parameter("h_near", hn); m.set_shader_parameter("h_far", hf); m.set_shader_parameter("n_near", tex("near_n")); m.set_shader_parameter("n_far", tex("far_n")); land_tex = [hn, hf, tex("near_n"), tex("far_n")]
 		m.set_shader_parameter("rock_tex", tex("rock")); m.set_shader_parameter("sand_tex", tex("sand")); m.set_shader_parameter("noise_tex", tex("noise")); m.set_shader_parameter("is_far", far == 3); mats.append(m); soil.append(m)
 	var lods := [[grid(256, 128, 8), 0.0, 900.0], [grid(256, 64, 10), 900.0, 1900.0], [grid(256, 32, 14), 1900.0, 0.0]]
-	var plain := shader("shadow"); plain.set_shader_parameter("h_near", hn); var coarse := grid(256, 96, 0)
+	rough = lods[0][0]; even = lods[1][0]
 	for j in 12: for i in 12: for l in lods:
-		var mi := MeshInstance3D.new(); mi.mesh = l[0]; mi.material_override = mats[lods.find(l)]; mi.position = Vector3((i - 5.5) * 256, 0, (j - 5.5) * 256); mi.custom_aabb = AABB(Vector3(-128, -40, -128), Vector3(256, 560, 256))
-		mi.visibility_range_begin = l[1]; mi.visibility_range_end = l[2]; mi.set_meta("lod", Vector2(l[1], l[2])); land_nodes.append(mi); world.add_child(mi)
-		var part := near_img.get_region(Rect2i(clampi(int((i * 256.0) / 1.5), 0, 1877), clampi(int((j * 256.0) / 1.5), 0, 1877), 171, 171)); part.resize(24, 24, Image.INTERPOLATE_BILINEAR); var lo := 1e9; var hi := -1e9
-		for n in 576: var h := part.get_pixel(n % 24, n / 24).r; lo = minf(lo, h); hi = maxf(hi, h)
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		if hi - lo < 22.0: if l[1] == 0.0: mi.mesh = lods[1][0] # nearly flat sand needs no fine mesh
-		elif l[1] == 0.0: # hills throw shadows from a coarser copy
-			var ms := MeshInstance3D.new(); ms.mesh = coarse; ms.material_override = plain; ms.position = mi.position; ms.custom_aabb = mi.custom_aabb; ms.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY; world.add_child(ms); cast_hill(ms, AABB(mi.position + Vector3(-128, lo - 3.0, -128), Vector3(256, hi - lo + 6.0, 256)))
+		var mi := MeshInstance3D.new(); mi.mesh = l[0]; mi.material_override = mats[lods.find(l)]; mi.position = Vector3((i - 5.5) * 256, 0, (j - 5.5) * 256); mi.custom_aabb = AABB(Vector3(-128, -70, -128), Vector3(256, 590, 256)); mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visibility_range_begin = l[1]; mi.visibility_range_end = l[2]; mi.set_meta("lod", Vector2(l[1], l[2])); land_nodes.append(mi); land.add_child(mi); if l[1] == 0.0: tiles.append(mi)
+	lay(reliefs(near_img))
 	for j in 8: for i in 8:
-		var mi := MeshInstance3D.new(); mi.mesh = grid(3072, 96, 80); mi.material_override = mats[3]; mi.position = Vector3((i - 3.5) * 3072, 0, (j - 3.5) * 3072); mi.custom_aabb = AABB(Vector3(-1536, -160, -1536), Vector3(3072, 1400, 3072)); mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; world.add_child(mi)
+		var mi := MeshInstance3D.new(); mi.mesh = grid(3072, 96, 80); mi.material_override = mats[3]; mi.position = Vector3((i - 3.5) * 3072, 0, (j - 3.5) * 3072); mi.custom_aabb = AABB(Vector3(-1536, -1700, -1536), Vector3(3072, 2940, 3072)); mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; land.add_child(mi); far_tiles.append(mi)
+var rough: ArrayMesh; var even: ArrayMesh
+## Lowest and highest ground in each of the 144 squares round a city.
+static func reliefs(im: Image) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for j in 12: for i in 12:
+		var part := im.get_region(Rect2i(clampi(int((i * 256.0) / 1.5), 0, 1877), clampi(int((j * 256.0) / 1.5), 0, 1877), 171, 171)); part.resize(24, 24, Image.INTERPOLATE_BILINEAR); var lo := 1e9; var hi := -1e9
+		for n in 576: var h := part.get_pixel(n % 24, n / 24).r; lo = minf(lo, h); hi = maxf(hi, h)
+		out.append(Vector2(lo, hi))
+	return out
+## Fit the ground meshes to the land: nearly flat sand needs no fine mesh. (Hills throw no live shadows; the stored sunlight has their shade.)
+func lay(r: PackedVector2Array) -> void: for n in r.size(): tiles[n].mesh = even if r[n].y - r[n].x < 22.0 else rough
+## Put another city on screen: its land, its buildings, its desert. The one that leaves keeps running in the background.
+var visiting := false
+func visit(c: int, at_once := false) -> void: # a piece a frame, while it is still too far off to be drawn, so the flight there never stumbles
+	var s: Dictionary = globe.sites[c]; if land.visible: globe._portrait(); land.visible = false
+	var here: Sim = realm.sims[c]
+	visiting = true; var t0 := Time.get_ticks_usec(); var cost := []; near_img = s.near_img; far_img = s.far_img; tops_land = s.tops; land_tex = s.tex
+	for m in soil: for q in [["h_near", 0], ["h_far", 1], ["n_near", 2], ["n_far", 3]]: m.set_shader_parameter(q[0], s.tex[q[1]])
+	RenderingServer.global_shader_parameter_set("near_h", s.tex[0]); sunmap.ground = s.tex[0]; globe.cur = c; globe._use_land(c); sim = here; sim.removed.clear(); sim.added.clear(); sim.map_changed = true; folk_last = sim.people
+	desert.reset(); if not s.has("relief"): s.relief = reliefs(near_img)
+	var parts := [func() -> void: lay(s.relief); for id in city.items.keys(): city.remove(id, true)]; var all: Array = sim.houses.keys()
+	for n in range(0, all.size(), 90): parts.append(func() -> void: sim.added.append_array(all.slice(n, n + 90).filter(func(id): return sim.houses.has(id))); sync(true))
+	parts.append(city.flush); parts.append(func() -> void: tops = tops_land.duplicate()); var a := int(TN / 2 - CITY / 2 / TC) - 1; var step := ceili((TN - 2 * a) / 4.0)
+	for n in 4: parts.append(func() -> void: for y in range(a + n * step, mini(a + n * step + step, TN - a)): for x in range(a, TN - a): _top(x, y))
+	parts.append(func() -> void: sunmap.update(sun_dir))
+	for f in parts:
+		if not at_once: await get_tree().process_frame
+		if sim != here: return # sent somewhere else meanwhile
+		t0 = Time.get_ticks_usec(); f.call(); cost.append(snappedf((Time.get_ticks_usec() - t0) / 1000.0, 0.1))
+	visiting = false; if off: print("VISIT %d: %s ms" % [c, cost])
 
 var soil: Array[ShaderMaterial] = []; var puff_mat: ShaderMaterial; var plume_mat: ShaderMaterial; var city: CityView; var sim: Sim; var desert: DesertView; var film_clock := 0.0
 func _city() -> void:
@@ -157,7 +195,7 @@ func _people(count: int) -> void:
 	if count == 0: return
 	var mesh := _models("people"); folk_mesh = mesh["robe_lod2"]; folk_far = shader("people"); folk_far.set_shader_parameter("far_crowd", true); var mat := shader("people")
 	for k in 6:
-		var mm := _crowd_mm(mesh["%s_lod%d" % [KINDS[k % 3], k / 3]], 420); var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; mi.material_override = mat; mi.custom_aabb = AABB(Vector3(-900, -30, -900), Vector3(1800, 120, 1800)); world.add_child(mi); folk_mm.append(mm)
+		var mm := _crowd_mm(mesh["%s_lod%d" % [KINDS[k % 3], k / 3]], 420); var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; mi.material_override = mat; mi.custom_aabb = AABB(Vector3(-900, -30, -900), Vector3(1800, 120, 1800)); land.add_child(mi); folk_mm.append(mm)
 	if live: # they come with the city
 		if folk_all: for c in folk_due.keys(): _folk(c)
 		return
@@ -186,7 +224,7 @@ func folk_put(c: Vector2i, all: PackedFloat32Array) -> void:
 	for n in all.size() / 16: var f := all.slice(n * 16, n * 16 + 16); folk_cell.get_or_add(Vector2i(floori(f[3] / 56), floori(f[11] / 56)), []).append(f)
 	if not folk_node.has(c):
 		if all.is_empty(): return
-		var mi := MultiMeshInstance3D.new(); mi.material_override = folk_far; mi.custom_aabb = AABB(Vector3(c.x * 224 - 20, -20, c.y * 224 - 20), Vector3(264, 60, 264)); mi.visibility_range_end = 1500; world.add_child(mi); folk_node[c] = mi
+		var mi := MultiMeshInstance3D.new(); mi.material_override = folk_far; mi.custom_aabb = AABB(Vector3(c.x * 224 - 20, -20, c.y * 224 - 20), Vector3(264, 60, 264)); mi.visibility_range_end = 1500; land.add_child(mi); folk_node[c] = mi
 	var mm := _crowd_mm(folk_mesh, all.size() / 16); if all.size(): mm.buffer = all; mm.visible_instance_count = -1
 	folk_node[c].multimesh = mm; folk_at = Vector3(1e9, 0, 0)
 func _crowd_mm(mesh: Mesh, n: int) -> MultiMesh:
@@ -215,7 +253,7 @@ func _palms() -> void:
 		var p := at[i]; if ground_y(p.x, p.y) > 5.0: continue
 		if _roof(get_meta("occ_a"), p.x, p.y) > 0.5: continue
 		for l in 2:
-			var mi := MeshInstance3D.new(); mi.mesh = mesh["palm_lod%d" % l]; mi.material_override = mats[l]; mi.position = Vector3(p.x, ground_y(p.x, p.y) - 0.3, p.y); mi.rotation.y = i * 1.7; mi.scale = Vector3.ONE * (0.82 + 0.05 * (i * 7 % 6)); mi.visibility_range_begin = [0, 255][l]; mi.visibility_range_end = [345, 2600][l]; world.add_child(mi)
+			var mi := MeshInstance3D.new(); mi.mesh = mesh["palm_lod%d" % l]; mi.material_override = mats[l]; mi.position = Vector3(p.x, ground_y(p.x, p.y) - 0.3, p.y); mi.rotation.y = i * 1.7; mi.scale = Vector3.ONE * (0.82 + 0.05 * (i * 7 % 6)); mi.visibility_range_begin = [0, 255][l]; mi.visibility_range_end = [345, 2600][l]; land.add_child(mi)
 
 func _light() -> void:
 	sun = DirectionalLight3D.new(); sun.shadow_enabled = args.get("shadow", "1") == "1"; sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if args.get("splits", "4") == "4" else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
@@ -312,7 +350,9 @@ func _clock(part: String, from: int) -> int:
 	var now := Time.get_ticks_usec(); if off: var c: Array = cost.get_or_add(part, [0, 0, 0]); c[0] += now - from; c[1] = maxi(c[1], now - from); c[2] += 1
 	return now
 func live_frame(dt: float) -> void:
-	var wait_ := title != null and title.on; var t := Time.get_ticks_usec(); if not wait_: sim.run(dt)
+	var wait_ := title != null and title.on; var t := Time.get_ticks_usec(); 
+	if not wait_ and realm: realm.cur = globe.cur; realm.run(dt)
+	elif not wait_: sim.run(dt)
 	t = _clock("rules", t); sync(); t = _clock("sync", t); city.animate(dt); t = _clock("rise", t)
 	if city.flush(5): shade_due = true
 	t = _clock("rebuild", t); shade_t += dt; if shade_due and shade_t > 0.7 and sunmap.part.is_empty(): shade_t = 0.0; shade_due = false; sunmap.refresh(sun.global_basis.z)
@@ -320,22 +360,32 @@ func live_frame(dt: float) -> void:
 	if folk_strip > 6 and not folk_due.is_empty() and folk_mesh: folk_now = folk_due.keys()[0]; folk_due.erase(folk_now); folk_strip = 0
 	if folk_strip < 7: _folk(folk_now, folk_strip); folk_strip += 1; t = _clock("people", t)
 	if absi(sim.people - folk_last) > 8 + folk_last / 8: folk_last = sim.people; for j in range(-4, 4): for i in range(-4, 4): folk_due[Vector2i(i, j)] = 1 # streets fill and empty with the city
-	desert.frame(0.0 if wait_ else dt); t = _clock("desert", t)
+	desert.frame(0.0 if wait_ else dt); t = _clock("desert", t); if globe: globe.frame(dt); t = _clock("planet", t)
 	plan_show = move_toward(plan_show, 1.0 if bar and bar.tool != "" and not bar.tool in bar.DESERT else 0.0, dt * 5.0); for m in soil: m.set_shader_parameter("show_plan", plan_show); m.set_shader_parameter("land_end", sim.rank().land)
+## The game being played: alone or shared (Realm). Every order to the city goes through here, so a friend's city can be looked at but not touched.
+var cargo: Cargo; var realm: Realm; var world_file := ""; var profile := "user://profile.cfg"
+func order(c: Dictionary) -> int:
+	if realm and c.get("do", "") == "speed": realm.set_pace(int(c.to)); return 1
+	return 0 if visiting_friend() else sim.order(c)
+func visiting_friend() -> bool: return realm != null and not realm.mine(globe.cur)
+func add_planet(s := {}) -> void:
+	alone(s); globe = PlanetView.new(self); globe.marks = PlanetMarks.new(self, globe); (world if off else self).add_child(globe.marks)
+func alone(s := {}) -> void: realm = Realm.new(); realm.rules.restore(s.get("rules", {})); realm.kept = s.get("cities", {}).duplicate(); realm.sims[0] = sim; realm.pace = sim.speed
 func begin() -> void:
 	if not live: return
-	bar = Builder.new(self); add_child(bar); opt.new_city.connect(fresh_city); var s := load_city(); saved = s.has("city")
+	bar = Builder.new(self); add_child(bar); opt.new_city.connect(fresh_city); var s := load_city(); saved = s.has("city"); add_planet(s.get("planet", {}))
 	if saved: start_over(s.city)
 	if s.has("cam"): to = s.cam; apply_preset(s.get("light", "day"))
 	else: _home()
-	arrive(); title = Title.new(self); add_child(title); opt.title_asked.connect(func() -> void: save_city(); title.open())
+	arrive(); title = Title.new(self); title.company = Together.new(self); add_child(title); add_child(title.company); cargo = Cargo.new(self); add_child(cargo); opt.title_asked.connect(func() -> void: save_city(); title.open() if not realm.shared else leave_world())
 	opt.hold_back = func() -> bool: return title.on
+	opt.in_world = func() -> bool: return realm != null and realm.shared
 var title: Title; var saved := false # there is a city to carry on with
 const VIEW_YAW := 0.35 # where the start menu looks from
 ## Put the camera straight where the player left it.
 func arrive() -> void: yaw = to.yaw; pitch = to.pitch; dist = to.dist; focus = to.focus; snap = true
 ## True while a menu is in front, so the city takes no orders.
-func busy() -> bool: return (opt != null and opt.visible) or (title != null and title.on)
+func busy() -> bool: return (opt != null and opt.visible) or (title != null and (title.on or title.company.visible))
 func hud_show() -> void: if hud: hud.visible = opt.value("counter") and not (title and title.on)
 ## The middle of the city, where most of it stands.
 func heart() -> Vector3:
@@ -344,16 +394,68 @@ func heart() -> Vector3:
 func _home() -> void: to = {yaw = 0.35, pitch = 0.58, dist = 330.0, focus = Vector3(6, 0, 82)}
 func start_over(saved := {}) -> void:
 	for id in city.items.keys(): city.remove(id, true)
-	sim = Sim.new(near_img.get_data().to_float32_array(), 2048, NEAR); start(saved); desert.reset(); plan_tex.update(_plan()); city.flush(); _tops(); shade_due = true
-func fresh_city() -> void: start_over(); _home(); saved = true; save_city()
+	sim = Sim.like(sim); if realm: realm.sims[globe.cur] = sim
+	start(saved); desert.reset(); plan_tex.update(_plan()); city.flush(); _tops(); shade_due = true
+func fresh_city() -> void: start_over(); globe.anew(); _home(); saved = true; save_city()
 func save_city() -> void:
 	if not live or sim == null or bar == null or (title and title.on): return # nothing changes behind the start menu
-	var f := FileAccess.open_compressed(save_file + ".new", FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD); if f == null: return
-	f.store_var({city = sim.save(), cam = to, light = preset}); f.close(); saved = true; DirAccess.rename_absolute(save_file + ".new", save_file) # written beside the old one first, so a crash can't lose both
-func load_city() -> Dictionary:
-	var f := FileAccess.open_compressed(save_file, FileAccess.READ, FileAccess.COMPRESSION_ZSTD); if f == null: return {}
+	if realm and realm.shared: save_world(); return
+	var away: bool = globe != null and (globe.on or globe.cur != 0); var c := realm.cities() if realm else {0: sim.save()}; var first: Dictionary = c[0]; c.erase(0)
+	if write(save_file, {city = first, cam = globe.before if away and globe.before.has("focus") else to, light = preset, planet = {rules = realm.rules.save(), cities = c} if realm else {}}): saved = true
+func write(path: String, what: Dictionary) -> bool: # beside the old one first, so a crash can't lose both
+	var f := FileAccess.open_compressed(path + ".new", FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD); if f == null: return false
+	f.store_var(what); f.close(); return DirAccess.rename_absolute(path + ".new", path) == OK
+func read(path: String) -> Dictionary:
+	var f := FileAccess.open_compressed(path, FileAccess.READ, FileAccess.COMPRESSION_ZSTD); if f == null: return {}
 	var v: Variant = f.get_var(); return v if v is Dictionary else {}
-func _notification(what: int) -> void: if what == NOTIFICATION_WM_CLOSE_REQUEST: save_city()
+
+# ---- shared worlds ----
+var worlds_dir := "user://worlds"
+## The host's computer keeps the world, every player's city included. Each world has a file of its own, so starting a new one never costs an old one.
+func save_world() -> void:
+	if not realm.shared or not realm.decides() or world_file == "" or realm.link == null: return
+	DirAccess.make_dir_recursive_absolute(worlds_dir); write(world_file, {name = realm.name, rules = realm.rules.save(), cities = realm.cities(), keys = realm.link.keys, pace = realm.pace, light = preset, day = realm.rules.tick / Sim.DAY + 1, players = realm.rules.players.map(func(p): return p.name)})
+## The worlds this computer has hosted, the latest first: [{file, name, day, players}].
+func worlds() -> Array:
+	if not DirAccess.dir_exists_absolute(worlds_dir): return []
+	var out := []; for n in DirAccess.get_files_at(worlds_dir): if n.ends_with(".world"): out.append([FileAccess.get_modified_time(worlds_dir + "/" + n), n])
+	out.sort(); out.reverse(); var list := []
+	for q in out.slice(0, 3): var d := read(worlds_dir + "/" + q[1]); if d.has("rules"): list.append({file = worlds_dir + "/" + q[1], name = d.name, day = d.day, players = d.players})
+	return list
+## Leave the start menu for a shared world, once this player holds a city in it.
+func enter(r: Realm) -> void:
+	title.leave_dark(); await get_tree().create_timer(0.5).timeout
+	if r.link == null: return
+	realm = r; var j := r.home(); globe.take_realm(); for c in r.rules.cities.size(): if not r.mine(c): globe.stale[c] = true
+	await globe.prepare(j); if realm != r or r.link == null: return
+	r.settle(j, globe.sites[j].blank); r.cur = j; globe.on = false; globe.F = r.rules.cities[j].f; globe.bound = true; visit(j, true); r.link.soon[j] = true; _home(); title.light = "day"; title.into(); save_city()
+	if r.decides() and r.rules.cities.filter(func(c): return c.who >= 0).size() < 2: r.tell("Your world is open. Friends on your network find it under Play together. If it isn't in their list, they can type %s as the code." % Link.local(), 0, [], 40.0)
+	else: r.tell("Press Tab to see the planet and the other cities.", 0, [], 20.0)
+## Back to playing alone. why: shown on the start menu when it wasn't the player's own choice.
+func leave_world(why := "") -> void:
+	if realm == null or not realm.shared: return
+	if realm.link: realm.link.gather()
+	save_city(); var l := realm.link; if l: l.close()
+	if realm.link: realm.link = null
+	var s := load_city(); globe.on = false; globe.flight = {}; globe.watch = 0; saved = s.has("city"); var c := Sim.like(globe.sites[0].blank); if not saved or not c.restore(s.city): c.start_camp()
+	sim = c; alone(s.get("planet", {})); globe.take_realm(); for j in globe.sites.size(): globe.stale[j] = true
+	for j in realm.rules.held(0): if j > 0: globe.need(j); if globe.sites[j].state > 0: globe._found(j)
+	for j in range(1, globe.sites.size()): if not realm.mine(j) and globe.sites[j].state in [1, 2, 3]: globe.sites[j] = {state = 0}
+	globe.F = realm.rules.cities[0].f; globe.bound = true; globe.bend = 0.0; visit(0, true); world_file = ""
+	if s.has("cam"): to = s.cam
+	else: _home()
+	arrive(); title.light = s.get("light", "day"); title.on = false; title.open(true); title.light = s.get("light", "day"); if why != "": title.company.notice(why)
+func load_city() -> Dictionary:
+	return read(save_file)
+func _notification(what: int) -> void: if what == NOTIFICATION_WM_CLOSE_REQUEST: farewell()
+## Nothing that runs aside may outlive the game, or it crashes on the way out.
+func _exit_tree() -> void:
+	if globe: globe.rest()
+	for t in [heat_task, Link.shut_task, Link.ask_task]: if t >= 0: WorkerThreadPool.wait_for_task_completion(t)
+	heat_task = -1; Link.shut_task = -1; Link.ask_task = -1
+func farewell() -> void: # before the game closes
+	if realm and realm.link: realm.link.gather()
+	save_city(); if realm and realm.link: realm.link.close()
 ## A planned town for tests and pictures:  game=1 ticks=9000. Built the way a player would: small air wells first, great ones once enough people live there.
 func _demo() -> void:
 	Town.plan(sim); Town.grow(sim, int(args.get("ticks", "9000")))
@@ -366,7 +468,7 @@ func _dust() -> void:
 	dust_mat = shader("dust"); dust_mat.set_shader_parameter("noise_tex", tex("noise")); var rng := RandomNumberGenerator.new(); rng.seed = 3; var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true; var q := QuadMesh.new(); mm.mesh = q; mm.instance_count = 26
 	for i in 26:
 		var p := Vector3(rng.randf_range(-700, 700), 0, rng.randf_range(-480, 900)); p.y = ground_y(p.x, p.z) - 12; mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(rng.randf_range(120, 300), rng.randf_range(35, 80), 1)), p)); mm.set_instance_custom_data(i, Color(rng.randf(), rng.randf(), rng.randf(), rng.randf()))
-	var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; mi.material_override = dust_mat; mi.custom_aabb = AABB(Vector3(-1000, -50, -800), Vector3(2000, 200, 2000)); mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; world.add_child(mi)
+	var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; mi.material_override = dust_mat; mi.custom_aabb = AABB(Vector3(-1000, -50, -800), Vector3(2000, 200, 2000)); mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; land.add_child(mi)
 func _finish() -> void:
 	var cl := CanvasLayer.new(); world.add_child(cl); var g := ColorRect.new(); g.visible = args.get("overlay", "0") == "1"; g.set_anchors_preset(Control.PRESET_FULL_RECT); g.mouse_filter = Control.MOUSE_FILTER_IGNORE; var m := shader("grain"); m.set_shader_parameter("grain_tex", tex("grain", false)); m.set_shader_parameter("res", Vector2(vp.get_visible_rect().size)); g.material = m; cl.add_child(g)
 	if not args.has("shot"):
@@ -385,7 +487,7 @@ func lut(n: String) -> Texture3D:
 	return luts[n]
 func apply_preset(n: String) -> void:
 	env.adjustment_color_correction = lut(n)
-	preset = n; var p: Dictionary = PRESETS[n]; sun.rotation_degrees = Vector3(-p.el, p.az, 0); sun.light_color = p.sun; sun.light_energy = p.e; env.glow_intensity = float(args.get("gi", str({"day": 0.55, "low": 1.1, "dust": 0.8, "night": 1.7}[n]))); env.glow_hdr_threshold = float(args.get("gt", "0.40" if n != "low" else "0.28")); var d := sun.global_basis.z
+	preset = n; var p: Dictionary = PRESETS[n]; sun.rotation_degrees = Vector3(-p.el, p.az, 0); sun.light_color = p.sun; sun.light_energy = p.e; env.glow_intensity = float(args.get("gi", str({"day": 0.55, "low": 1.1, "dust": 0.8, "night": 1.7}[n]))); env.glow_hdr_threshold = float(args.get("gt", "0.40" if n != "low" else "0.28")); var d := sun.global_basis.z; sun_dir = d; if globe: globe.sun_off = globe.on; globe.sun_now = globe.sun_now if globe.on else globe.F * d
 	for g in [["sky_fill", p.fill], ["bounce", p.bounce], ["haze_col", p.haze], ["haze_far", p.far], ["haze_k", p.k], ["sun_dir", d]]: RenderingServer.global_shader_parameter_set(g[0], g[1])
 	sky.set_shader_parameter("top", p.top); sky.set_shader_parameter("horizon", p.hor); sky.set_shader_parameter("sun_col", Vector3(p.sun.r, p.sun.g, p.sun.b) * minf(p.e, 1.0)); sky.set_shader_parameter("disc", p.disc); sky.set_shader_parameter("sdir", d); dust_mat.set_shader_parameter("amount", p.dust); dust_mat.set_shader_parameter("tint", p.tint); puff_mat.set_shader_parameter("tint", p.tint * 0.80); plume_mat.set_shader_parameter("tint", p.tint * Vector3(0.98, 0.90, 0.80) * (0.62 if preset == "low" else 1.0))
 	if sunmap: sunmap.update(d)
@@ -393,6 +495,7 @@ func view(n: String) -> void: var v: Array = VIEWS[n]; cam.fov = v[2]; cam.look_
 ## Spend shadow detail only on what the lens sees: start at the nearest thing in view, stop just past the farthest ground.
 ## Never change directional_shadow_mode while running: Godot draws one frame fully in shadow when it switches (a black flash).
 func fit() -> void:
+	if globe and globe.on and globe.fit(): return
 	var down := cam.global_basis.z.y; var half := deg_to_rad(cam.fov * 0.5); var tilt := asin(clampf(down, -1, 1)); var low := tilt - half; var o := cam.position; var view_h := vp.get_visible_rect().size; var wide := atan(tan(half) * view_h.x / view_h.y)
 	var heading := atan2(-cam.global_basis.z.x, -cam.global_basis.z.z); var steep := tan(minf(tilt + half, 1.5)); var best := 1500.0
 	for k in 9:
@@ -432,9 +535,6 @@ func casters() -> void:
 			var v := on == 1 and o.distance_to(cast_from[m]) < cast_end[m] * eye_k
 			if v != cast_on[m]: cast_on[m] = v; casts[m].visible = v
 
-func cast_hill(ms: MeshInstance3D, box: AABB) -> void:
-	casts.append(ms); cast_box.append(box); cast_from.append(box.get_center()); cast_end.append(3200.0); cast_on.append(true)
-	cast_cells[Vector2i(100000 + casts.size(), 0)] = cell_box.size(); cell_box.append(box); cell_list.append(PackedInt32Array([casts.size() - 1]))
 var shadow_want := 100.0; var shadow_reach := 3200.0
 ## Four shadow layers that end at fixed distances: powers of `q`. Zooming out carries each spot from one layer into the next. When the nearest thing passes the end
 ## of a layer, every layer moves down one place and draws exactly the map the next one drew before, so nothing jumps and nothing crawls.
@@ -485,6 +585,160 @@ func _stage(n: String) -> void:
 	d.noise = 5.0; d.wake = 0.1; d.rest = 0; go.call(1.0, func(): return not d.worm.is_empty()); d.worm.rig = r.id; d.worm.shy = false; d.worm.seen = true
 	var prey := d.field(r.field); go.call(80.0, func(): r.load = 0.0; r.called = false; prey.left = prey.full * 0.8; return Vector2(d.worm.x - r.x, d.worm.z - r.z).length() < (150.0 if n == "hunt" else 13.0)); staged = Vector3(r.x, 0, r.z); if n == "hunt": return
 	go.call(float(args.get("at", "3.6")), func(): return false)
+## The planet the way a player meets it, on a copy of a real city:  bench=planet save=COPY
+func _planet_check() -> void:
+	save_file = args.save; var bad := [0]; var ok := func(what: String, yes: bool) -> void: print("  %s  %s" % ["pass" if yes else "FAIL", what]); bad[0] += 0 if yes else 1
+	var old := load_city(); menu("user://settings_test6.cfg"); begin(); snap = true; _orbit(); var w: Viewport = bar.get_viewport(); vp = w; world.reparent(self) if off else null; cam.current = true
+	var frames := func(secs: float) -> void: for i in int(secs * 60): play(1.0 / 60); Engine.max_fps = 0; if i % 4 == 0: await get_tree().process_frame
+	var key := func(c: int) -> void: for d in [true, false]: var e := InputEventKey.new(); e.keycode = c; e.pressed = d; w.push_input(e)
+	var click := func(p: Vector2) -> void: for d in [true, false]: var e := InputEventMouseButton.new(); e.button_index = MOUSE_BUTTON_LEFT; e.pressed = d; e.position = p; e.global_position = p; w.push_input(e)
+	var wheel := func(n: int) -> void: for i in absi(n): var e := InputEventMouseButton.new(); e.button_index = MOUSE_BUTTON_WHEEL_DOWN if n > 0 else MOUSE_BUTTON_WHEEL_UP; e.pressed = true; e.position = w.get_visible_rect().size / 2; w.push_input(e); play(1.0 / 60); play(1.0 / 60)
+	var mark := func(kind: String, id: int) -> Vector2:
+		await get_tree().process_frame; await get_tree().process_frame; var found := Vector2(-1, -1)
+		for h in globe.marks.hits: if h[1] == kind and h[2] == id: found = h[0].get_center()
+		return found
+	var n0: int = sim.houses.size(); var p0: int = sim.people; ok.call("an older save opens (%d buildings, %d people)" % [n0, p0], n0 == old.city.houses.size() and sim.tick == old.city.tick); if title: title.on = false; title.visible = false; bar.visible = true
+	while not globe.ready or globe.sites[1].state == 0: await get_tree().process_frame
+	sim.speed = 1; var cam0 := to.duplicate(); await frames.call(0.4); ok.call("the city's own view is untouched", not globe.on and bend_zero()); key.call(KEY_TAB); await frames.call(6.0); ok.call("Tab flies out to the planet (%.0f km)" % (dist / 1000.0), globe.on and dist > 300000.0 and not bar.foot.visible)
+	key.call(KEY_R); ok.call("building keys rest out here", bar.tool == ""); var tick1: int = realm.sims[1].tick; await frames.call(1.0); ok.call("the other city lives on meanwhile", realm.sims[1].tick > tick1)
+	save_city(); var s := load_city(); ok.call("saving out here keeps a city view", s.cam.dist <= 2600.0 and s.city.houses.size() >= n0 and s.planet.has("rules"))
+	var at: Vector2 = await mark.call("city", 1); ok.call("the second city has a marker", at.x > 0); click.call(at); await frames.call(6.5); ok.call("a click flies there (%.0f m, %d people)" % [dist, sim.people], globe.cur == 1 and not globe.on and sim == realm.sims[1] and sim.people > 400 and bar.foot.visible)
+	var had: int = sim.houses.size(); sim.money += 5000.0; Town.left = {}; Town._fresh(sim); Town.left.looked = {}; var spot_ := Town.find(sim, "watchtower"); var made: int = sim.order({do = "place", piece = "watchtower", at = spot_}); if made == 0: print("PLANET no place: ", spot_, " ", sim.plot("watchtower", spot_).why)
+	await frames.call(0.5); ok.call("you can build there", made > 0 and sim.houses.size() > had); save_city(); s = load_city(); ok.call("saving there keeps both cities", s.city.houses.size() >= n0 and s.city.tick == realm.sims[0].tick and s.planet.cities[1].houses.size() == sim.houses.size() and s.cam == globe.before)
+	wheel.call(60); await frames.call(1.0); ok.call("the wheel alone reaches the planet (%.0f km)" % (dist / 1000.0), dist > 200000.0 and globe.on); var a: Vector3 = globe.G.y
+	for i in 20: var e := InputEventMouseMotion.new(); e.button_mask = MOUSE_BUTTON_MASK_LEFT; e.relative = Vector2(12, 0); e.position = Vector2(500 + i * 12, 400); w.push_input(e); play(1.0 / 60)
+	await frames.call(0.4); ok.call("a drag turns it (%.0f km)" % (Planet.apart(a, globe.G.y) / 1000.0), Planet.apart(a, globe.G.y) > 30000.0); realm.sims[0].money += 500.0; ok.call("a freighter is sent off", realm.send(0, 1, {money = 300}) == ""); globe.rules.ships[0].t = 600.0; key.call(KEY_TAB); await frames.call(1.0); globe.out(); await frames.call(5.5)
+	at = await mark.call("ship", 1); ok.call("the freighter has a marker", at.x > 0); click.call(at); await frames.call(6.0); var gap: float = globe.eye().distance_to(globe.hull[1].dir * (Planet.R + globe.hull[1].high)); ok.call("a click follows it (%.0f m away)" % gap, globe.watch == 1 and gap < 700.0); await frames.call(1.5); ok.call("and keeps up", globe.eye().distance_to(globe.hull[1].dir * (Planet.R + globe.hull[1].high)) < 700.0)
+	key.call(KEY_TAB); await frames.call(0.2); globe.go(0); await frames.call(7.0); ok.call("and home again (%d buildings)" % sim.houses.size(), globe.cur == 0 and not globe.on and sim.houses.size() >= n0 and dist < 2600.0); globe.go(1); await frames.call(6.5); title.open(); await frames.call(1.0); ok.call("the start menu shows your own city, wherever you were", globe.cur == 0 and title.on and not globe.on and land.visible)
+	print("PLANET OK" if bad[0] == 0 else "PLANET: %d FAILED" % bad[0]); get_tree().quit()
+func bend_zero() -> bool: return globe.bend == smoothstep(1300.0, PlanetView.BACK, dist)
+## Two whole games play together over this computer's own network, one started with role=host and one with role=guest:  bench=coop role=host port=N save=COPY out=DIR
+func _coop_check() -> void:
+	save_file = args.save; worlds_dir = args.out + "/worlds"; profile = args.out + "/profile.cfg"; args.loop = "1"; var host: bool = args.role == "host"; var bad := [0]; var ok := func(what: String, yes: bool) -> void: print("  %s  %s: %s" % ["pass" if yes else "FAIL", args.role, what]); bad[0] += 0 if yes else 1
+	menu("user://settings_test_%s.cfg" % args.role); begin(); snap = true; _orbit(); var w: Viewport = vp; for u in [bar, title, title.company, cargo, opt]: u.reparent(world); if u != title.company and u != cargo: u._build()
+	title.open(true); for u in [bar, title]: u._build()
+	var turn := func() -> void: var a := Time.get_ticks_usec(); await get_tree().process_frame; Engine.max_fps = 60; play(clampf((Time.get_ticks_usec() - a) / 1e6, 0.004, 0.1)); Engine.max_fps = 60
+	var secs := func(t: float) -> void: var e := Time.get_ticks_msec() + int(t * 1000); while Time.get_ticks_msec() < e: await turn.call()
+	var until := func(what: String, yes: Callable, t: float) -> void:
+		var e := Time.get_ticks_msec() + int(t * 1000); while not yes.call() and Time.get_ticks_msec() < e: await turn.call()
+		ok.call(what, yes.call())
+	var shot := func(n: String) -> void:
+		for i in 3: await get_tree().process_frame
+		await RenderingServer.frame_post_draw; var im := vp.get_texture().get_image(); im.convert(Image.FORMAT_RGB8); im.save_png("%s/%s.png" % [args.out, n])
+	var press := func(at: Node, t: String) -> bool:
+		for b in at.find_children("*", "Button", true, false):
+			if not b.text.to_lower().begins_with(t.to_lower()) or b.disabled or not b.is_visible_in_tree(): continue
+			var p: Vector2 = b.get_global_rect().get_center(); for d in [true, false]: var e := InputEventMouseButton.new(); e.button_index = MOUSE_BUTTON_LEFT; e.pressed = d; e.position = p; e.global_position = p; w.push_input(e)
+			await secs.call(0.15); return true
+		print("PLANET no button ", t); return false
+	var land_ := func(j: int) -> void: var b: Button = title.company.find_children("*", "GridContainer", true, false)[0].get_child(j); var p: Vector2 = b.get_global_rect().get_center(); for d in [true, false]: var e := InputEventMouseButton.new(); e.button_index = MOUSE_BUTTON_LEFT; e.pressed = d; e.position = p; e.global_position = p; w.push_input(e)
+	var key := func(c: int) -> void: for d in [true, false]: var e := InputEventKey.new(); e.keycode = c; e.pressed = d; w.push_input(e)
+	var note := func() -> String: return realm.word().get("text", "")
+	var solo := FileAccess.get_md5(save_file); var n0: int = sim.houses.size(); var c: Together = title.company; while not globe.ready or globe.sites[1].state == 0: await get_tree().process_frame
+	await secs.call(1.0); await press.call(title, "Play together"); ok.call("the start menu has Play together", c.visible); c._keep_name("Ada" if host else "Ben"); await shot.call("a_door")
+	if args.has("again"): # the host closes the world, carries it on, and the guest finds their city again
+		if host:
+			await press.call(c, "Open a new world"); await secs.call(0.2); land_.call(2); await secs.call(0.2); await press.call(c, "Open the world"); await until.call("Ben settles", func() -> bool: return realm.shared and not title.on and realm.rules.cities[3].who == 1, 40.0)
+			sim.order({do = "road", kind = 1, who = 0, a = Vector2i(224, 262), b = Vector2i(260, 262)}); sim.order({do = "zone", who = 0, kind = Sim.HOUSING, area = Rect2i(226, 264, 30, 14)}); realm.set_pace(3); await secs.call(8.0); var built: int = sim.houses.size(); await shot.call("n_crossing"); key.call(KEY_ESCAPE); await secs.call(0.2); await press.call(opt, "Leave this world"); await secs.call(1.0); ok.call("the host is back at the start menu", title.on and not realm.shared)
+			await press.call(title, "Play together"); await shot.call("o_carry"); await press.call(c, "Ada's world"); await secs.call(0.2); await press.call(c, "Open the world"); await until.call("the same world opens again", func() -> bool: return realm.shared and not title.on, 15.0); await secs.call(1.0); ok.call("with what was built (%d, was %d)" % [sim.houses.size(), built], sim.houses.size() >= built and globe.cur == 2); await until.call("Ben is back", func() -> bool: return realm.here.size() == 2, 30.0); await secs.call(4.0)
+		else:
+			await press.call(c, "Join a friend"); await secs.call(4.0); c._reach("127.0.0.1", int(args.port)); await until.call("let in", func() -> bool: return c.page == "land", 20.0); land_.call(3); await secs.call(0.2); await press.call(c, "Land here"); await until.call("landed", func() -> bool: return realm.shared and not title.on, 20.0); await secs.call(1.0); sim.money += 9000.0; sim.order({do = "road", kind = 1, who = 0, a = Vector2i(224, 262), b = Vector2i(270, 262)}); sim.order({do = "zone", who = 0, kind = Sim.HOUSING, area = Rect2i(226, 264, 40, 14)}); await secs.call(3.0); await shot.call("n_rim"); var n1: int = sim.houses.size()
+			await until.call("the host closes, and the menu says so", func() -> bool: return title.on and c.visible and c.said.begins_with("The host has closed"), 30.0); await shot.call("o_closed"); ok.call("the city played alone stands behind it", not realm.shared and sim.houses.size() == n0); await secs.call(6.0); await press.call(c, "Join a friend"); c._reach("127.0.0.1", int(args.port)); await until.call("back in the world at once", func() -> bool: return realm.shared and not title.on, 20.0); await secs.call(1.0); ok.call("in the city of before (%d buildings, was %d)" % [sim.houses.size(), n1], globe.cur == 3 and sim.houses.size() >= n1 and sim.gift.air == 1.6); leave_world(); await secs.call(0.5)
+	elif host:
+		await press.call(c, "Open a new world"); await secs.call(0.3); land_.call(0); await secs.call(0.3); await shot.call("b_open"); await press.call(c, "Open the world"); await until.call("the world opens", func() -> bool: return realm.shared and not title.on, 15.0); await secs.call(1.5)
+		ok.call("a camp of its own, %d people" % sim.people, sim.people == 16 and globe.cur == 0 and bar.visible); await shot.call("c_camp"); await until.call("Ben comes and settles", func() -> bool: return realm.rules.cities[1].who == 1, 40.0); await secs.call(1.0); print("PLANET ", note.call()); await shot.call("d_joined")
+		realm.set_pace(3); sim.order({do = "road", kind = 1, who = 0, a = Vector2i(224, 262), b = Vector2i(260, 262)}); sim.order({do = "zone", who = 0, kind = Sim.HOUSING, area = Rect2i(226, 264, 30, 14)}); globe.toggle(); await secs.call(6.0); await shot.call("e_planet"); await until.call("the planet shows Ben's city growing", func() -> bool: return realm.sum(1).get("people", 0) > 16, 20.0)
+		globe.go(1); await until.call("a visit to it", func() -> bool: return globe.cur == 1 and bar.guest and not globe.on, 20.0); await secs.call(3.0); await shot.call("f_visit"); ok.call("nothing can be built there", order({do = "road", kind = 1, who = 0, a = Vector2i(200, 200), b = Vector2i(220, 200)}) == 0); key.call(KEY_R); ok.call("and its tools stay away", bar.tool == ""); var seen: int = sim.houses.size(); await secs.call(4.0); ok.call("it keeps in step (%d then %d buildings)" % [seen, sim.houses.size()], realm.follows[1].fresh)
+		await press.call(bar, "Send something"); ok.call("the button opens Cargo, set to Ben", cargo.visible and cargo.to == 1); cargo._change("money", 3); await secs.call(0.4); await shot.call("g_cargo"); var purse: float = realm.sims[0].money; await press.call(cargo, "Send it"); ok.call("300 money leave", realm.rules.ship_of(0).busy and realm.rules.ship_of(0).load.money == 300 and realm.sims[0].money < purse - 200.0); cargo.shut(); globe.go(0); await until.call("home again", func() -> bool: return globe.cur == 0 and not bar.guest and not globe.on, 20.0); await secs.call(1.0); await shot.call("h_home")
+		await until.call("Ben asks for water", func() -> bool: return note.call().begins_with("Ben asks"), 45.0); await secs.call(0.5); await shot.call("i_asked"); globe.follow(1); await secs.call(5.0); await shot.call("j_ship"); await until.call("Ben leaves", func() -> bool: return note.call().begins_with("Ben has left"), 60.0); globe.out(); await secs.call(5.0); await shot.call("k_away"); save_city(); ok.call("the world is on disk", worlds().size() == 1 and worlds()[0].players == ["Ada", "Ben"])
+	else:
+		await press.call(c, "Join a friend"); await shot.call("b_join"); await secs.call(6.0); c._reach("127.0.0.1", int(args.port)); await until.call("the host lets Ben in", func() -> bool: return c.page == "land", 20.0); await secs.call(0.3); land_.call(1); await secs.call(0.3); await shot.call("c_land"); await press.call(c, "Land here"); await until.call("the camp lands", func() -> bool: return realm.shared and not title.on, 20.0); await secs.call(1.5)
+		ok.call("on the Red Basin, %d people" % sim.people, globe.cur == 1 and sim.people >= 16 and sim.people < 30 and sim.gift.spice == 1.5 and bar.visible and not bar.guest); await shot.call("d_camp"); sim.money += 20000.0; sim.order({do = "road", kind = 1, who = 0, a = Vector2i(224, 262), b = Vector2i(270, 262)}); sim.order({do = "zone", who = 0, kind = Sim.HOUSING, area = Rect2i(226, 264, 40, 14)}); sim.order({do = "zone", who = 0, kind = Sim.INDUSTRY, area = Rect2i(226, 248, 40, 12)}); await until.call("it grows (%d)" % sim.houses.size(), func() -> bool: return sim.houses.size() > 8, 30.0)
+		await until.call("Ada's freighter brings money", func() -> bool: return note.call().contains("brought 300 money"), 60.0); await shot.call("e_got"); realm.ask(0, 1, {water = 50}); await secs.call(8.0); var n: int = realm.sims[1].houses.size(); key.call(KEY_ESCAPE); await secs.call(0.3); await shot.call("f_menu"); await press.call(opt, "Leave this world"); await secs.call(1.0); ok.call("leaving leads to the start menu, with the old city behind (%d buildings, %d built there)" % [sim.houses.size(), n], title.on and not realm.shared and sim.houses.size() == n0 and globe.cur == 0); await shot.call("g_left")
+	if host: leave_world(); await secs.call(1.0); ok.call("back to the start menu and the city of before", title.on and not realm.shared and sim.houses.size() == n0)
+	ok.call("the city played alone was never written to", FileAccess.get_md5(save_file) == solo); print("COOP %s OK" % args.role if bad[0] == 0 else "COOP %s: %d FAILED" % [args.role, bad[0]]); farewell(); get_tree().quit()
+## Every freighter way, both directions, a sixtieth of a second at a time: never a jump, never through the land:  bench=flight save=COPY
+func _flight_check() -> void:
+	menu("user://settings_test6.cfg"); begin(); while not globe.ready or globe.sites[1].state == 0: await get_tree().process_frame
+	var bad := 0; for j in [2, 3]: globe.rules.claim(j, 0, "City %d" % j)
+	var t0 := Time.get_ticks_msec(); for i in 4: for j in 4: if i != j: globe._way(globe.rules.ship_of(i).merged({b = j, busy = true, a = i, home = i}, true))
+	while globe.ways.size() < 12 or globe.ways.values().any(func(w): return w.is_empty()): await get_tree().process_frame
+	print("PLANET 12 ways worked out in %d ms" % (Time.get_ticks_msec() - t0))
+	for i in 4: for j in 4:
+		if i == j: continue
+		for back in 2:
+			var s: Dictionary = globe.rules.ship_of(i).duplicate(); s.busy = true; s.back = back == 1; s.a = j if back else i; s.b = i if back else j; var end: float = globe.rules.whole(s); var h0 := 0.0; var v0 := 0.0; var worst := 0.0; var fast := 0.0; var low := 1e9; var hop := 0.0; var d0 := Vector3.ZERO; var g0 := 0.0; var when := 0.0; var most := 0.0; var spin := 0.0; var way := Vector3.ZERO
+			var n := 0; var t := 0.0
+			while t < end:
+				s.t = t; realm.left = 0.0; var p: Array = globe.ship_at(s); var v: float = (p[1] - h0) * 6.0 if n > 0 else 0.0; var g := Planet.apart(d0, p[0]) if n > 0 else 0.0
+				if n > 1: worst = maxf(worst, absf(v - v0)); hop = maxf(hop, absf(g - g0)); fast = maxf(fast, absf(v)); most = maxf(most, absf(p[4]))
+				if t > Planet.LOAD and t < end - Planet.RISE and n % 3 == 0: var c: float = p[1] - globe.ground(p[0]); if c < low: low = c; when = t
+				if n > 0: spin = maxf(spin, way.angle_to(p[2]))
+				way = p[2]; h0 = p[1]; v0 = v; d0 = p[0]; g0 = g; n += 1; t += 10.0 / 60.0
+			# v is metres a step's sixth, times six: metres a step. A change of 1 m a step between two frames would already show.
+			var fine := worst < 0.12 and hop < 0.12 and low > 60.0 and spin < 0.03; bad += 0 if fine else 1
+			print("  %s  %d to %d%s: climbs at most %.0f m/s, its climb changes by at most %.3f m/s a frame, nearest to the ground %.0f m (step %.0f), steepest %.2f, turns at most %.3f a frame" % ["pass" if fine else "FAIL", i, j, " (home)" if back else "", fast * 10.0, worst * 10.0, low, when, most, spin])
+	print("PLANET FLIGHT OK" if bad == 0 else "PLANET FLIGHT: %d FAILED" % bad); get_tree().quit()
+## A journey: out to the globe with the wheel, down to the second city, along with the ship, and home. Every frame the camera must move smoothly:  shot=1 globe=trip
+func _trip() -> void:
+	var eye0 := Vector3.ZERO; var way0 := Quaternion.IDENTITY; var step0 := Vector3.ZERO; var worst := {}; var slow := {}; var log_ := []; var n := 0; var legs := ["out", "globe", "second", "stay", "back", "ship", "letgo", "home", "settle"]; arrive(); snap = false; var bad := 0
+	var held := []
+	for leg in legs:
+		var frames: int = {out = 420, globe = 150, second = 420, stay = 90, back = 330, ship = 420, letgo = 60, home = 400, settle = 60}[leg]; worst[leg] = [0.0, 0.0, 0.0, 0]; slow[leg] = 0.0
+		if leg == "second": globe.go(1)
+		elif leg == "back": globe.toggle(); globe.toggle(); globe.out()
+		elif leg == "ship": globe.follow(1)
+		elif leg == "home": globe.go(0)
+		for i in frames:
+			if leg == "out" and i % 6 == 0 and i < 360: zoom(1.12)
+			if leg == "globe": globe.grab(Vector2(9, 2))
+			if leg == "stay" and i == 20: zoom(0.6)
+			if leg == "letgo": globe.pan(Vector2(0.4, 0.3), 1.0 / 60.0)
+			var a := Time.get_ticks_usec(); var step_ := randf_range(0.008, 0.034) if leg == "ship" and i > 200 else 1.0 / 60.0; live_frame(step_); snap = false; if not globe.on: glide(step_)
+			if leg == "ship" and i == 200: print("PLANET approach: worst jerk %.4f at frame %d (%.0f m)" % [worst[leg][0], worst[leg][3], worst[leg][2]])
+			if leg == "ship" and globe.watch and i > 200: # where the ship is on the screen, with uneven frames; and how it goes up and down
+				var u: Dictionary = globe.hull[1]; var q: Vector3 = cam.global_transform.affine_inverse() * globe.to_world(u.dir, u.high); if held.size(): held[1] = maxf(held[1], (q - held[0]).length()); held[2] = minf(held[2], u.high - globe.ground(u.dir)); held[0] = q
+				else: held = [q, 0.0, 1e9]
+			var cost := (Time.get_ticks_usec() - a) / 1000.0; n += 1; if cost > slow[leg]: slow[leg] = cost
+			var e: Vector3 = globe.eye() if globe.on else globe.rules.cities[globe.cur].f * Vector3(cam.position.x, cam.position.y + Planet.R, cam.position.z); var w := Quaternion(((globe.F if globe.on else globe.rules.cities[globe.cur].f) * cam.global_basis).orthonormalized()); var st := e - eye0
+			if n > 3: # jerk in the camera's place, as a share of its distance; and how far it turned; both would be seen as a jump
+				var j := (st - step0).length() / dist; var t := w.angle_to(way0); if j > worst[leg][0]: worst[leg][0] = j; worst[leg][3] = i; worst[leg][2] = dist
+				worst[leg][1] = maxf(worst[leg][1], t)
+			eye0 = e; way0 = w; step0 = st
+			if i % 3 == 0: await RenderingServer.frame_post_draw
+			if args.has("film") and i % int(args.film) == 0: var im := vp.get_texture().get_image(); im.convert(Image.FORMAT_RGB8); im.resize(960, 540, Image.INTERPOLATE_BILINEAR); im.save_jpg("%s/%s_%03d.jpg" % [args.get("out", "/tmp"), leg.replace(" ", ""), i])
+		print("PLANET %s: worst jerk %.4f at frame %d (%.0f m), most turn %.4f, slowest frame %.0f ms, ends %.0f m, planet %s, city %d" % [leg, worst[leg][0], worst[leg][3], worst[leg][2], worst[leg][1], slow[leg], dist, globe.on, globe.cur])
+	print("PLANET the followed ship moves at most %.2f m a frame against the camera, nearest to the ground %.0f m" % [held[1], held[2]]); get_tree().quit()
+## Pictures of the planet:  shot=1 globe=city_x_z_yaw_pitch_dist[:light],...   city -1 follows the ship
+func _planet_pics() -> void:
+	add_planet(); var t0 := Time.get_ticks_msec(); while not globe.ready or globe.sites[1].state == 0: await get_tree().process_frame
+	print("PLANET read in %d ms, video memory %d MB" % [Time.get_ticks_msec() - t0, RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576]); sim.speed = 1; sim.money += 100.0; realm.send(0, int(args.get("dest", "1")), {money = 100}); globe.rules.ships[0].t = float(args.get("at", "900"))
+	if args.has("bake"): # grow the second city and keep it, with a picture of its roofs:  shot=1 globe=1_0_60_0.35_0.6_900 bake=9000
+		var s2 := Sim.like(globe.sites[1].blank); s2.start_camp(); s2.stage = int(args.get("rank", "4")); Town.climbing = false; Town.plan(s2); Town.grow(s2, int(args.bake)); s2.added.clear(); s2.removed.clear(); s2.speed = 1; realm.sims[1] = s2
+		var f := FileAccess.open_compressed("res://assets/s2.city", FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD); f.store_var(s2.save()); f.close(); print("PLANET second city: %d people, %d buildings, money %d, stage %s" % [s2.people, s2.houses.size(), s2.money, s2.rank().name])
+	if args.has("bar"): opt = Settings.new("user://settings_test.cfg"); world.add_child(opt); bar = Builder.new(self); world.add_child(bar)
+	if args.globe == "trip": _trip(); return
+	for s in args.globe.split(","):
+		var b: PackedStringArray = s.split(":"); var q := b[0].split_floats("_"); apply_preset(b[1] if b.size() > 1 else "day"); var j := int(q[0]); to = {yaw = q[3], pitch = q[4], dist = q[5], focus = Vector3(q[1], 0, q[2])}; globe.watch = 0
+		if q[5] <= 2400.0 and j == globe.cur and absf(q[1]) <= 900.0 and absf(q[2]) <= 1420.0: globe.on = false; globe.F = globe.rules.cities[j].f; globe.bound = true; arrive()
+		else: globe.on = true; if bar: bar.wide(true)
+		if globe.on: if j < 0: globe.watch = 1
+		if globe.on: globe.GT = Planet.at(globe.rules.cities[maxi(j, 0)].f, q[1], q[2]); globe.G = globe.GT; if j < 0: globe.GT = globe._carry(globe.GT, globe.ship_at(globe.rules.ships[0])[0]); globe.G = globe.GT
+		for i in 40: snap = i < 30; to.dist = q[5]; live_frame(1.0 / 60.0); if not globe.on: _orbit()
+		for i in 40: live_frame(1.0 / 60.0); if not globe.on: _orbit()
+		for i in 14: await RenderingServer.frame_post_draw
+		if args.has("clock"): # what a frame costs here at 4K, the view turning all the while
+			DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED); Engine.max_fps = 0; var gpu := []; var work := []; var was := Time.get_ticks_usec()
+			for i in 130:
+				var a := Time.get_ticks_usec(); if globe.on: globe.grab(Vector2(1.5, 0.5)); to.yaw += 0.002
+				live_frame(1.0 / 60.0); if not globe.on: glide(1.0 / 60.0)
+				work.append((Time.get_ticks_usec() - a) / 1000.0); await RenderingServer.frame_post_draw; var now := Time.get_ticks_usec(); if i > 9: gpu.append((now - was) / 1000.0)
+				was = now
+			gpu.sort(); work.sort(); print("PLANET TIME %s: whole frame median %.2f ms, worst %.2f | script median %.2f, worst %.2f" % [s, gpu[60], gpu[-1], work[65], work[-1]])
+		print("PIC %s dist %.0f tiles %d alt %.0f near %.0f far %.0f bound %s land %s cur %d" % [s, dist, globe.used, globe.eye().length() - Planet.R, cam.near, cam.far, globe.bound, land.visible, globe.cur])
+		var im := vp.get_texture().get_image(); im.convert(Image.FORMAT_RGB8); im.save_png("%s/%s.png" % [args.get("out", "/tmp"), s.replace(":", "_")])
+	if args.has("bake"): globe._portrait(); var f := FileAccess.open_compressed("res://assets/s2town.z", FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD); f.store_buffer(globe.town_pics[1].get_data().slice(0, 512 * 512 * 2)); f.close(); print("PLANET roofs kept, highest %.0f m" % globe.town_pics[1].get_pixel(256, 256).r)
+	get_tree().quit()
 func _shots() -> void:
 	RenderingServer.viewport_set_measure_render_time(vp.get_viewport_rid(), true)
 	if args.has("stage"): _stage(args.stage)
@@ -1083,17 +1337,17 @@ func _title_check() -> void:
 	var shot := func(n: String) -> void: if args.has("out"): await get_tree().process_frame; await get_tree().process_frame; get_viewport().get_texture().get_image().save_png("%s/%s.png" % [args.out, n])
 	var all := func() -> Array: return title.items.map(func(b): return b.text)
 	var was := FileAccess.get_md5(save_file); var tick := sim.tick; var n := sim.houses.size(); var clock_ := film_clock; await frames.call(1.5)
-	ok.call("it opens on Continue: %s" % ", ".join(all.call()), title.on and title.visible and title.row == 0 and title.items.size() == 4 and not bar.visible and preset == "low"); ok.call("everything fits", title.items.all(func(b): return w.get_visible_rect().encloses(b.get_global_rect()))); await shot.call("title")
+	ok.call("it opens on Continue: %s" % ", ".join(all.call()), title.on and title.visible and title.row == 0 and title.items.size() == 5 and not bar.visible and preset == "low"); ok.call("everything fits", title.items.all(func(b): return w.get_visible_rect().encloses(b.get_global_rect()))); await shot.call("title")
 	ok.call("the city waits, its people walk on", sim.tick == tick and film_clock > clock_); save_city(); ok.call("nothing is written meanwhile", FileAccess.get_md5(save_file) == was)
 	key.call(KEY_R); key.call(KEY_M); key.call(KEY_ESCAPE); ok.call("the city's keys and Esc do nothing here", bar.tool == "" and bar.miles.how == "" and not opt.visible)
-	key.call(KEY_DOWN); key.call(KEY_DOWN); ok.call("the arrows move the choice", title.row == 2); key.call(KEY_ENTER); await frames.call(0.2); var words: Array = opt.find_children("*", "Button", true, false).map(func(b): return b.text); ok.call("Enter opens Settings, with only a way back", opt.visible and "Back" in words and not "New city" in words and not "Main menu" in words); await shot.call("title_settings")
+	key.call(KEY_DOWN); key.call(KEY_DOWN); key.call(KEY_DOWN); ok.call("the arrows move the choice", title.row == 3); key.call(KEY_ENTER); await frames.call(0.2); var words: Array = opt.find_children("*", "Button", true, false).map(func(b): return b.text); ok.call("Enter opens Settings, with only a way back", opt.visible and "Back" in words and not "New city" in words and not "Main menu" in words); await shot.call("title_settings")
 	key.call(KEY_ESCAPE); ok.call("Esc goes back to the start menu", title.on and not opt.visible)
 	press.call(title.items[1]); await frames.call(0.3); ok.call("one press on New city only asks: %s" % title.items[1].text, title.on and sim.houses.size() == n and title.sure)
 	press.call(title.items[0]); await frames.call(2.2); ok.call("Continue brings back the light, the camera and the bars", not title.on and not title.visible and bar.visible and preset == light0 and to == to0 and absf(dist - to.dist) < 1.0 and sim.houses.size() == n); await frames.call(0.5); ok.call("and time runs", sim.tick > tick or sim.speed == 0); await shot.call("city")
 	bar.miles.shut(); key.call(KEY_ESCAPE); await frames.call(0.2); var b: Array = opt.find_children("*", "Button", true, false).filter(func(q): return q.text == "Main menu"); ok.call("Esc shows Settings with a Main menu button", opt.visible and b.size() == 1); await shot.call("settings")
 	press.call(b[0]); await frames.call(1.8); ok.call("which saves and goes back to the start", title.on and not opt.visible and FileAccess.get_md5(save_file) != was and not bar.visible)
 	press.call(title.items[1]); await frames.call(0.2); press.call(title.items[1]); await frames.call(2.4); ok.call("two presses on New city start from bare rock (%d buildings, day %d)" % [sim.houses.size(), sim.day()], not title.on and bar.visible and sim.houses.size() == 6 and sim.day() == 1 and preset == "day"); await shot.call("fresh")
-	saved = false; title.open(); await frames.call(1.8); ok.call("with no city yet there is no Continue: %s" % ", ".join(all.call()), title.items.size() == 3); press.call(title.items[0]); await frames.call(2.0); ok.call("and New city goes straight in", not title.on and sim.houses.size() == 6)
+	saved = false; title.open(); await frames.call(1.8); ok.call("with no city yet there is no Continue: %s" % ", ".join(all.call()), title.items.size() == 4); press.call(title.items[0]); await frames.call(2.0); ok.call("and New city goes straight in", not title.on and sim.houses.size() == 6)
 	print("TITLE OK" if bad[0] == 0 else "TITLE: %d FAILED" % bad[0]); get_tree().quit()
 ## What the interface costs at 4K, in the same view with and without it:  bench=ui game=1 ticks=5200
 func _ui_check() -> void:
@@ -1154,6 +1408,12 @@ func _attack_parts() -> void:
 func _bench() -> void:
 	if args.bench == "miles": _miles_check(); return
 	if args.bench == "title": _title_check(); return
+	if args.bench == "planet": _planet_check(); return
+	if args.bench == "quit": # close in the middle of everything that runs aside; must not crash
+		save_file = args.save; menu("user://settings_test6.cfg"); begin(); for j in [2, 3]: globe.need(j)
+		heat_task = WorkerThreadPool.add_task(read_heat); print("COOP quitting"); farewell(); get_tree().quit(); return
+	if args.bench == "coop": _coop_check(); return
+	if args.bench == "flight": save_file = args.save; _flight_check(); return
 	if args.bench == "ui": _ui_check(); return
 	if args.bench == "walk": await _walk_check(); return
 	if args.bench == "play": _play_check(); return
@@ -1194,6 +1454,7 @@ func _bench() -> void:
 	get_tree().quit()
 
 func _orbit() -> void:
+	if globe and globe.on: globe.orbit(); return
 	cam.fov = 28.0; focus.y = lerpf(focus.y, maxf(ground_y(focus.x, focus.z), 0.0), 0.2); var clear := ridge(); over = clear if snap else lerpf(over, clear, 0.12); var tilt := maxf(pitch, over)
 	var at := focus + Vector3(sin(yaw) * cos(tilt), sin(tilt), cos(yaw) * cos(tilt)) * dist
 	var floor_y := land_y(at.x, at.z)
@@ -1215,10 +1476,11 @@ func ridge() -> float:
 	return minf(best, 1.2)
 var over := 0.0; var lift := 0.0; var snap := true; var to := {yaw = 0.13, pitch = 0.75, dist = 660.0, focus = Vector3(-10, 0, 10)}
 func drag(rel: Vector2) -> void: to.yaw -= rel.x * 0.004; to.pitch = clampf(to.pitch + rel.y * 0.004, 0.12, 1.45)
-func zoom(k: float) -> void: to.dist = clampf(to.dist * k, 70, 2600)
+func zoom(k: float) -> void: # past the city the wheel takes bigger steps: from there to the whole planet is a long way
+	var far := globe != null and globe.ready; to.dist = clampf(to.dist * pow(k, 1.0 + 0.9 * smoothstep(3000.0, 20000.0, to.dist)), 70, PlanetView.TOP if far else 2600.0); if far: globe.flight = {}
 ## Mouse movement arrives in uneven lumps, so the camera glides to where the player is steering instead of jumping there.
 func glide(dt: float) -> void:
-	var k := 1.0 - exp(-minf(dt, 0.1) * 18.0); yaw = lerpf(yaw, to.yaw, k); pitch = lerpf(pitch, to.pitch, k); dist = exp(lerpf(log(dist), log(to.dist), k)); focus.x = lerpf(focus.x, to.focus.x, k); focus.z = lerpf(focus.z, to.focus.z, k); _orbit()
+	var k := 1.0 - exp(-minf(dt, 0.1) * 18.0); yaw = lerpf(yaw, to.yaw, k); pitch = lerpf(pitch, to.pitch, k); dist = exp(lerpf(log(dist), log(to.dist), k)); focus.x = lerpf(focus.x, to.focus.x, k); focus.z = lerpf(focus.z, to.focus.z, k); _orbit(); if globe: globe.settle(dt)
 ## Keep a note of every stall, with what was on screen, so a rare one can be traced later.
 var slow_file: FileAccess; var slow_n := 0
 var slow_run := 0; var spy_at := -99.0
@@ -1226,15 +1488,16 @@ var slow_run := 0; var spy_at := -99.0
 func spy(dt: float) -> void:
 	slow_run = slow_run + 1 if dt > 0.030 else maxi(slow_run - 1, 0); var now := Time.get_ticks_msec() / 1000.0
 	if slow_run < 25 or now - spy_at < 20.0 or now < 10.0: return
+	var tools_ := ProjectSettings.globalize_path("res://").path_join("../art").simplify_path(); if OS.get_name() != "macOS" or not FileAccess.file_exists(tools_ + "/gpu_clock.py"): spy_at = 1e9; return # only in the project itself, never in a copy given to friends
 	spy_at = now; slow_run = 0; var to_file := ProjectSettings.globalize_path("user://gpu_users.log")
-	OS.create_process("/bin/sh", ["-c", "(echo \"game at %.0f s\"; python3 \"$1/gpu_clock.py\" 1 2; python3 \"$1/gpu_users.py\" 1 1) >> \"$2\" 2>&1" % now, "sh", ProjectSettings.globalize_path("res://").path_join("../art").simplify_path(), to_file])
+	OS.create_process("/bin/sh", ["-c", "(echo \"game at %.0f s\"; python3 \"$1/gpu_clock.py\" 1 2; python3 \"$1/gpu_users.py\" 1 1) >> \"$2\" 2>&1" % now, "sh", tools_, to_file])
 func note_slow(dt: float) -> void:
 	if dt < 0.05 or slow_n > 400: return
 	slow_n += 1; if slow_file == null: slow_file = FileAccess.open(args.get("slowlog", "user://slow_moments.log"), FileAccess.WRITE)
 	slow_file.store_line("%.1f s  %d ms  %s  yaw %.2f pitch %.2f dist %d focus %d,%d  near %d far %d  3D %d%%  fullscreen %s  focused %s  mem %d MB" % [Time.get_ticks_msec() / 1000.0, dt * 1000, preset, yaw, pitch, dist, focus.x, focus.z, cam.near, sun.directional_shadow_max_distance, roundi(vp.scaling_3d_scale * 100), get_window().mode == Window.MODE_FULLSCREEN, get_window().has_focus(), RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576]); slow_file.flush()
 var opt: Settings; var cap := 60; var auto_res := true; var film_t := 0.0
 func menu(file := Settings.FILE) -> void:
-	opt = Settings.new(file); add_child(opt); opt.changed.connect(use_settings); opt.quit_asked.connect(func() -> void: save_city(); get_tree().quit()); get_window().size_changed.connect(func() -> void: win_wait = maxf(win_wait, 1.2); use_settings())
+	opt = Settings.new(file); add_child(opt); opt.changed.connect(use_settings); opt.quit_asked.connect(func() -> void: farewell(); get_tree().quit()); get_window().size_changed.connect(func() -> void: win_wait = maxf(win_wait, 1.2); use_settings())
 	opt.window_asked.connect(func(full: bool) -> void: win_want = int(full)); use_settings(); if opt.value("window"): win_want = 1
 ## Fullscreen. macOS takes about a second to slide in or out and ignores requests meanwhile, after which it and the game disagree about the window
 ## (a small picture in a corner, clicks landing elsewhere). So ask only when the player did, never during a slide, and let the menu show what is true.
@@ -1257,10 +1520,11 @@ func use_settings() -> void:
 	if Ui.grow != opt.value("size"): Ui.grow = opt.value("size"); _resize_menus.call_deferred() # after the click, since it replaces the button itself
 	hud_show(); var kk := maxf(0.4, vp.get_visible_rect().size.y / 1080.0 * Ui.grow); hud.position = Vector2(18, 92) * kk; hud.add_theme_font_size_override("font_size", roundi(14 * kk)); film(1.0) # below the top bar
 func _resize_menus() -> void:
-	for u in [opt, bar, title]: if u and u.is_inside_tree(): u._build()
+	for u in [opt, bar, title, globe.marks if globe else null]: if u and u.is_inside_tree(): u._build()
+	if cargo and cargo.visible: cargo._build()
 func film(flicker: float) -> void: RenderingServer.global_shader_parameter_set("film", Vector4(opt.value("grain") if opt else float(args.get("grain", "1.0")), 1.0, flicker, 0))
 func _process(dt: float) -> void:
-	town_clock(dt)
+	town_clock(dt); if realm and realm.link: realm.link.poll(dt)
 	if not (args.has("shot") or args.has("bench")): play(dt)
 func play(dt: float) -> void:
 	mind_window(dt)
@@ -1276,6 +1540,7 @@ func play(dt: float) -> void:
 	if not opt.visible and Input.is_key_pressed(KEY_S): m.y += 1
 	if not opt.visible and Input.is_key_pressed(KEY_Q): to.yaw -= dt
 	if not opt.visible and Input.is_key_pressed(KEY_E): to.yaw += dt
+	if globe and globe.on: globe.pan(m, dt); _count(dt, front); return
 	var v := Vector3(m.x, 0, m.y).rotated(Vector3.UP, yaw) * dist * dt * 0.7; to.focus.x = clampf(to.focus.x + v.x, -900, 900); to.focus.z = clampf(to.focus.z + v.z, -700, 1420); glide(dt); _count(dt, front)
 func _count(dt: float, front: bool) -> void:
 	if front: note_slow(dt); spy(dt)

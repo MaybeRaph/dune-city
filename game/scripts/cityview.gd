@@ -74,7 +74,7 @@ func _build(sq: Vector3i) -> void:
 			var m := _mm(meshes["%s_lod%d" % [k.name, l]]); var mi := MultiMeshInstance3D.new(); mi.multimesh = m; mi.material_override = stones[l]; mi.position = mid
 			var span := Vector2(0.0 if l == 0 else ENDS[l - 1] * far, ENDS[l] * far); mi.set_meta("lod", span); mi.visibility_range_begin = span.x * main.eye_k; mi.visibility_range_end = span.y * main.eye_k
 			if l < 3: mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			main.lod_nodes.append(mi); main.world.add_child(mi); g.nodes.append(mi); g.mms.append(m)
+			main.lod_nodes.append(mi); main.land.add_child(mi); g.nodes.append(mi); g.mms.append(m)
 	var half := Vector2.ZERO; var whole: AABB = meshes[k.name + "_lod0"].get_aabb()
 	for id in g.ids: var w: AABB = items[id].t * whole; half.x = maxf(half.x, maxf(absf(w.position.x - mid.x), absf(w.end.x - mid.x))); half.y = maxf(half.y, maxf(absf(w.position.z - mid.z), absf(w.end.z - mid.z)))
 	g.bufs = []
@@ -85,7 +85,7 @@ func _build(sq: Vector3i) -> void:
 	for c in g.casts: if not parts.has(c): g.casts[c].ids = []; main.cast_end[g.casts[c].slot] = -1.0
 	for c in parts:
 		if not g.casts.has(c):
-			var m := _mm(meshes[k.name + "_lod4"]); var ms := MultiMeshInstance3D.new(); ms.multimesh = m; ms.material_override = bare; ms.position = mid; ms.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY; main.world.add_child(ms)
+			var m := _mm(meshes[k.name + "_lod4"]); var ms := MultiMeshInstance3D.new(); ms.multimesh = m; ms.material_override = bare; ms.position = mid; ms.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY; main.land.add_child(ms)
 			var r := CAST / 2 + maxf(k.w, k.d) * 0.8; var o := Vector3((c.x + 0.5) * CAST, 0, (c.y + 0.5) * CAST) - mid; ms.custom_aabb = AABB(o + Vector3(-r, -60, -r), Vector3(r * 2, 160, r * 2)); g.casts[c] = {mm = m, ids = [], slot = main.new_cast(ms, c)}
 		var p: Dictionary = g.casts[c]; p.ids = parts[c].duplicate(); p.buf = _fill(p.mm, p.ids, mid, ENDS[1] * far); var bb := AABB(); var model: AABB = p.mm.mesh.get_aabb()
 		for id in p.ids: var w: AABB = items[id].t * model; bb = w if bb.size == Vector3.ZERO else bb.merge(w)
@@ -118,5 +118,5 @@ func animate(dt: float) -> void:
 func _puff(at: Vector3, size: float, long: float) -> void:
 	if puffs == null:
 		puffs = MultiMesh.new(); puffs.transform_format = MultiMesh.TRANSFORM_3D; puffs.use_custom_data = true; puffs.mesh = QuadMesh.new(); puffs.instance_count = 64; for i in 64: puffs.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * 0.001), Vector3(0, -200, 0))); puffs.set_instance_custom_data(i, Color(0, 0, 0, 0)); puff.append({t = 1.0, long = 1.0})
-		var mi := MultiMeshInstance3D.new(); mi.multimesh = puffs; mi.material_override = main.puff_mat; mi.custom_aabb = AABB(Vector3(-1000, -50, -1000), Vector3(2000, 200, 2000)); mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; main.world.add_child(mi)
+		var mi := MultiMeshInstance3D.new(); mi.multimesh = puffs; mi.material_override = main.puff_mat; mi.custom_aabb = AABB(Vector3(-1000, -50, -1000), Vector3(2000, 200, 2000)); mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; main.land.add_child(mi)
 	puff[puff_at] = {t = 0.0, long = long, size = size * 1.7 + 6.0, at = at + Vector3(0, -size * 0.12, 0), look = randf()}; puff_at = (puff_at + 1) % 64

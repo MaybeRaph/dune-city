@@ -7,7 +7,7 @@ uniform sampler2D rock_tex : filter_linear_mipmap_anisotropic, repeat_enable; un
 uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable;
 uniform bool is_far = false; const float FAR = 24576.0;
 uniform vec3 rock_a = vec3(0.36, 0.280, 0.215); uniform vec3 rock_b = vec3(0.57, 0.470, 0.380); uniform vec3 sand = vec3(0.62, 0.518, 0.428);
-varying vec3 wp;
+varying vec3 wp; varying vec3 wb; // wp: on the flat map, wb: bent onto the globe
 // The player's city plan: five maps stacked in one picture, 448 cells wide: roads (0, street, avenue), zones (0 to 3), land that can be built on, distance to a road, roads joined to the landing pad.
 uniform sampler2D plan : filter_linear, repeat_disable; uniform float live = 0.0; uniform float land_end = 1e6; // how far the city may build, in metres from the landing pad (Stages.CENTRE)
 uniform float show_plan = 0.0; uniform vec4 pv_a = vec4(0.0); uniform vec4 pv_b = vec4(0.0); uniform vec4 pv_col = vec4(0.0); // pv: what a drag would do, as rectangles in cells
@@ -63,7 +63,7 @@ void vertex(){
 		}
 	}
 	if (worm_n > 0 && !is_far && wp.x > worm_box.x && wp.x < worm_box.z && wp.z > worm_box.y && wp.z < worm_box.w) wp.y += heave(wp.xz);
-	VERTEX = (inverse(MODEL_MATRIX) * vec4(wp, 1.0)).xyz; NORMAL = vec3(0.0, 1.0, 0.0);
+	wb = curve(wp); VERTEX = (inverse(MODEL_MATRIX) * vec4(wb, 1.0)).xyz; NORMAL = vec3(0.0, 1.0, 0.0);
 }
 void fragment(){
 	vec2 gx = dFdx(wp.xz); vec2 gy = dFdy(wp.xz); float ed = is_far ? 1.0 : edge(wp.xz); vec4 nn = vec4(0.0);
@@ -145,5 +145,5 @@ void fragment(){
 	float vis = mix(0.55, 1.0, nn.z * 1.4 > 1.0 ? 1.0 : nn.z * 1.4) * (is_far ? 1.0 : cs.x);
 	ROUGHNESS = 1.0; EMISSION = ALBEDO * ambient(N, vis) + glow; vec2 fin = finish(SCREEN_UV, TIME, VIEWPORT_SIZE.x / VIEWPORT_SIZE.y); EMISSION = grain_soft(EMISSION, fin); 
 	if (glint > 0.05 && dist < 900.0){ vec2 c = wp.xz * 2.2; float r = fract(sin(dot(floor(c), vec2(12.99, 78.23))) * 43758.5); vec3 v = normalize(CAMERA_POSITION_WORLD - wp); float tw = fract(r * 91.0 + dot(v, vec3(9.0, 7.0, 11.0))); EMISSION += vec3(1.0, 0.62, 0.30) * glint * step(0.955, r) * smoothstep(0.90, 1.0, tw) * smoothstep(0.5, 0.15, length(fract(c) - 0.5)) * smoothstep(900.0, 250.0, dist) * 0.55 * (1.0 - 0.8 * haze_k.w); }
-	ALBEDO = grain_sun(ALBEDO, fin) * sun_seen(wp, n) * dark; FOG = haze(wp, CAMERA_POSITION_WORLD); FOG.rgb = grain_soft(FOG.rgb, fin);
+	ALBEDO = grain_sun(ALBEDO, fin) * sun_seen(wp, n) * dark; FOG = haze(wb, CAMERA_POSITION_WORLD); FOG.rgb = grain_soft(FOG.rgb, fin);
 }

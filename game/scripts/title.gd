@@ -1,6 +1,6 @@
 class_name Title extends Ui
 ## The start menu: a pylon of dark stone standing in front of the player's own city at low sun. The city waits meanwhile; only its people and the wind go on.
-var main: Node; var on := false; var items: Array[Button] = []; var row := 0; var sure := false; var clock := 0.0; var dark: ColorRect; var glow: TextureRect; var light := "day"; var pylon: Slab; var leaving := false
+var main: Node; var on := false; var items: Array[Button] = []; var row := 0; var sure := false; var clock := 0.0; var dark: ColorRect; var glow: TextureRect; var light := "day"; var pylon: Slab; var leaving := false; var company: Together
 func _init(m: Node) -> void: main = m; layer = 9
 func _ready() -> void: visible = false; _build(); get_viewport().size_changed.connect(_build)
 func _build() -> void:
@@ -14,15 +14,17 @@ func _build() -> void:
 	var e := TextureRect.new(); e.texture = picture("emblem"); e.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; e.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS; e.mouse_filter = Control.MOUSE_FILTER_IGNORE; disc.add_child(e); _middle(e, 300)
 	var air := Control.new(); air.custom_minimum_size.y = 34 * k; v.add_child(air); v.add_child(_slots(12)); var air2 := Control.new(); air2.custom_minimum_size.y = 22 * k; v.add_child(air2)
 	var old: bool = main.saved; var s: Sim = main.sim
-	for q in ([["Continue", go_on]] if old else []) + [["New city", fresh if old else go_on], ["Settings", func() -> void: main.opt.open(true, true)], ["Quit", func() -> void: main.opt.quit_asked.emit()]]:
+	for q in ([["Continue", go_on]] if old else []) + [["New city", fresh if old else go_on], ["Play together", func() -> void: company.open()], ["Settings", func() -> void: main.opt.open(true, true)], ["Quit", func() -> void: main.opt.quit_asked.emit()]]:
 		var b := _button(q[0].to_upper(), 21, q[1]); b.add_theme_font_override("font", _cut(21, 0.34)); var i := items.size(); b.mouse_entered.connect(func() -> void: if row != i: row = i; _paint()); v.add_child(b); items.append(b)
 		if q[0] == "Continue": var l := _label("%s, day %d, %s people" % [s.rank().name, s.day(), Builder._big(s.people)], 16, DIM); l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; v.add_child(l); var gap := Control.new(); gap.custom_minimum_size.y = 8 * k; v.add_child(gap)
+	var ver := _label("Version " + Link.version(), 14, Color(DIM, 0.6)); ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; var room := Control.new(); room.custom_minimum_size.y = 6 * k; v.add_child(room); v.add_child(ver)
 	dark = ColorRect.new(); dark.color = Color(0.02, 0.012, 0.008, 0.0); dark.set_anchors_preset(Control.PRESET_FULL_RECT); dark.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(dark); row = mini(row, items.size() - 1); _paint()
 func _middle(c: Control, wide: float) -> void: c.mouse_filter = Control.MOUSE_FILTER_IGNORE; c.set_anchors_preset(Control.PRESET_CENTER); c.offset_left = -wide / 2 * k; c.offset_right = wide / 2 * k; c.offset_top = -wide / 2 * k; c.offset_bottom = wide / 2 * k
 func _paint() -> void: for i in items.size(): _dress(items[i], i == row, Vector2(16, 11))
 ## Shows the menu. The light and the camera the player had come back when they carry on.
 func open(at_once := false) -> void:
 	if on: return
+	if main.globe: main.globe.home()
 	row = 0; sure = false; leaving = false; on = true; light = main.preset; main.bar.put_down()
 	if at_once: _show_up()
 	else: visible = true; pylon.visible = false; _fade(_show_up)
@@ -32,6 +34,10 @@ func _show_up() -> void:
 func go_on() -> void:
 	if not leaving: leaving = true; _fade(_leave)
 func _leave() -> void: on = false; pylon.visible = false; get_child(0).visible = false; main.apply_preset(light); main.bar.visible = true; main.hud_show(); main.arrive()
+## To a shared world and back: dark while the land is read, then the city.
+func leave_dark() -> void: leaving = true; create_tween().tween_property(dark, "color:a", 1.0, 0.45)
+func into() -> void:
+	dark.color.a = 1.0; _leave(); var u := create_tween(); u.tween_interval(0.25); u.tween_property(dark, "color:a", 0.0, 0.9); u.tween_callback(func() -> void: if not on: visible = false)
 ## Starting over throws the saved city away, so it takes a second press.
 func fresh() -> void:
 	if leaving: return
@@ -46,7 +52,7 @@ func pose(dt: float, jump := false) -> void:
 	if jump: main.snap = true
 	main._orbit(); main.snap = false; glow.modulate.a = 0.80 + 0.20 * sin(clock * 0.9)
 func _input(e: InputEvent) -> void:
-	if not on or main.opt.visible or not (e is InputEventKey and e.pressed): return
+	if not on or main.opt.visible or company.visible or leaving or not (e is InputEventKey and e.pressed): return
 	match e.keycode:
 		KEY_UP, KEY_W: row = posmod(row - 1, items.size()); _paint()
 		KEY_DOWN, KEY_S: row = posmod(row + 1, items.size()); _paint()

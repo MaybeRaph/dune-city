@@ -305,7 +305,7 @@ func _ship(s: Sim, p: Dictionary) -> float:
 			if p.t > lift(r): r.state = RIDE; r.out = false; r.called = false; r.still = false; r.path = PackedVector2Array(); _now(p, AIR)
 		LANDING:
 			if p.t > DOCK:
-				if not r.is_empty(): yard.spice += r.worth; hauled += r.load; r.load = 0.0; r.worth = 0.0; r.state = HOME; r.field = 0; r.out = false
+				if not r.is_empty(): yard.spice += r.worth; hauled += r.load * s.gift.spice; r.load = 0.0; r.worth = 0.0; r.state = HOME; r.field = 0; r.out = false
 				p.rig = 0; _now(p, DOCKED)
 	return 0.0
 ## One step of a harvester on the sand. Returns how loud it is.
@@ -325,7 +325,7 @@ func _work(s: Sim, r: Dictionary) -> float:
 			var home := field(r.field)
 			if not home.is_empty() and Vector2(home.x - r.x, home.z - r.z).length() > home.r * 0.75: want = atan2(home.z - r.z, home.x - r.x)
 		r.dir = _turn(r.dir, want, 0.07); r.x += cos(r.dir) * fast; r.z = maxf(r.z + sin(r.dir) * fast, LAND.position.y)
-		var hot: float = 0.8 + GREED * r.load / HOLD; var most: float = GATHER * (0.3 + 0.7 * s.crew) * hot * skill; var n := minf(_take(r.x, r.z, BITES * hot * skill, most), HOLD - r.load); r.load += n; r.worth += n * pure(r.z); r.rich = lerpf(r.rich, n / most, 0.06); r.dry = r.dry + 1 if r.rich < 0.1 else 0
+		var hot: float = 0.8 + GREED * r.load / HOLD; var most: float = GATHER * (0.3 + 0.7 * s.crew) * hot * skill; var n := minf(_take(r.x, r.z, BITES * hot * skill, most), HOLD - r.load); r.load += n; r.worth += n * pure(r.z) * s.gift.spice; r.rich = lerpf(r.rich, n / most, 0.06); r.dry = r.dry + 1 if r.rich < 0.1 else 0
 		if not f.is_empty(): f.left -= n
 		if s.tick % 10 == 0: rev += 1
 	if not r.called and (r.load >= HOLD - 0.01 or r.dry > (250 if r.path.is_empty() else 450)):
