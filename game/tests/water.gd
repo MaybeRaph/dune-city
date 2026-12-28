@@ -8,7 +8,7 @@ func road(s: Sim, ax: int, ay: int, bx: int, by: int, kind := 1) -> void: s.orde
 func zone(s: Sim, kind: int, x: int, y: int, w: int, d: int) -> void: s.order({do = "zone", kind = kind, area = Rect2i(x, y, w, d)})
 func well(s: Sim, piece: String, x: int, y: int) -> bool: return s.order({do = "place", piece = piece, at = Vector2i(x, y)}) > 0
 func said(s: Sim, key: String) -> bool: return s.news().any(func(n): return n[1] == key)
-func small() -> Sim: var s := world(); s.dry_at = 1 << 40; road(s, 224, 262, 270, 262); road(s, 224, 262, 178, 262); zone(s, 1, 178, 264, 44, 12); zone(s, 2, 228, 264, 24, 12); zone(s, 3, 228, 250, 24, 10); return s
+func small() -> Sim: var s := world(); s.dry_at = 1 << 40; s.storm_at = 1 << 40; road(s, 224, 262, 270, 262); road(s, 224, 262, 178, 262); zone(s, 1, 178, 264, 44, 12); zone(s, 2, 228, 264, 24, 12); zone(s, 3, 228, 250, 24, 10); return s
 func line(s: Sim) -> String: return "day %d people %d/%d jobs %d idle %d made %.0f used %.0f store %.0f/%.0f" % [s.day(), s.people, s.homes, s.jobs, s.idle, s.made, s.used, s.water, s.holds]
 func _init() -> void:
 	heights = FileAccess.get_file_as_bytes("res://assets/near_h.bin").to_float32_array()

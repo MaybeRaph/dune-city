@@ -1,7 +1,7 @@
 class_name Together extends Ui
 ## Playing with friends, from the start menu: open a world, carry one on, or join a friend's. A new player also picks the land their camp will stand on.
 const WIDE := 860.0
-var main: Node; var page := "door"; var link: Link; var said := ""; var words: Label; var found := {}; var ear: PacketPeerUDP; var clock := 0.0; var typed := ""; var called := ""; var key := ""; var open_to := 0; var next := {}; var place := -1; var panel: Slab; var opened := false
+var main: Node; var page := "door"; var link: Link; var said := ""; var words: Label; var found := {}; var ear: PacketPeerUDP; var minutes := 15.0; var clock := 0.0; var typed := ""; var called := ""; var key := ""; var open_to := 0; var next := {}; var place := -1; var panel: Slab; var opened := false
 func _init(m: Node) -> void: main = m; layer = 10; visible = false
 func _ready() -> void: _me(); get_viewport().size_changed.connect(func() -> void: if visible: show_page(page))
 ## Who this player is: a name, and a secret that only the host ever sees, which brings them back to their own city.
@@ -65,13 +65,14 @@ func _named() -> bool:
 func _door(v: Control) -> void:
 	v.add_child(_text("Up to four players share the planet. Everyone builds a city of their own, and freighters carry spice, water and money between them. Your own city stays as it is, for when you play alone.", 18, SAND))
 	var e := _field(v, "Your name", called, "Type your name", 18, 420); e.text_changed.connect(_keep_name)
-	var two := HBoxContainer.new(); _gap(two, 14); v.add_child(two); _add(two, "Open a new world", func() -> void: if _named(): next = {}; said = ""; show_page("host"), true); _add(two, "Join a friend", func() -> void: if _named(): said = ""; show_page("join"), true)
+	var two := HBoxContainer.new(); _gap(two, 14); v.add_child(two); _add(two, "Open a new world", func() -> void: if _named(): next = {}; minutes = 15.0; said = ""; show_page("host"), true); _add(two, "Join a friend", func() -> void: if _named(): said = ""; show_page("join"), true)
 	var old: Array = main.worlds(); if not old.is_empty(): v.add_child(_head("Carry on", 16, SAND, 0.2))
-	for w in old: _add(v, "%s, day %d%s" % [w.name, w.day, ", with " + ", ".join(w.players.slice(1)) if w.players.size() > 1 else ""], func() -> void: if _named(): next = w; said = ""; show_page("host")).alignment = HORIZONTAL_ALIGNMENT_LEFT
+	for w in old: _add(v, "%s, day %d%s" % [w.name, w.day, ", with " + ", ".join(w.players.slice(1)) if w.players.size() > 1 else ""], func() -> void: if _named(): next = w; minutes = w.long; said = ""; show_page("host")).alignment = HORIZONTAL_ALIGNMENT_LEFT
 func _host(v: Control) -> void:
 	v.add_child(_text("Your computer runs the world and keeps it. The others can play while you are here, and everyone finds their city as they left it next time.", 18, SAND)); var h := HBoxContainer.new(); _gap(h, 8); v.add_child(h); var l := _label("Who can join", 20, SAND); l.custom_minimum_size.x = 170 * k; h.add_child(l)
 	for i in 2: var b := _button(["Friends on my network", "Friends on the internet"][i], 19, func() -> void: open_to = i; show_page.call_deferred("host")); h.add_child(b); _dress(b, open_to == i)
 	v.add_child(_text(["Friends in the same home see your world in their list by themselves.", "Your router is asked to let friends in while you play. You get a code to send them. The code holds your internet address, so give it only to people you trust."][open_to], 17, DIM))
+	var d := HBoxContainer.new(); _gap(d, 16); v.add_child(d); var dl := _label("Day length", 20, SAND); dl.custom_minimum_size.x = 170 * k; d.add_child(dl); var say := _label("%d min" % roundi(minutes), 19, GLOW, 500); say.custom_minimum_size.x = 70 * k; d.add_child(_slide(380, 13, roundi(minutes) - 8, func(i: int) -> void: minutes = i + 8.0; say.text = "%d min" % (i + 8))); d.add_child(say); d.add_child(_label("from sunrise to sunrise", 17, DIM))
 	if next.is_empty(): _lands(v)
 	var go := HBoxContainer.new(); go.alignment = BoxContainer.ALIGNMENT_CENTER; v.add_child(go); var b := _add(go, "Open the world", _start, true); b.disabled = next.is_empty() and place < 0; b.modulate.a = 0.45 if b.disabled else 1.0
 func _join(v: Control) -> void:
@@ -102,10 +103,10 @@ func _lands(v: Control) -> void:
 ## The host opens the doors.
 func _start() -> void:
 	var r: Realm; var keys := [key]
-	if next.is_empty(): r = Realm.world(called, "%s's world" % called); main.world_file = "%s/%d.world" % [main.worlds_dir, int(Time.get_unix_time_from_system())]
-	else: var d: Dictionary = main.read(next.file); r = Realm.world(called, d.name); r.rules.restore(d.rules); r.rules.players[0].name = called; r.kept = d.cities; r.pace = maxi(d.pace, 1); keys = d.keys; main.world_file = next.file; for j in r.kept: r.sums[j] = Realm.of_save(r.kept[j])
+	if next.is_empty(): r = Realm.world(called, "%s's world" % called); r.sky = 0.30; main.world_file = "%s/%d.world" % [main.worlds_dir, int(Time.get_unix_time_from_system())]
+	else: var d: Dictionary = main.read(next.file); r = Realm.world(called, d.name); r.rules.restore(d.rules); r.rules.players[0].name = called; r.kept = d.cities; r.pace = maxi(d.pace, 1); r.sky = d.get("sky", 0.4); keys = d.keys; main.world_file = next.file; for j in r.kept: r.sums[j] = Realm.of_save(r.kept[j])
 	link = Link.hosting(r, keys, main.args.has("loop"), int(main.args.get("port", str(Link.PORT)))); if link == null: said = "This computer could not open the game to others. Is it already open in another window?"; show_page("host"); return
-	if next.is_empty(): r.rules.claim(place, 0, "%s's city" % called)
+	r.long = minutes; if next.is_empty(): r.rules.claim(place, 0, "%s's city" % called)
 	if open_to == 1: link.door.connect(func(c: String, why: String) -> void: r.tell("Friends can join with this code: %s" % c if c != "" else why, 0 if c != "" else 1, [["Copy it", func() -> void: DisplayServer.clipboard_set(c)]] if c != "" else [], 60.0)); link.open_door()
 	_go()
 func _claim() -> void:

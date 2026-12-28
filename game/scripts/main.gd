@@ -1,12 +1,7 @@
 extends Node
 ## Look and performance test: one rock shelf, a dense block of city, Arrakis light, frame counter.
 ## After "--": shot=<view> out=<png>  |  bench=<seconds> views=a,b  |  time=<preset> res=3840x2160 scale=0.667 mode=spatial|temporal|native people=6000
-const PRESETS := {
-	"day": {el=40.0, az=293.0, sun=Color(1.0, 0.955, 0.875), e=1.62, fill=Vector3(0.088, 0.078, 0.068), bounce=Vector3(0.080, 0.063, 0.048), haze=Vector3(0.44, 0.415, 0.365), far=Vector3(0.70, 0.68, 0.615), k=Vector4(0.00030, 190.0, 0, 0), top=Vector3(0.74, 0.735, 0.68), hor=Vector3(0.84, 0.82, 0.755), disc=0.0, dust=0.26, tint=Vector3(0.62, 0.51, 0.40)},
-	"low": {el=11.0, az=256.0, sun=Color(1.0, 0.72, 0.47), e=1.75, fill=Vector3(0.082, 0.071, 0.065), bounce=Vector3(0.050, 0.034, 0.023), haze=Vector3(0.25, 0.172, 0.122), far=Vector3(0.50, 0.345, 0.240), k=Vector4(0.00042, 150.0, 0, 0), top=Vector3(0.36, 0.27, 0.21), hor=Vector3(0.60, 0.42, 0.29), disc=5.0, dust=0.34, tint=Vector3(0.48, 0.30, 0.18)},
-	"dust": {el=36.0, az=232.0, sun=Color(1.0, 0.72, 0.46), e=0.75, fill=Vector3(0.075, 0.052, 0.036), bounce=Vector3(0.035, 0.023, 0.015), haze=Vector3(0.165, 0.094, 0.052), far=Vector3(0.215, 0.125, 0.070), k=Vector4(0.00062, 260.0, 0, 0.25), top=Vector3(0.20, 0.115, 0.063), hor=Vector3(0.215, 0.125, 0.07), disc=0.0, dust=0.75, tint=Vector3(0.20, 0.115, 0.06)},
-	"night": {el=38.0, az=140.0, sun=Color(0.70, 0.86, 0.90), e=0.17, fill=Vector3(0.019, 0.025, 0.026), bounce=Vector3(0.004, 0.0045, 0.004), haze=Vector3(0.020, 0.027, 0.027), far=Vector3(0.034, 0.045, 0.043), k=Vector4(0.0003, 170.0, 0, 1.0), top=Vector3(0.010, 0.014, 0.015), hor=Vector3(0.042, 0.055, 0.052), disc=0.0, dust=0.2, tint=Vector3(0.035, 0.045, 0.043)},
-}
+const PRESETS := Daylight.LOOKS
 ## position, look-at, vertical field of view
 const VIEWS := {
 	"play": [Vector3(60, 420, 520), Vector3(-10, 0, 10), 28.0],
@@ -142,13 +137,13 @@ func visit(c: int, at_once := false) -> void: # a piece a frame, while it is sti
 	var here: Sim = realm.sims[c]
 	visiting = true; var t0 := Time.get_ticks_usec(); var cost := []; near_img = s.near_img; far_img = s.far_img; tops_land = s.tops; land_tex = s.tex
 	for m in soil: for q in [["h_near", 0], ["h_far", 1], ["n_near", 2], ["n_far", 3]]: m.set_shader_parameter(q[0], s.tex[q[1]])
-	RenderingServer.global_shader_parameter_set("near_h", s.tex[0]); sunmap.ground = s.tex[0]; globe.cur = c; globe._use_land(c); sim = here; sim.removed.clear(); sim.added.clear(); sim.map_changed = true; folk_last = sim.people
+	storm_last = -200000.0; RenderingServer.global_shader_parameter_set("near_h", s.tex[0]); sunmap.ground = s.tex[0]; globe.cur = c; globe._use_land(c); sim = here; sim.removed.clear(); sim.added.clear(); sim.map_changed = true; folk_last = sim.people
 	desert.reset(); if not s.has("relief"): s.relief = reliefs(near_img)
 	var parts := [func() -> void: lay(s.relief); for id in city.items.keys(): city.remove(id, true)]; var all: Array = sim.houses.keys()
 	for n in range(0, all.size(), 90): parts.append(func() -> void: sim.added.append_array(all.slice(n, n + 90).filter(func(id): return sim.houses.has(id))); sync(true))
 	parts.append(city.flush); parts.append(func() -> void: tops = tops_land.duplicate()); var a := int(TN / 2 - CITY / 2 / TC) - 1; var step := ceili((TN - 2 * a) / 4.0)
 	for n in 4: parts.append(func() -> void: for y in range(a + n * step, mini(a + n * step + step, TN - a)): for x in range(a, TN - a): _top(x, y))
-	parts.append(func() -> void: sunmap.update(sun_dir))
+	parts.append(func() -> void: well_for = ""; sunmap.update(sun_dir))
 	for f in parts:
 		if not at_once: await get_tree().process_frame
 		if sim != here: return # sent somewhere else meanwhile
@@ -262,7 +257,7 @@ func _light() -> void:
 	e.fog_enabled = true; e.fog_density = 0.0; e.fog_sky_affect = 0.0; e.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	if args.get("glow", "1") == "1": _halation(e)
 	env = e; e.adjustment_enabled = args.get("grade", "1") == "1"
-	RenderingServer.global_shader_parameter_set("grain_tex", tex("grain", false)); RenderingServer.global_shader_parameter_set("film", Vector4(float(args.get("grain", "1.0")), 1.0, 1.0, 0))
+	RenderingServer.global_shader_parameter_set("cloud_tex", tex("noise")); RenderingServer.global_shader_parameter_set("grain_tex", tex("grain", false)); RenderingServer.global_shader_parameter_set("film", Vector4(float(args.get("grain", "1.0")), 1.0, 1.0, 0))
 	var we := WorldEnvironment.new(); we.environment = e; world.add_child(we)
 ## Light spreading inside the film: a soft, warm red-orange bleed from bright areas into the dark shapes beside them. The tint rides on Godot's own glow, so it costs nothing extra.
 func _halation(e: Environment) -> void:
@@ -289,7 +284,7 @@ func start(saved := {}) -> void:
 	if off: folk_all = true
 	if plan_tex == null: plan_tex = ImageTexture.create_from_image(_plan())
 	for m in soil: m.set_shader_parameter("live", 1.0); m.set_shader_parameter("plan", plan_tex)
-func _plan() -> Image: return Image.create_from_data(Sim.N, Sim.N * 5, false, Image.FORMAT_R8, sim.road + sim.zone + sim.ok + sim.near + sim.linked)
+func _plan() -> Image: return Image.create_from_data(Sim.N, Sim.N * 6, false, Image.FORMAT_R8, sim.road + sim.zone + sim.ok + sim.near + sim.linked + (well_map if well_map.size() else sim.linked))
 ## Bring the picture up to date with the rules.
 func sync(now := false) -> void:
 	for h in sim.removed: city.remove(h.id, now); if h.piece == "pad": city.remove(-1, now)
@@ -301,7 +296,7 @@ func sync(now := false) -> void:
 		if h.piece == "pad": city.add(-1, city.index["lander"], Transform3D(Basis(Vector3.UP, 0.0), t.origin + Vector3(0, 1.35, 0)), 0.4, now)
 	sim.added.clear()
 	if sim.map_changed:
-		sim.map_changed = false; if plan_tex: plan_tex.update(_plan())
+		sim.map_changed = false; well_for = ""; if plan_tex: plan_tex.update(_plan())
 		for j in range(-4, 4): for i in range(-4, 4): folk_due[Vector2i(i, j)] = 1
 func _touched(h: Dictionary) -> void:
 	var x0: float = h.x * Sim.CELL - Sim.HALF; var z0: float = h.z * Sim.CELL - Sim.HALF; folk_due[Vector2i(floori((x0 + h.w * 2) / 224), floori((z0 + h.d * 2) / 224))] = 1
@@ -342,8 +337,16 @@ func _clear(x: float, z: float, turn: float, reach: float, on_road: bool) -> boo
 var folk_last := 0; var folk_part := PackedFloat32Array(); var folk_now := Vector2i.ZERO; var folk_strip := 7
 ## People, machines and dust move by this clock, which stops while the game is paused. Wind in the palms and haze goes on.
 func town_clock(dt: float) -> void:
+	blown = fmod(blown + dt * lerpf(10.0, 62.0, blow), 1000000.0); RenderingServer.global_shader_parameter_set("gust", Vector4(maxf(wind_now * 0.85, storm_now), blown, blow, 0.0))
 	if live and sim and sim.speed == 0 and not (title and title.on): return
 	film_clock = fmod(film_clock + dt, 36000.0); RenderingServer.global_shader_parameter_set("town_time", film_clock)
+## While a well is being placed the ground shows what it would catch. The map is worked out aside, whenever the city or the kind of well changes.
+var well_map := PackedByteArray(); var well_for := ""; var well_task := -1; var well_show := 0.0; var well_out := []
+func _wells(dt: float) -> void:
+	var t: String = bar.tool if bar and bar.tool in ["airwell", "greatwell"] else ""; well_show = move_toward(well_show, 1.0 if t != "" and well_map.size() else 0.0, dt * 4.0)
+	if well_task >= 0 and WorkerThreadPool.is_task_completed(well_task): WorkerThreadPool.wait_for_task_completion(well_task); well_task = -1; if well_out[1] == sim: well_map = well_out[0]; plan_tex.update(_plan())
+	if t == "" or t == well_for or well_task >= 0: return
+	well_for = t; var job := sim.water_job(t); var out := [null, sim]; well_out = out; well_task = WorkerThreadPool.add_task(func() -> void: out[0] = Sim.water_map(job))
 ## Everything the living city needs each frame.
 var cost := {} # what the slowest call of each part took, for bench=grow
 func _clock(part: String, from: int) -> int:
@@ -355,13 +358,15 @@ func live_frame(dt: float) -> void:
 	elif not wait_: sim.run(dt)
 	t = _clock("rules", t); sync(); t = _clock("sync", t); city.animate(dt); t = _clock("rise", t)
 	if city.flush(5): shade_due = true
-	t = _clock("rebuild", t); shade_t += dt; if shade_due and shade_t > 0.7 and sunmap.part.is_empty(): shade_t = 0.0; shade_due = false; sunmap.refresh(sun.global_basis.z)
-	sunmap.advance(); t = _clock("shade", t)
+	t = _clock("rebuild", t); shade_t += dt; if shade_due and shade_t > 0.7: shade_t = 0.0; shade_due = false; sunmap.dirty = true
+	if not wait_: heaven(dt)
+	sunmap.advance(dt, sun_in); t = _clock("shade", t)
 	if folk_strip > 6 and not folk_due.is_empty() and folk_mesh: folk_now = folk_due.keys()[0]; folk_due.erase(folk_now); folk_strip = 0
 	if folk_strip < 7: _folk(folk_now, folk_strip); folk_strip += 1; t = _clock("people", t)
 	if absi(sim.people - folk_last) > 8 + folk_last / 8: folk_last = sim.people; for j in range(-4, 4): for i in range(-4, 4): folk_due[Vector2i(i, j)] = 1 # streets fill and empty with the city
 	desert.frame(0.0 if wait_ else dt); t = _clock("desert", t); if globe: globe.frame(dt); t = _clock("planet", t)
-	plan_show = move_toward(plan_show, 1.0 if bar and bar.tool != "" and not bar.tool in bar.DESERT else 0.0, dt * 5.0); for m in soil: m.set_shader_parameter("show_plan", plan_show); m.set_shader_parameter("land_end", sim.rank().land)
+	plan_show = move_toward(plan_show, 1.0 if bar and bar.tool != "" and not bar.tool in bar.DESERT else 0.0, dt * 5.0); for m in soil: m.set_shader_parameter("show_plan", plan_show); m.set_shader_parameter("show_water", well_show); m.set_shader_parameter("land_end", sim.rank().land)
+	_wells(dt)
 ## The game being played: alone or shared (Realm). Every order to the city goes through here, so a friend's city can be looked at but not touched.
 var cargo: Cargo; var realm: Realm; var world_file := ""; var profile := "user://profile.cfg"
 func order(c: Dictionary) -> int:
@@ -375,12 +380,14 @@ func begin() -> void:
 	if not live: return
 	bar = Builder.new(self); add_child(bar); opt.new_city.connect(fresh_city); var s := load_city(); saved = s.has("city"); add_planet(s.get("planet", {}))
 	if saved: start_over(s.city)
-	if s.has("cam"): to = s.cam; apply_preset(s.get("light", "day"))
+	realm.long = opt.value("day"); realm.sky = s.get("sky", {day = 0.5, low = 0.72, dust = 0.5, night = 0.9}.get(s.get("light", ""), MORNING)); let_sky()
+	if s.has("cam"): to = s.cam
 	else: _home()
 	arrive(); title = Title.new(self); title.company = Together.new(self); add_child(title); add_child(title.company); cargo = Cargo.new(self); add_child(cargo); opt.title_asked.connect(func() -> void: save_city(); title.open() if not realm.shared else leave_world())
 	opt.hold_back = func() -> bool: return title.on
 	opt.in_world = func() -> bool: return realm != null and realm.shared
 var title: Title; var saved := false # there is a city to carry on with
+const MORNING := 0.30 # when a new city starts its first day
 const VIEW_YAW := 0.35 # where the start menu looks from
 ## Put the camera straight where the player left it.
 func arrive() -> void: yaw = to.yaw; pitch = to.pitch; dist = to.dist; focus = to.focus; snap = true
@@ -394,14 +401,14 @@ func heart() -> Vector3:
 func _home() -> void: to = {yaw = 0.35, pitch = 0.58, dist = 330.0, focus = Vector3(6, 0, 82)}
 func start_over(saved := {}) -> void:
 	for id in city.items.keys(): city.remove(id, true)
-	sim = Sim.like(sim); if realm: realm.sims[globe.cur] = sim
+	sim = Sim.like(sim); storm_last = -200000.0; if realm: realm.sims[globe.cur] = sim
 	start(saved); desert.reset(); plan_tex.update(_plan()); city.flush(); _tops(); shade_due = true
-func fresh_city() -> void: start_over(); globe.anew(); _home(); saved = true; save_city()
+func fresh_city() -> void: realm.sky = MORNING; let_sky(); start_over(); globe.anew(); _home(); saved = true; save_city()
 func save_city() -> void:
 	if not live or sim == null or bar == null or (title and title.on): return # nothing changes behind the start menu
 	if realm and realm.shared: save_world(); return
 	var away: bool = globe != null and (globe.on or globe.cur != 0); var c := realm.cities() if realm else {0: sim.save()}; var first: Dictionary = c[0]; c.erase(0)
-	if write(save_file, {city = first, cam = globe.before if away and globe.before.has("focus") else to, light = preset, planet = {rules = realm.rules.save(), cities = c} if realm else {}}): saved = true
+	if write(save_file, {city = first, cam = globe.before if away and globe.before.has("focus") else to, light = preset, sky = realm.sky if realm else 0.5, planet = {rules = realm.rules.save(), cities = c} if realm else {}}): saved = true
 func write(path: String, what: Dictionary) -> bool: # beside the old one first, so a crash can't lose both
 	var f := FileAccess.open_compressed(path + ".new", FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD); if f == null: return false
 	f.store_var(what); f.close(); return DirAccess.rename_absolute(path + ".new", path) == OK
@@ -414,13 +421,13 @@ var worlds_dir := "user://worlds"
 ## The host's computer keeps the world, every player's city included. Each world has a file of its own, so starting a new one never costs an old one.
 func save_world() -> void:
 	if not realm.shared or not realm.decides() or world_file == "" or realm.link == null: return
-	DirAccess.make_dir_recursive_absolute(worlds_dir); write(world_file, {name = realm.name, rules = realm.rules.save(), cities = realm.cities(), keys = realm.link.keys, pace = realm.pace, light = preset, day = realm.rules.tick / Sim.DAY + 1, players = realm.rules.players.map(func(p): return p.name)})
+	DirAccess.make_dir_recursive_absolute(worlds_dir); write(world_file, {name = realm.name, rules = realm.rules.save(), cities = realm.cities(), keys = realm.link.keys, pace = realm.pace, light = preset, sky = realm.sky, long = realm.long, day = realm.rules.tick / Sim.DAY + 1, players = realm.rules.players.map(func(p): return p.name)})
 ## The worlds this computer has hosted, the latest first: [{file, name, day, players}].
 func worlds() -> Array:
 	if not DirAccess.dir_exists_absolute(worlds_dir): return []
 	var out := []; for n in DirAccess.get_files_at(worlds_dir): if n.ends_with(".world"): out.append([FileAccess.get_modified_time(worlds_dir + "/" + n), n])
 	out.sort(); out.reverse(); var list := []
-	for q in out.slice(0, 3): var d := read(worlds_dir + "/" + q[1]); if d.has("rules"): list.append({file = worlds_dir + "/" + q[1], name = d.name, day = d.day, players = d.players})
+	for q in out.slice(0, 3): var d := read(worlds_dir + "/" + q[1]); if d.has("rules"): list.append({file = worlds_dir + "/" + q[1], name = d.name, day = d.day, long = clampf(d.get("long", 15.0), 8.0, 20.0), players = d.players})
 	return list
 ## Leave the start menu for a shared world, once this player holds a city in it.
 func enter(r: Realm) -> void:
@@ -428,7 +435,7 @@ func enter(r: Realm) -> void:
 	if r.link == null: return
 	realm = r; var j := r.home(); globe.take_realm(); for c in r.rules.cities.size(): if not r.mine(c): globe.stale[c] = true
 	await globe.prepare(j); if realm != r or r.link == null: return
-	r.settle(j, globe.sites[j].blank); r.cur = j; globe.on = false; globe.F = r.rules.cities[j].f; globe.bound = true; visit(j, true); r.link.soon[j] = true; _home(); title.light = "day"; title.into(); save_city()
+	r.settle(j, globe.sites[j].blank); r.cur = j; globe.on = false; globe.F = r.rules.cities[j].f; globe.bound = true; visit(j, true); r.link.soon[j] = true; _home(); title.light = ""; title.into(); save_city()
 	if r.decides() and r.rules.cities.filter(func(c): return c.who >= 0).size() < 2: r.tell("Your world is open. Friends on your network find it under Play together. If it isn't in their list, they can type %s as the code." % Link.local(), 0, [], 40.0)
 	else: r.tell("Press Tab to see the planet and the other cities.", 0, [], 20.0)
 ## Back to playing alone. why: shown on the start menu when it wasn't the player's own choice.
@@ -444,20 +451,21 @@ func leave_world(why := "") -> void:
 	globe.F = realm.rules.cities[0].f; globe.bound = true; globe.bend = 0.0; visit(0, true); world_file = ""
 	if s.has("cam"): to = s.cam
 	else: _home()
-	arrive(); title.light = s.get("light", "day"); title.on = false; title.open(true); title.light = s.get("light", "day"); if why != "": title.company.notice(why)
+	realm.long = opt.value("day"); realm.sky = s.get("sky", 0.5); arrive(); held = ""; title.on = false; title.open(true); title.light = ""; if why != "": title.company.notice(why)
 func load_city() -> Dictionary:
 	return read(save_file)
 func _notification(what: int) -> void: if what == NOTIFICATION_WM_CLOSE_REQUEST: farewell()
 ## Nothing that runs aside may outlive the game, or it crashes on the way out.
 func _exit_tree() -> void:
 	if globe: globe.rest()
-	for t in [heat_task, Link.shut_task, Link.ask_task]: if t >= 0: WorkerThreadPool.wait_for_task_completion(t)
-	heat_task = -1; Link.shut_task = -1; Link.ask_task = -1
+	for t in [heat_task, well_task, lut_task, Link.shut_task, Link.ask_task]: if t >= 0: WorkerThreadPool.wait_for_task_completion(t)
+	heat_task = -1; well_task = -1; lut_task = -1; Link.shut_task = -1; Link.ask_task = -1
 func farewell() -> void: # before the game closes
 	if realm and realm.link: realm.link.gather()
 	save_city(); if realm and realm.link: realm.link.close()
 ## A planned town for tests and pictures:  game=1 ticks=9000. Built the way a player would: small air wells first, great ones once enough people live there.
 func _demo() -> void:
+	if not args.has("weather"): sim.storm_at = 1 << 40
 	Town.plan(sim); Town.grow(sim, int(args.get("ticks", "9000")))
 	if args.has("stand"): # one of everything a later stage opens; the pictures look at the one that is named
 		sim.money += 200000.0
@@ -468,7 +476,8 @@ func _dust() -> void:
 	dust_mat = shader("dust"); dust_mat.set_shader_parameter("noise_tex", tex("noise")); var rng := RandomNumberGenerator.new(); rng.seed = 3; var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true; var q := QuadMesh.new(); mm.mesh = q; mm.instance_count = 26
 	for i in 26:
 		var p := Vector3(rng.randf_range(-700, 700), 0, rng.randf_range(-480, 900)); p.y = ground_y(p.x, p.z) - 12; mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(rng.randf_range(120, 300), rng.randf_range(35, 80), 1)), p)); mm.set_instance_custom_data(i, Color(rng.randf(), rng.randf(), rng.randf(), rng.randf()))
-	var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; mi.material_override = dust_mat; mi.custom_aabb = AABB(Vector3(-1000, -50, -800), Vector3(2000, 200, 2000)); mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; land.add_child(mi)
+	var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; mi.material_override = dust_mat; mi.custom_aabb = AABB(Vector3(-1000, -50, -800), Vector3(2000, 200, 2000)); mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; land.add_child(mi); dusts = [mi]
+var dusts := []
 func _finish() -> void:
 	var cl := CanvasLayer.new(); world.add_child(cl); var g := ColorRect.new(); g.visible = args.get("overlay", "0") == "1"; g.set_anchors_preset(Control.PRESET_FULL_RECT); g.mouse_filter = Control.MOUSE_FILTER_IGNORE; var m := shader("grain"); m.set_shader_parameter("grain_tex", tex("grain", false)); m.set_shader_parameter("res", Vector2(vp.get_visible_rect().size)); g.material = m; cl.add_child(g)
 	if not args.has("shot"):
@@ -485,12 +494,76 @@ func lut(n: String) -> Texture3D:
 		for i in L: sl.append(im.get_region(Rect2i(i * L, 0, L, L)))
 		var t := ImageTexture3D.new(); t.create(Image.FORMAT_RGB8, L, L, L, false, sl); luts[n] = t
 	return luts[n]
-func apply_preset(n: String) -> void:
-	env.adjustment_color_correction = lut(n)
-	preset = n; var p: Dictionary = PRESETS[n]; sun.rotation_degrees = Vector3(-p.el, p.az, 0); sun.light_color = p.sun; sun.light_energy = p.e; env.glow_intensity = float(args.get("gi", str({"day": 0.55, "low": 1.1, "dust": 0.8, "night": 1.7}[n]))); env.glow_hdr_threshold = float(args.get("gt", "0.40" if n != "low" else "0.28")); var d := sun.global_basis.z; sun_dir = d; if globe: globe.sun_off = globe.on; globe.sun_now = globe.sun_now if globe.on else globe.F * d
-	for g in [["sky_fill", p.fill], ["bounce", p.bounce], ["haze_col", p.haze], ["haze_far", p.far], ["haze_k", p.k], ["sun_dir", d]]: RenderingServer.global_shader_parameter_set(g[0], g[1])
-	sky.set_shader_parameter("top", p.top); sky.set_shader_parameter("horizon", p.hor); sky.set_shader_parameter("sun_col", Vector3(p.sun.r, p.sun.g, p.sun.b) * minf(p.e, 1.0)); sky.set_shader_parameter("disc", p.disc); sky.set_shader_parameter("sdir", d); dust_mat.set_shader_parameter("amount", p.dust); dust_mat.set_shader_parameter("tint", p.tint); puff_mat.set_shader_parameter("tint", p.tint * 0.80); plume_mat.set_shader_parameter("tint", p.tint * Vector3(0.98, 0.90, 0.80) * (0.62 if preset == "low" else 1.0))
-	if sunmap: sunmap.update(d)
+## ---- the sky ----
+## The day runs by itself (Daylight, Realm.sky). `held` keeps one of the four looks in place: for pictures and tests, behind the start menu, or because the player asked for it.
+var held := ""; var blown := 0.0; var blow := 0.0; var wind_now := 0.0; var storm_now := 0.0; var painted := []
+func apply_preset(n: String) -> void: held = n; preset = n; paint_sky(true)
+func let_sky() -> void:
+	held = ""; painted = []; if live and realm: heaven(20.0)
+	paint_sky(true)
+## Behind the start menu the air is still.
+func still_air() -> void: storm_now = 0.0; wind_now = 0.0; blow = 0.0; RenderingServer.global_shader_parameter_set("storm", Vector4(-100000, 0, 430, -200000))
+## The player keeps one light for as long as they like, on their own screen only.
+func hold_light(n: String) -> void:
+	if n == "": let_sky(); realm.tell("The day runs on.", 0, [], 4.0)
+	else: apply_preset(n); realm.tell("The light stays at %s. Press Shift + 5 to let the day run on." % {day = "midday", low = "low sun", dust = "dust", night = "night"}[n], 0, [["Let it run", hold_light.bind("")]], 12.0)
+func hour() -> float: return realm.sky if realm else 0.5
+func sun_in(sec: float) -> Vector3:
+	if held != "": return Daylight.toward(PRESETS[held].el, PRESETS[held].az)
+	var h := hour(); var then := h + (sec / (realm.long * 60.0) if realm and realm.pace else 0.0); if Daylight.sunlit(fposmod(then, 1.0)) != Daylight.sunlit(h) and sun.light_energy > 0.002: then = h # the other light only once this one is out
+	return Daylight.light(then)
+## Every frame: where the storm stands, how hard it blows, and the light that goes with it.
+func heaven(dt: float) -> void:
+	var t := sim.tick + clampf(sim.left, 0.0, 1.0); var front := -100000.0; var back := -200000.0; var wind := 0.0
+	if sim.storm_at - t < Sim.DAY * 1.2 and t < sim.storm_at + sim.storm_long + Sim.DAY: front = -700.0 + 4.5 * (t - sim.storm_at); back = front - 4.5 * sim.storm_long
+	elif storm_last > -90000.0 and sim.storm_at - t > Sim.DAY * 2: # it has passed by the rules: let its tail blow out over the mountains
+		front = 90000.0; back = storm_last + dt * 45.0 * Sim.SPEEDS[sim.speed]; if back > 5200.0: front = -100000.0; back = -200000.0
+	storm_last = back; var over := smoothstep(-900.0, 500.0, front) * (1.0 - smoothstep(-300.0, 900.0, back)); if sim.dry(): wind = clampf(minf(t - sim.dry_at, sim.dry_at + sim.dry_long - t) / 70.0, 0.0, 1.0)
+	storm_now = move_toward(storm_now, over, dt * 0.35); wind_now = move_toward(wind_now, wind, dt * 0.35); blow = maxf(storm_now, wind_now * 0.5)
+	var air: float = 1.0 - globe.bend if globe else 1.0; RenderingServer.global_shader_parameter_set("storm", Vector4(front, 0.0024 * air if front > -90000.0 and air > 0.01 else 0.0, 430.0, back)); paint_sky(false)
+var storm_last := -200000.0
+func paint_sky(jump: bool) -> void:
+	var h := hour(); var now := [held, h if held == "" else 0.0, wind_now, storm_now]
+	if not jump and now == painted: return
+	painted = now; var p := Daylight.held(held) if held != "" else Daylight.at(h); if held == "": preset = Daylight.name(h)
+	p = Daylight.weather(p, wind_now, storm_now); var d := sun_in(0.0); sun_dir = d; _grade(p.luts, jump)
+	if globe and (globe.on or globe.sun_off): globe.sun_off = true
+	else:
+		sun.global_basis = Basis.looking_at(-d, Vector3.UP); RenderingServer.global_shader_parameter_set("sun_dir", d); if globe: globe.sun_now = globe.F * d
+	sun.light_color = p.sun; sun.light_energy = p.e; env.glow_intensity = float(args.gi) if args.has("gi") else p.gi; env.glow_hdr_threshold = float(args.gt) if args.has("gt") else p.gt
+	var body: Dictionary = PRESETS.dust; var lit := clampf(p.fill.y / 0.060, 0.12, 1.15)
+	for g in [["sky_fill", p.fill], ["bounce", p.bounce], ["haze_col", p.haze], ["haze_far", p.far], ["haze_k", p.k], ["storm_col", body.far * pow(lit, 1.6) * lerpf(1.45, 1.0, storm_now)]]: RenderingServer.global_shader_parameter_set(g[0], g[1])
+	sky.set_shader_parameter("top", p.top); sky.set_shader_parameter("horizon", p.hor); sky.set_shader_parameter("sun_col", Vector3(p.sun.r, p.sun.g, p.sun.b) * minf(p.e, 1.0)); sky.set_shader_parameter("disc", p.disc); sky.set_shader_parameter("sdir", d); dust_mat.set_shader_parameter("amount", p.dust); dust_mat.set_shader_parameter("tint", p.tint); puff_mat.set_shader_parameter("tint", p.tint * 0.80); plume_mat.set_shader_parameter("tint", p.tint * Vector3(0.98, 0.90, 0.80) * p.plume)
+	if jump and sunmap: sunmap.update(d)
+## The colour grade between two looks. Mixing takes a few milliseconds, so it runs aside, and a new one is made only when the difference could be seen.
+var lut_raw := {}; var lut_task := -1; var lut_now := []; var lut_out := []; var lut_mix: Array[ImageTexture3D] = [null, null]; var lut_side := 0
+func _grade(want: Array, jump: bool) -> void:
+	var q := [want[0], want[1], snappedf(want[2], 1.0 / 64.0), snappedf(want[3], 1.0 / 64.0)]; if q[2] <= 0.0: q[1] = q[0]
+	elif q[2] >= 1.0: q[0] = q[1]; q[2] = 0.0
+	if lut_task >= 0:
+		if not jump and not WorkerThreadPool.is_task_completed(lut_task): return
+		WorkerThreadPool.wait_for_task_completion(lut_task); lut_task = -1; if not jump: _grade_in(lut_out)
+	if q == lut_now: return
+	lut_now = q
+	if q[0] == q[1] and q[3] <= 0.0: env.adjustment_color_correction = lut(q[0]); return
+	for n in [q[0], q[1], "dust"]: if not lut_raw.has(n): lut_raw[n] = _raw(n)
+	var out := [null]; lut_out = out; var job := func() -> void: out[0] = _blend(lut_raw[q[0]], lut_raw[q[1]], lut_raw["dust"], q[2], q[3])
+	if jump: job.call(); _grade_in(out)
+	else: lut_task = WorkerThreadPool.add_task(job)
+func _grade_in(out: Array) -> void:
+	if out.is_empty() or out[0] == null or lut_now[0] == lut_now[1] and lut_now[3] <= 0.0: return
+	var b: PackedByteArray = out[0]; var L := roundi(pow(b.size() / 3.0, 1.0 / 3.0)); var one := L * L * 3; var sl: Array[Image] = []; for i in L: sl.append(Image.create_from_data(L, L, false, Image.FORMAT_RGB8, b.slice(i * one, i * one + one)))
+	lut_side = 1 - lut_side # two take turns, so the one on screen is never written to
+	if lut_mix[lut_side] == null: lut_mix[lut_side] = ImageTexture3D.new(); lut_mix[lut_side].create(Image.FORMAT_RGB8, L, L, L, false, sl)
+	else: lut_mix[lut_side].update(sl)
+	env.adjustment_color_correction = lut_mix[lut_side]
+func _raw(n: String) -> PackedByteArray:
+	var im := Image.load_from_file(ProjectSettings.globalize_path("res://assets/lut_%s.png" % n)); im.convert(Image.FORMAT_RGB8); var L := im.get_height(); var out := PackedByteArray(); for i in L: out.append_array(im.get_region(Rect2i(i * L, 0, L, L)).get_data())
+	return out
+static func _blend(a: PackedByteArray, b: PackedByteArray, c: PackedByteArray, f: float, g: float) -> PackedByteArray:
+	var out := PackedByteArray(); out.resize(a.size()); var fi := int(f * 256.0); var gi := int(g * 256.0); var fa := 256 - fi; var ga := 256 - gi
+	for i in a.size(): out[i] = (((a[i] * fa + b[i] * fi) >> 8) * ga + c[i] * gi + 128) >> 8
+	return out
 func view(n: String) -> void: var v: Array = VIEWS[n]; cam.fov = v[2]; cam.look_at_from_position(v[0], v[1]); fit()
 ## Spend shadow detail only on what the lens sees: start at the nearest thing in view, stop just past the farthest ground.
 ## Never change directional_shadow_mode while running: Godot draws one frame fully in shadow when it switches (a black flash).
@@ -658,6 +731,46 @@ func _coop_check() -> void:
 	if host: leave_world(); await secs.call(1.0); ok.call("back to the start menu and the city of before", title.on and not realm.shared and sim.houses.size() == n0)
 	ok.call("the city played alone was never written to", FileAccess.get_md5(save_file) == solo); print("COOP %s OK" % args.role if bad[0] == 0 else "COOP %s: %d FAILED" % [args.role, bad[0]]); farewell(); get_tree().quit()
 ## Every freighter way, both directions, a sixtieth of a second at a time: never a jump, never through the land:  bench=flight save=COPY
+## Pictures of the sky over a copy of a save:  bench=sky save=... out=... see=NAME:hour:weather[:yaw_pitch_dist_x_z],...   weather: calm, dry, storm+N (N steps from its start), well, cistern
+func _sky_pics() -> void:
+	menu("user://settings_test6.cfg"); begin(); while not globe.ready: await get_tree().process_frame
+	title.on = false; title.visible = false; bar.visible = true; var w: Viewport = bar.get_viewport(); if args.has("hud"): get_window().size = Vector2i(1600, 900)
+	if hud: hud.visible = false
+	for q in args.see.split(","):
+		var b: PackedStringArray = q.split(":"); realm.sky = float(b[1]); sim.dry_at = 1 << 40; sim.storm_at = 1 << 40; sim.speed = 0; storm_last = -200000.0
+		if b[2] == "dry": sim.dry_at = sim.tick - 200; sim.dry_long = 900
+		if b[2].begins_with("storm"): sim.storm_at = sim.tick - int(b[2].substr(5)); sim.storm_long = 480
+		if bar.tool != "": bar.hold(bar.tool)
+		if b[2] == "well": bar.hold("airwell")
+		elif b[2] == "cistern": bar.hold("cistern")
+		if b.size() > 3: var v := b[3].split_floats("_"); to = {yaw = v[0], pitch = v[1], dist = v[2], focus = Vector3(v[3], 0, v[4])}
+		sim._pulse(); storm_now = 0.0; wind_now = 0.0; arrive(); heaven(20.0); let_sky(); for i in 50: snap = i < 3; live_frame(0.016); _orbit(); await get_tree().process_frame
+		await RenderingServer.frame_post_draw; vp.get_texture().get_image().save_png("%s/%s.png" % [args.out, b[0]]); if args.has("hud"): w.get_texture().get_image().save_png("%s/%s_hud.png" % [args.out, b[0]])
+		print("PIC %s sun %.2f %s" % [b[0], sun.light_energy, preset])
+	get_tree().quit()
+## The sky while it runs, at full speed of a day in `mins` minutes, over a copy of a save:  bench=skyrun save=... [mins=1] [from=0.1] [secs=40] [wx=storm|dry]
+## Watches frame times, that the light never jumps, that the stored shade keeps up with the sun, and that the sky is saved.
+func _sky_run() -> void:
+	menu("user://settings_test6.cfg"); begin(); while not globe.ready: await get_tree().process_frame
+	title.on = false; title.visible = false; bar.visible = true; arrive(); realm.long = float(args.get("mins", "1")); realm.sky = float(args.get("from", "0.1")); order({do = "speed", who = realm.me, to = 1}); sim.speed = 1; sim.dry_at = 1 << 40; sim.storm_at = 1 << 40
+	if args.get("wx", "") == "storm": sim.storm_at = sim.tick + 60; sim.storm_long = 480
+	elif args.get("wx", "") == "dry": sim.dry_at = sim.tick + 10; sim.dry_long = 900
+	let_sky(); if args.has("cam"): var v: PackedFloat64Array = args.cam.split_floats("_"); to = {yaw = v[0], pitch = v[1], dist = v[2], focus = Vector3(v[3], 0, v[4])}; arrive()
+	for i in 90: live_frame(0.016); snap = true; _orbit(); await get_tree().process_frame
+	var ms := []; var step := 0.0; var worst := 0.0; var flips := 0; var last := sun_dir; var side := sunmap.shown; var t0 := Time.get_ticks_usec(); var t := t0; var at := realm.sky; var e0 := sun.light_energy; var jump := 0.0; var dt_ := 0.016; var halves := [[], []]
+	while t - t0 < float(args.get("secs", "40")) * 1e6:
+		var on := int((t - t0) / 1e6) % 2 == 0; var ab: String = args.get("ab", "") # turn one thing on and off every second: heat then weighs on both alike
+		if ab == "shade" and not on: sunmap.next = -1; sunmap.dirty = false; sunmap.done = sun_in(0.0)
+		if ab == "dust": for q in dusts: q.visible = on
+		live_frame(dt_); if ab == "sky" and not on: RenderingServer.global_shader_parameter_set("storm", Vector4(-100000, 0, 430, -200000)); RenderingServer.global_shader_parameter_set("gust", Vector4.ZERO)
+		_orbit(); await get_tree().process_frame; var n := Time.get_ticks_usec(); ms.append((n - t) / 1000.0); if fmod((t - t0) / 1e6, 1.0) > 0.15: halves[int(on)].append((n - t) / 1000.0)
+		dt_ = minf((n - t) / 1e6, 0.1); t = n
+		var turn := rad_to_deg(last.angle_to(sun_dir)); if sun.light_energy > 0.002 and e0 > 0.002: step = maxf(step, turn); worst = maxf(worst, rad_to_deg(sunmap.done.angle_to(sun_dir)))
+		jump = maxf(jump, absf(sun.light_energy - e0)); e0 = sun.light_energy; last = sun_dir; if sunmap.shown != side: side = sunmap.shown; flips += 1
+	ms.sort(); var sum := 0.0; for x in ms: sum += x
+	if args.has("ab"): for q in 2: halves[q].sort(); print("SKYRUN %s %s: middle frame %.2f ms, average %.2f" % [args.ab, ["off", "on "][q], halves[q][halves[q].size() / 2], halves[q].reduce(func(x, y): return x + y) / halves[q].size()])
+	print("SKYRUN %s from %.2f to %.2f: avg %.1f ms, p95 %.1f, p99 %.1f, max %.1f; sun step max %.2f deg, stored shade off by max %.2f deg, light step max %.3f, %d new shade maps, storm %.2f wind %.2f, res scale %.2f" % [args.get("wx", "calm"), at, realm.sky, sum / ms.size(), ms[int(ms.size() * 0.95)], ms[int(ms.size() * 0.99)], ms[-1], step, worst, jump, flips, storm_now, wind_now, vp.scaling_3d_scale])
+	var h := realm.sky; save_city(); var s := load_city(); print("SKYRUN saved sky %s" % ["OK" if absf(s.get("sky", -1.0) - h) < 0.002 else "FAIL %s" % s.get("sky")]); get_tree().quit()
 func _flight_check() -> void:
 	menu("user://settings_test6.cfg"); begin(); while not globe.ready or globe.sites[1].state == 0: await get_tree().process_frame
 	var bad := 0; for j in [2, 3]: globe.rules.claim(j, 0, "City %d" % j)
@@ -1099,6 +1212,13 @@ func _menu_check() -> void:
 	var r2 := opt.panel.get_global_rect(); ok.call("fits a small window", get_viewport().get_visible_rect().encloses(r2))
 	for row in Settings.ROWS:
 		if row[0] == "window": continue
+		if row[0] == "day": # the slider: drag it to both ends and back
+			var box: Rect2 = opt.slider.get_global_rect(); var m := 9.0 * opt.k
+			for j in [0, 12, 7]:
+				var x := Vector2(box.position.x + m + (box.size.x - 2 * m) * j / 12.0, box.get_center().y)
+				for d in [true, false]: var e := InputEventMouseButton.new(); e.button_index = MOUSE_BUTTON_LEFT; e.pressed = d; e.position = x; e.global_position = x; w.push_input(e)
+				await get_tree().process_frame; ok.call("Day length: %s" % opt.slid.text, opt.pick.day == j and opt.slid.text == row[2][j])
+			continue
 		for j in row[2].size():
 			var b: Button = opt.cells[row[0]][j]; var at := b.get_global_rect().get_center()
 			for d in [true, false]: var e := InputEventMouseButton.new(); e.button_index = MOUSE_BUTTON_LEFT; e.pressed = d; e.position = at; e.global_position = at; w.push_input(e)
@@ -1219,7 +1339,7 @@ func _desert_check() -> void:
 		if b == null: return false
 		click.call(b.get_global_rect().get_center()); await frames.call(1); return true
 	var clear_ := func(p: Vector2) -> bool: return p.x > 20 and p.x < w.get_visible_rect().size.x - 20 and p.y > w.get_visible_rect().size.y * 0.22 and p.y < w.get_visible_rect().size.y * 0.80 # not under the interface
-	d.wake = 1e9; sim.dry_at = 1 << 40; ok.call("the purse and the worm show at the top", bar.facts.money.text.begins_with("5,0") and bar.facts.worm.text == "Far away"); sim.order({do = "road", kind = 1, a = Vector2i(224, 262), b = Vector2i(272, 262)}); await frames.call(10)
+	d.wake = 1e9; sim.dry_at = 1 << 40; sim.storm_at = 1 << 40; ok.call("the purse and the worm show at the top", bar.facts.money.text.begins_with("5,0") and bar.facts.worm.text == "Far away"); sim.order({do = "road", kind = 1, a = Vector2i(224, 262), b = Vector2i(272, 262)}); await frames.call(10)
 	var m := sim.money; key.call(KEY_P); click.call(see.call((246.5) * 4 - 896, 254.5 * 4 - 896)); ok.call("P and a click build a spice works, and it is paid for", sim.yards.size() == 1 and m - sim.money > 1900.0); key.call(KEY_ESCAPE); await frames.call(30)
 	var r: Dictionary = d.rigs[0]; var u: Dictionary = desert.units[r.id]; var p: Dictionary = d.ships[0]; var sh: Dictionary = desert.units[p.id]; var fl: Dictionary = desert.units[d.flyers[0].id]
 	ok.call("its ship rests on it, with the harvester in the pit", sh.fly[0].visible and absf(sh.y - sh.deck) < 0.1 and absf(u.rig[0].position.y - sh.fly[0].position.y + DesertView.HANG) < 0.1); ok.call("the flyer stands on its perch with folded wings", fl.fold > 0.95 and absf(fl.pos.y - sh.deck + DesertView.DECK - DesertView.PERCH.y) < 0.2)
@@ -1330,7 +1450,7 @@ func _miles_check() -> void:
 ## The start menu, worked with real clicks and keys on a copy of a city:  bench=title save=a_copy.save [out=folder]
 func _title_check() -> void:
 	save_file = args.save; var bad := [0]; var ok := func(what: String, yes: bool) -> void: print("  %s  %s" % ["pass" if yes else "FAIL", what]); bad[0] += 0 if yes else 1
-	menu("user://settings_test5.cfg"); begin(); snap = true; _orbit(); var w: Viewport = bar.get_viewport(); vp = w; world.reparent(self) if off else null; cam.current = true; var light0 := preset; var to0 := to.duplicate(); title.open(true)
+	menu("user://settings_test5.cfg"); begin(); snap = true; _orbit(); var w: Viewport = bar.get_viewport(); vp = w; world.reparent(self) if off else null; cam.current = true; var sky0 := realm.sky; var to0 := to.duplicate(); title.open(true)
 	var frames := func(secs: float) -> void: var t := Time.get_ticks_msec(); while Time.get_ticks_msec() - t < secs * 1000.0: play(1.0 / 60); Engine.max_fps = 0; await get_tree().process_frame
 	var key := func(c: int) -> void: for d in [true, false]: var e := InputEventKey.new(); e.keycode = c; e.pressed = d; w.push_input(e)
 	var press := func(b: Control) -> void: var p: Vector2 = b.get_global_rect().get_center(); for d in [true, false]: var e := InputEventMouseButton.new(); e.button_index = MOUSE_BUTTON_LEFT; e.pressed = d; e.position = p; e.global_position = p; w.push_input(e)
@@ -1343,7 +1463,7 @@ func _title_check() -> void:
 	key.call(KEY_DOWN); key.call(KEY_DOWN); key.call(KEY_DOWN); ok.call("the arrows move the choice", title.row == 3); key.call(KEY_ENTER); await frames.call(0.2); var words: Array = opt.find_children("*", "Button", true, false).map(func(b): return b.text); ok.call("Enter opens Settings, with only a way back", opt.visible and "Back" in words and not "New city" in words and not "Main menu" in words); await shot.call("title_settings")
 	key.call(KEY_ESCAPE); ok.call("Esc goes back to the start menu", title.on and not opt.visible)
 	press.call(title.items[1]); await frames.call(0.3); ok.call("one press on New city only asks: %s" % title.items[1].text, title.on and sim.houses.size() == n and title.sure)
-	press.call(title.items[0]); await frames.call(2.2); ok.call("Continue brings back the light, the camera and the bars", not title.on and not title.visible and bar.visible and preset == light0 and to == to0 and absf(dist - to.dist) < 1.0 and sim.houses.size() == n); await frames.call(0.5); ok.call("and time runs", sim.tick > tick or sim.speed == 0); await shot.call("city")
+	press.call(title.items[0]); await frames.call(2.2); ok.call("Continue brings back the light, the camera and the bars", not title.on and not title.visible and bar.visible and held == "" and absf(realm.sky - sky0) < 0.05 and to == to0 and absf(dist - to.dist) < 1.0 and sim.houses.size() == n); await frames.call(0.5); ok.call("and time runs", sim.tick > tick or sim.speed == 0); await shot.call("city")
 	bar.miles.shut(); key.call(KEY_ESCAPE); await frames.call(0.2); var b: Array = opt.find_children("*", "Button", true, false).filter(func(q): return q.text == "Main menu"); ok.call("Esc shows Settings with a Main menu button", opt.visible and b.size() == 1); await shot.call("settings")
 	press.call(b[0]); await frames.call(1.8); ok.call("which saves and goes back to the start", title.on and not opt.visible and FileAccess.get_md5(save_file) != was and not bar.visible)
 	press.call(title.items[1]); await frames.call(0.2); press.call(title.items[1]); await frames.call(2.4); ok.call("two presses on New city start from bare rock (%d buildings, day %d)" % [sim.houses.size(), sim.day()], not title.on and bar.visible and sim.houses.size() == 6 and sim.day() == 1 and preset == "day"); await shot.call("fresh")
@@ -1413,6 +1533,8 @@ func _bench() -> void:
 		save_file = args.save; menu("user://settings_test6.cfg"); begin(); for j in [2, 3]: globe.need(j)
 		heat_task = WorkerThreadPool.add_task(read_heat); print("COOP quitting"); farewell(); get_tree().quit(); return
 	if args.bench == "coop": _coop_check(); return
+	if args.bench == "skyrun": save_file = args.save; _sky_run(); return
+	if args.bench == "sky": save_file = args.save; _sky_pics(); return
 	if args.bench == "flight": save_file = args.save; _flight_check(); return
 	if args.bench == "ui": _ui_check(); return
 	if args.bench == "walk": await _walk_check(); return
@@ -1512,6 +1634,7 @@ func mind_window(dt: float) -> void:
 		win_want = -1
 	elif opt.value("window") != full: opt.set_silently("window", full) # the green button, or macOS itself
 func use_settings() -> void:
+	if realm and not realm.shared: realm.long = opt.value("day")
 	cap = opt.value("fps"); late_ms = 18.5 if cap == 0 else 1110.0 / cap # Auto aims for the cap; with no cap it only guards 60 fps
 	var lines: int = opt.value("res"); var was := auto_res; auto_res = lines == 0
 	if auto_res: vp.scaling_3d_scale = LEVELS[level]
@@ -1555,8 +1678,6 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif e is InputEventMouseMotion and e.button_mask: drag(e.relative)
 	elif e is InputEventKey and e.pressed and not e.echo:
 		match e.keycode:
-			KEY_1: apply_preset("day")
-			KEY_2: apply_preset("low")
-			KEY_3: apply_preset("dust")
-			KEY_4: apply_preset("night")
+			KEY_1, KEY_2, KEY_3, KEY_4: hold_light(["day", "low", "dust", "night"][e.keycode - KEY_1])
+			KEY_5: if held != "": hold_light("")
 			KEY_F: win_want = int(not win_full.call())

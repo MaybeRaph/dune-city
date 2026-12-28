@@ -47,4 +47,16 @@ func _line() -> Control:
 func _track(at: Control, part: float, tall: float, col := SPICE) -> ColorRect:
 	var t := ColorRect.new(); t.color = Color(0.0, 0.0, 0.0, 0.62); t.custom_minimum_size.y = maxf(2, tall * k); t.mouse_filter = Control.MOUSE_FILTER_IGNORE; at.add_child(t); var lip := ColorRect.new(); lip.color = Color(SAND, 0.20); lip.anchor_top = 1.0; lip.anchor_right = 1.0; lip.anchor_bottom = 1.0; lip.offset_bottom = maxf(1, k); lip.mouse_filter = Control.MOUSE_FILTER_IGNORE; t.add_child(lip)
 	var f := ColorRect.new(); f.color = col; f.mouse_filter = Control.MOUSE_FILTER_IGNORE; f.anchor_right = part; f.anchor_bottom = 1.0; t.add_child(f); return f
+## A slider: a cut groove with a notch for every step and a lit block to drag. set_ gets the step it stands on.
+func _slide(wide: float, steps: int, at: int, set_: Callable) -> Control:
+	var c := Control.new(); c.custom_minimum_size = Vector2(wide, 34) * k; c.size_flags_vertical = Control.SIZE_SHRINK_CENTER; c.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND; c.set_meta("at", at); var kk := k; var m := 9.0 * kk
+	c.draw.connect(func() -> void:
+		var y := c.size.y / 2; var run := c.size.x - 2 * m; var x: float = m + run * int(c.get_meta("at")) / (steps - 1)
+		c.draw_rect(Rect2(m, y - 2.5 * kk, run, 5 * kk), Color(0, 0, 0, 0.62)); c.draw_rect(Rect2(m, y + 2.5 * kk, run, maxf(1, kk)), Color(SAND, 0.20)); c.draw_rect(Rect2(m, y - 2.5 * kk, x - m, 5 * kk), Color(SPICE, 0.75))
+		for i in steps: c.draw_rect(Rect2(m + run * i / (steps - 1) - 0.5 * kk, y + 7 * kk, maxf(1, kk), 5 * kk), Color(SAND, 0.4))
+		c.draw_colored_polygon(PackedVector2Array([Vector2(x - 5 * kk, y - 12 * kk), Vector2(x + 5 * kk, y - 12 * kk), Vector2(x + 8 * kk, y + 12 * kk), Vector2(x - 8 * kk, y + 12 * kk)]), SPICE); c.draw_rect(Rect2(x - 5 * kk, y - 12 * kk, 10 * kk, maxf(1, 1.6 * kk)), GLOW))
+	c.gui_input.connect(func(e: InputEvent) -> void:
+		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT or e is InputEventMouseMotion and e.button_mask & MOUSE_BUTTON_MASK_LEFT:
+			var i := clampi(roundi((e.position.x - m) / (c.size.x - 2 * m) * (steps - 1)), 0, steps - 1); if i != c.get_meta("at"): c.set_meta("at", i); c.queue_redraw(); set_.call(i))
+	return c
 func _gap(box: Container, px: float) -> void: box.add_theme_constant_override("separation", roundi(px * k))

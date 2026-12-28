@@ -61,9 +61,12 @@ const ASIDE := 0.10             # share of the water always put aside for the st
 const LEND := 8.0                # newcomers count on barrels to last this many days
 const CELLAR := 400.0            # spice a city can keep, and what every spice works adds
 const DRY := 0.4                 # what the air wells still catch in a dry wind
+const STORM := 0.5               # and in a sandstorm
+const MIST := 50                 # how much more a well catches in the dampest air, in hundredths
 
 var ok := PackedByteArray()      # 1 where the land can carry a building
 var high := PackedFloat32Array() # ground height in the middle of each cell
+var damp := PackedByteArray()    # pockets of damp air: what a well there catches on top, in hundredths
 var road := PackedByteArray()    # 0, STREET or AVENUE
 var linked := PackedByteArray()  # 1 where a road is joined to the landing pad
 var zone := PackedByteArray()    # what the player wants here
@@ -111,6 +114,8 @@ var coming := 0.0                # part of a person not arrived yet
 var going := 0.0
 var dry_at := 9 * DAY            # the next dry wind, and how long it blows
 var dry_long := DAY * 3 / 2
+var storm_at := 14 * DAY         # the next sandstorm, and how long it blows
+var storm_long := DAY * 4 / 5
 var past: Array[int] = []        # people over the last day, for the trend shown on screen
 var cut_off := 0                 # road cells that don't lead to the landing pad
 var chance := RandomNumberGenerator.new()
@@ -122,7 +127,7 @@ var removed: Array[Dictionary] = []
 var map_changed := true
 
 func _init(heights: PackedFloat32Array, hn: int, hsize: float) -> void:
-	for a in [ok, road, linked, zone, owner, near, way]: a.resize(N * N)
+	for a in [ok, damp, road, linked, zone, owner, near, way]: a.resize(N * N)
 	built.resize(N * N); high.resize(N * N); near.fill(FAR); chance.seed = 7; if hn == 0: return
 	for j in N:
 		for i in N:
@@ -132,6 +137,11 @@ func _init(heights: PackedFloat32Array, hn: int, hsize: float) -> void:
 				var h := heights[clampi(int((z / hsize + 0.5) * hn), 0, hn - 1) * hn + clampi(int((x / hsize + 0.5) * hn), 0, hn - 1)]; lo = minf(lo, h); hi = maxf(hi, h)
 				if q == 4: high[j * N + i] = h
 			ok[j * N + i] = 1 if hi - lo < 1.1 and lo > -4.0 and hi < 24.0 and z0(j) < 575.0 and i > 5 and j > 5 and i < N - 6 and j < N - 6 else 0
+	_mist()
+## Damp air gathers in pockets, in other places on every land. In whole hundredths, so every computer gets the same.
+func _mist() -> void:
+	var n := FastNoiseLite.new(); n.seed = 11 + int(absf(high[N * 200 + 200]) * 8.0); n.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH; n.fractal_type = FastNoiseLite.FRACTAL_NONE; n.frequency = 0.0042
+	for j in N: for i in N: damp[j * N + i] = roundi(smoothstep(0.10, 0.62, n.get_noise_2d(i * CELL, j * CELL)) * MIST)
 
 func z0(j: int) -> float: return j * CELL - HALF # beyond this the land is open sand, whatever its slope
 
@@ -244,14 +254,41 @@ func plot(piece: String, at: Vector2i) -> Dictionary:
 	elif not inside_all(r): out.why = "land"
 	elif out.why == "" and money < p.cost: out.why = "money"
 	out.open = _open(r, 0) if p.water > 0.0 else 1.0; return out
-## How freely the wind reaches a well, 0.15 to 1. Buildings near it take some, other water works take twice as much.
+## How much of its full catch a well makes here: how freely the wind reaches it (buildings near it take some, other water works twice as much), times how damp the air is.
 func _open(r: Rect2i, me: int) -> float:
 	var m := 10; var n := 0; var full := 0
 	for j in range(maxi(r.position.y - m, 0), mini(r.end.y + m, N)):
 		for i in range(maxi(r.position.x - m, 0), mini(r.end.x + m, N)):
 			var b := built[j * N + i]; n += 1
 			if b and b != me and not r.has_point(Vector2i(i, j)): full += 2 if houses[b].kind >= WATER else 1
-	return clampf(1.0 - 1.5 * full / maxf(n - r.get_area(), 1.0), 0.15, 1.0)
+	return clampf(1.0 - 1.5 * full / maxf(n - r.get_area(), 1.0), 0.15, 1.0) * wet(r.position.x + r.size.x / 2, r.position.y + r.size.y / 2)
+func wet(i: int, j: int) -> float: return 1.0 + damp[clampi(j, 0, N - 1) * N + clampi(i, 0, N - 1)] * 0.01
+## The same answer for every spot at once, for the map shown while a well is being placed. It takes a moment, so it can run aside: it only reads what it is given.
+## boxes: x, z, w, d and weight of every building. Each byte is the share of a full catch, 170 for all of it.
+const SHARE := 170.0
+func water_job(piece: String) -> Dictionary:
+	var b := PackedInt32Array(); for h: Dictionary in houses.values(): b.append_array([h.x, h.z, h.w, h.d, 2 if h.kind >= WATER else 1])
+	return {w = WORKS[piece].w, d = WORKS[piece].d, boxes = b, near = near.duplicate(), way = way.duplicate(), damp = damp}
+static func water_map(q: Dictionary) -> PackedByteArray:
+	var out := PackedByteArray(); out.resize(N * N); var sum := PackedInt32Array(); var W := N + 1; sum.resize(W * W); var b: PackedInt32Array = q.boxes; var near_: PackedByteArray = q.near; var way_: PackedByteArray = q.way; var damp_: PackedByteArray = q.damp
+	for k in range(0, b.size(), 5): # corners first, then added up twice
+		var x := b[k]; var z := b[k + 1]; var x1 := x + b[k + 2]; var z1 := z + b[k + 3]; var v := b[k + 4]
+		for j in range(z, z1): sum[(j + 1) * W + x + 1] += v; if x1 < N: sum[(j + 1) * W + x1 + 1] -= v
+	for j in range(1, W):
+		var run_ := 0; var line := 0
+		for i in range(1, W): run_ += sum[j * W + i]; line += run_; sum[j * W + i] = sum[(j - 1) * W + i] + line
+	var m := 10
+	for turned in 2:
+		var w: int = q.w if turned == 0 else q.d; var d: int = q.d if turned == 0 else q.w
+		for j in range(6, N - 6):
+			var z := j - d / 2; var a0 := maxi(z - m, 0) * W; var a1 := mini(z + d + m, N) * W; var b0 := maxi(z, 0) * W; var b1 := mini(z + d, N) * W; var tall := (a1 - a0) / W
+			for i in range(6, N - 6):
+				var c := j * N + i
+				if (int(way_[c]) & 1 if near_[c] != FAR else 0) != turned: continue
+				var x := i - w / 2; var x0 := maxi(x - m, 0); var x1 := mini(x + w + m, N); var y0 := maxi(x, 0); var y1 := mini(x + w, N)
+				var full := sum[a1 + x1] - sum[a0 + x1] - sum[a1 + x0] + sum[a0 + x0] - (sum[b1 + y1] - sum[b0 + y1] - sum[b1 + y0] + sum[b0 + y0])
+				out[c] = int(clampf(1.0 - 1.5 * full / maxf(tall * (x1 - x0) - w * d, 1.0), 0.15, 1.0) * (1.0 + damp_[c] * 0.01) * SHARE + 0.5)
+	return out
 func _place(c: Dictionary) -> int:
 	if not WORKS.has(c.get("piece", "")): return 0
 	var f := plot(c.piece, c.at); var r: Rect2i = f.area; var p: Dictionary = WORKS[c.piece]
@@ -406,13 +443,18 @@ func _around(h: Dictionary) -> Vector2:
 ## One pulse: count the water, share out the work, then let people come or go.
 func _pulse() -> void:
 	var part := float(PULSE) / DAY; var hands := people / 2 # one in two works
-	if tick >= dry_at + dry_long: dry_at = tick + chance.randi_range(6, 10) * DAY; dry_long = chance.randi_range(DAY, DAY * 2)
+	if tick >= dry_at + dry_long:
+		dry_at = tick + chance.randi_range(6, 10) * DAY; dry_long = chance.randi_range(DAY, DAY * 2)
+		if dry_at < storm_at + storm_long + DAY and dry_at + dry_long > storm_at - DAY: dry_at = storm_at + storm_long + DAY # never both at once
+	if tick >= storm_at + storm_long:
+		sands.after_storm(self); storm_at = tick + chance.randi_range(12, 20) * DAY; storm_long = chance.randi_range(DAY * 3 / 5, DAY * 6 / 5)
+		if storm_at < dry_at + dry_long + DAY and storm_at + storm_long > dry_at - DAY: storm_at = dry_at + dry_long + DAY
 	if not wells.is_empty(): # look at one well's surroundings each time
 		var h: Dictionary = houses[wells[(tick / PULSE) % wells.size()]]; if WORKS[h.piece].water > 0.0: h.open = _open(Rect2i(h.x, h.z, h.w, h.d), h.id)
 	var first := minf(1.0, float(hands) / maxf(works[WATER], 1.0)); var held := works[WATER] + works[SPICE] + works[CIVIC]; crew = clampf(float(hands - works[WATER]) / maxf(works[SPICE] + works[CIVIC], 1.0), 0.0, 1.0); staff = clampf(float(hands - held) / maxf(jobs - held, 1.0), 0.0, 1.0); idle = maxi(hands - jobs, 0) # water comes first, then spice, then everything else
 	var caught := 0.0
 	for id in wells: var h: Dictionary = houses[id]; if h.on: caught += WORKS[h.piece].water * h.open * first
-	caught *= gift.air; usual = SHIPPED + caught + barrels / LEND; made = SHIPPED + caught * (DRY if dry() else 1.0); used = people + staff * (works[INDUSTRY] * THIRST[INDUSTRY] + works[TRADE] * THIRST[TRADE]) + crew * works[SPICE] * THIRST[SPICE]
+	caught *= gift.air; usual = SHIPPED + caught + barrels / LEND; made = SHIPPED + caught * weather(); used = people + staff * (works[INDUSTRY] * THIRST[INDUSTRY] + works[TRADE] * THIRST[TRADE]) + crew * works[SPICE] * THIRST[SPICE]
 	_trade(part, mini(hands, jobs))
 	var pour := clampf(holds - water - (made - used) * part, 0.0, barrels); barrels -= pour; water = minf(water + (made - used) * part + pour, holds); short = 0.0
 	if water <= 0.0: water = 0.0; short = clampf(1.0 - made / maxf(used, 1.0), 0.0, 1.0)
@@ -452,7 +494,14 @@ func _move(n: int) -> void:
 		tries -= 1; var h: Dictionary = houses[lived[chance.randi_range(0, lived.size() - 1)]]; var k := mini(mini(n, h.homes - h.people), 6) if n > 0 else -mini(mini(-n, h.people), 6)
 		h.people += k; people += k; n -= k
 	if n > 0: coming += n
-func dry() -> bool: return tick >= dry_at
+func dry() -> bool: return tick >= dry_at and tick < dry_at + dry_long
+func storm() -> bool: return tick >= storm_at and tick < storm_at + storm_long
+## What the wind leaves of the wells' catch.
+func weather() -> float: return STORM if storm() else DRY if dry() else 1.0
+## The water left when this wind has blown over, if nothing else changes.
+func after_wind() -> float:
+	var over := storm_at + storm_long if storm() else dry_at + dry_long; return maxf(water + barrels - maxf(used - made, 0.0) * (over - tick) / DAY, 0.0) if storm() or dry() else water
+static func spell(steps: int) -> String: var h := maxi(ceili(24.0 * steps / DAY), 1); return "%d hour%s" % [h, "" if h == 1 else "s"] if h < 36 else "%d days" % roundi(h / 24.0)
 ## People gained or lost over the last day.
 func trend() -> int: return people - past[0] if not past.is_empty() else 0
 ## What the player should know, most urgent first: [how bad it is (2 bad, 1 soon, 0 a hint), what it is, in plain words].
@@ -460,8 +509,10 @@ func news() -> Array:
 	var out := []; var lose := used - made; var days := (water + barrels) / lose if lose > 0.5 else 99.0; var desert := sands.news(self); for n in desert: if n[0] == 2: out.append(n)
 	if short > 0.02: out.append([2, "thirst", "The water has run out and people are leaving. Build an air well." if thirsty > DAY / 4 else "The water has run out. People will leave soon."])
 	elif days < 2.0: out.append([2, "dry", "Water for only %s more." % ("a few hours" if days < 0.5 else "a day" if days < 1.3 else "two days")])
-	if dry(): out.append([1, "wind", "A dry wind is blowing. Air wells catch less than half until it passes."])
-	elif dry_at - tick < DAY and wells.size(): out.append([1, "wind", "A dry wind is coming within a day. Full cisterns will carry you through it."])
+	if storm(): out.append([1, "storm", "A sandstorm is over the city, for %s more. No ship can fly, and the wells catch half." % spell(storm_at + storm_long - tick)])
+	elif storm_at - tick < DAY and storm_at > tick: var some := sands.rigs.any(func(r): return r.state == Sands.WORK and not r.called); out.append([1, "front", "A sandstorm comes in from the desert in %s. No ship can fly in it%s" % [spell(storm_at - tick), ", and a harvester left outside may be buried." if some else "."], {all = some}])
+	if dry(): out.append([1, "wind", "A dry wind is blowing, for %s more. Air wells catch less than half. %s" % [spell(dry_at + dry_long - tick), "Your store will last." if after_wind() > 0.0 else "Your store will run dry before it ends."]])
+	elif dry_at - tick < DAY and dry_at > tick and wells.size(): out.append([1, "wind", "A dry wind comes in %s. Full cisterns will carry you through it." % spell(dry_at - tick)])
 	if cut_off > 0: out.append([1, "cut", "A road isn't joined to the landing pad, so nothing grows along it. It shows red while you hold a tool."])
 	if wells.any(func(id): return not houses[id].on): out.append([1, "lost", "A water work has lost its road and stands still."])
 	if wells.any(func(id): return not houses[id].on) == false and yards.any(func(id): return not houses[id].on): out.append([1, "lost", "A spice works has lost its road and stands still."])
@@ -510,7 +561,7 @@ func day() -> int: return tick / DAY + 1
 # ---- saving ----
 const VERSION := 5
 func save() -> Dictionary:
-	return {version = VERSION, tick = tick, speed = speed, next_id = next_id, seed = chance.seed, state = chance.state, road = road, zone = zone, owner = owner, houses = houses.values(), water = water, thirsty = thirsty, coming = coming, going = going, want = want.duplicate(), staff = staff, dry_at = dry_at, dry_long = dry_long, money = money, sales = sales.duplicate(), crew = crew, sands = sands.save(), stage = stage, trade = {barrels = barrels, stock = stock, keep = keep, foreign = foreign, got = got, gift = gift.duplicate()}}
+	return {version = VERSION, tick = tick, speed = speed, next_id = next_id, seed = chance.seed, state = chance.state, road = road, zone = zone, owner = owner, houses = houses.values(), water = water, thirsty = thirsty, coming = coming, going = going, want = want.duplicate(), staff = staff, dry_at = dry_at, dry_long = dry_long, storm_at = storm_at, storm_long = storm_long, money = money, sales = sales.duplicate(), crew = crew, sands = sands.save(), stage = stage, trade = {barrels = barrels, stock = stock, keep = keep, foreign = foreign, got = got, gift = gift.duplicate()}}
 func restore(s: Dictionary) -> bool:
 	if not s.get("version", 0) in [1, 2, 3, 4, VERSION] or s.get("road", PackedByteArray()).size() != N * N or s.get("zone", PackedByteArray()).size() != N * N or s.get("owner", PackedByteArray()).size() != N * N: return false
 	for id in houses.keys(): _remove(id)
@@ -532,10 +583,11 @@ func restore(s: Dictionary) -> bool:
 	else: # from before milestones: it starts at the stage its people and buildings have earned, with the spice that asks for
 		while stage < Stages.LAST - 1 and people >= Stages.LIST[stage + 1].people and built_any(Stages.LIST[stage + 1].piece): stage += 1
 		sands.hauled = maxf(sands.hauled, Stages.LIST[stage].spice)
+	storm_at = s.get("storm_at", maxi(tick, dry_at + dry_long) + 3 * DAY); storm_long = s.get("storm_long", DAY * 4 / 5) # older cities get their first storm a few days on
 	var t: Dictionary = s.get("trade", {}); barrels = t.get("barrels", 0.0); stock = t.get("stock", 0.0); keep = t.get("keep", 0); foreign = t.get("foreign", 0.0); got = t.get("got", 0); gift = t.get("gift", {air = 1.0, spice = 1.0, work = 1.0}).duplicate()
 	past.clear(); _roads_changed(); return true
 ## A city on the same land, without measuring the land again.
-static func like(o: Sim) -> Sim: var s := Sim.new(PackedFloat32Array(), 0, 0.0); s.ok = o.ok.duplicate(); s.high = o.high.duplicate(); return s
+static func like(o: Sim) -> Sim: var s := Sim.new(PackedFloat32Array(), 0, 0.0); s.ok = o.ok.duplicate(); s.high = o.high.duplicate(); s.damp = o.damp.duplicate(); return s
 ## A few numbers that tell two copies of a city apart as soon as they differ.
 func mark() -> int: return hash([tick, chance.state, next_id, people, roundi(money), sands.next_id])
 ## Run as the copy of a city that someone else plays: their commands at their steps, and never ahead of them.

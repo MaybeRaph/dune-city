@@ -6,7 +6,7 @@ uniform float fade_in = 0.0; uniform float fade_out = 9999.0; varying flat float
 varying vec3 wp; varying vec4 air; varying vec3 vc; varying float rnd; varying vec3 lp;
 void vertex(){
 	vc = COLOR.rgb; lp = VERTEX; vec3 o = MODEL_MATRIX[3].xyz; rnd = fract(o.x * 0.137 + o.z * 0.071); float k = smoothstep(0.2, 1.0, VERTEX.y / 17.0);
-	VERTEX.x += k * k * (sin(TIME * 0.7 + o.x * 0.05) * 0.16 + (COLOR.b > 0.1 ? sin(TIME * 2.3 + VERTEX.z * 0.8 + o.z) * 0.07 : 0.0)); wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	VERTEX.x += k * k * (sin(TIME * 0.7 + o.x * 0.05) * 0.16 + (COLOR.b > 0.1 ? sin(TIME * 2.3 + VERTEX.z * 0.8 + o.z) * 0.07 : 0.0)); if (gust.z > 0.0){ float g = k * k * gust.z * (1.5 + 0.55 * sin(TIME * 2.7 + o.z * 0.031) + 0.35 * sin(TIME * 4.9 + o.x * 0.17) + (COLOR.b > 0.1 ? 0.30 * sin(TIME * 9.0 + VERTEX.z * 1.7 + o.x) : 0.0)); VERTEX.xz += (transpose(mat3(MODEL_MATRIX)) * vec3(WIND.x, 0.0, WIND.y)).xz * g; } wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	float far = distance(eye.xyz, o) / eye.w; seen = far < fade_out - 60.0 ? (fade_in > 0.0 ? smoothstep(fade_in, fade_in + 60.0, far) : 1.0) : -smoothstep(fade_out, fade_out - 60.0, far) - 0.001;
 	 air = haze(wp, CAMERA_POSITION_WORLD);
 }

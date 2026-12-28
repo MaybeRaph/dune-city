@@ -2,7 +2,7 @@
 
 Dune-inspired city builder with a 4X layer, made in Godot 4.7. You start with a landing pad on bare rock, draw roads and paint districts, and the city grows by itself as long as there is water, work and room. Harvesters bring spice from the open desert to pay for it, until the worm hears them. Zoom out to the whole planet, and share it with up to three friends.
 
-**Version 0.6.0.** Alone or with up to three friends on one planet, from a bare camp to a capital: roads and districts, water and people, spice and the worm, six milestones, a globe to zoom out to, freighters with real cargo, and co-op. Still to come before 1.0: sound, a real name, rival houses, and balancing from play.
+**Version 0.7.0.** Alone or with up to three friends on one planet, from a bare camp to a capital: roads and districts, water and people, spice and the worm, six milestones, a globe to zoom out to, freighters with real cargo, and co-op. Still to come before 1.0: sound, a real name, rival houses, and balancing from play.
 
 The look, the reasons for it and the measured frame times are in [docs/art-direction.md](docs/art-direction.md). Game rules and the co-op plan (1 to 4 players) are in [docs/game-design.md](docs/game-design.md).
 
@@ -21,7 +21,8 @@ Then:
 | WASD or arrows | Move |
 | Q, E or right drag | Turn; drag up and down to tilt |
 | Wheel or two fingers | Zoom |
-| Shift + 1 2 3 4 | Day, low sun, dust storm, night |
+| Shift + 1 2 3 4 | Hold one light: day, low sun, dust, night |
+| Shift + 5 | Let the day run on |
 | F | Fullscreen (needed for true 4K) |
 | R V | Draw a street, an avenue |
 | H I T | Paint housing, industry, trade |
@@ -72,6 +73,8 @@ Start menu, Play together. One player opens a world, the others join from their 
 | `Godot --headless --path game --script res://tests/pace.gd` | How fast a patient player's town grows, day by day. Use it when changing any number |
 | `Godot --headless --path game --script res://tests/climb.gd -- days=300 seed=7 every=20` | How long a patient player needs from camp to capital. Use it when changing `stages.gd` |
 | `art/godot.sh -- bench=miles game=empty res=1600x900 rank=0 [save=copy.save]` | Plays through the milestones with real clicks and keys. `rank=0..5` sets the stage in any test |
+| `art/godot.sh -- bench=sky game=empty save=copy.save out=DIR see=NAME:0.7:storm260` | Pictures of any hour and weather (`calm`, `dry`, `storm` + steps since it began, `well`, `cistern`). Always on a copy of a save |
+| `art/godot.sh -- bench=skyrun game=empty save=copy.save mins=8 secs=40 [wx=storm] [ab=sky]` | Frame times while the day runs, and whether the shadows keep up. `ab=` switches one thing on and off every second, so heat weighs on both alike |
 | `art/godot.sh -- bench=flight game=empty save=copy.save` | Every freighter route: never a jump, never through a mountain. Run after changing the planet's land |
 | `art/godot.sh -- bench=coop role=host port=27000 game=empty res=1600x900 save=copy.save out=DIR`, and the same with `role=guest` at the same time | Two whole games play together with real clicks. Add `again=1` to both to close, reopen and rejoin a world |
 | `python3 art/icons.py`, `Blender -b -P art/relief.py [-- frieze\|emblem]` | Redraw the interface's glyphs, or its carvings |

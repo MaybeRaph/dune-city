@@ -44,6 +44,8 @@ const AMBUSH := 0.35                        # chance in the deepest sand that it
 const THUMP := 200                          # price of a thumper
 const FOLLOW := 0.4                         # chance that it turns to another harvester when its prey has gone
 const BEAT := 500                           # steps a thumper runs
+const BLOWN := 0.0007                       # share of a harvester's load the storm carries off in a step
+const BURIED := 0.3                         # chance that a harvester left out is under the sand when the storm is over
 enum {HOME, RIDE, WORK}                     # a harvester: in the works, under the ship, on the sand
 enum {DOCKED, RISE, AIR, SET, HOOK, LANDING}  # a ship
 enum {IN, GOING, LOOKING, WATCH, BACK}      # a scout flyer
@@ -64,7 +66,7 @@ var next_field := 0
 var next_id := 1
 var order_no := 0
 var events: Array[Dictionary] = []          # {tick, key, level, text, x, z, long}: things to tell the player
-var lost := 0
+var lost := 0; var gale := false            # whether a sandstorm blows now
 var hauled := 0.0                           # all spice ever brought in
 var tally := {}                             # how each worm ended
 
@@ -207,12 +209,13 @@ func act(s: Sim, c: Dictionary) -> int:
 			if p.is_empty(): return 0
 			p.near = r.id; return 1
 		"scout": # {field}
+			if s.storm(): return 0
 			var f := field(int(c.field)); var w := {} if f.is_empty() else _flyer(who, Vector2(f.x, f.z))
 			if w.is_empty(): return 0
 			w.job = "scout"; w.field = f.id; w.tx = f.x; w.tz = f.z; w.state = GOING; w.t = 0; return 1
 		"thump": # {x, z}
 			var p := Vector2(c.x, c.z)
-			if not LAND.grow(80).has_point(p) or s.money < THUMP: return 0
+			if not LAND.grow(80).has_point(p) or s.money < THUMP or s.storm(): return 0
 			var w := _flyer(who, p)
 			if w.is_empty(): return 0
 			s.money -= THUMP; w.job = "thump"; w.tx = p.x; w.tz = p.y; w.state = GOING; w.t = 0; return 1
@@ -249,6 +252,9 @@ func _hooking(r: Dictionary) -> bool: return ships.any(func(p): return p.state =
 
 # ---- time ----
 func step(s: Sim) -> void:
+	gale = s.storm()
+	if s.tick == s.storm_at - 3 * Sim.DAY / 4: _shelter(s)
+	if gale and worm.get("state", "") == "hunt": worm.state = "leave"; worm.t = 0; _tally("storm"); say(s, "turned", 0, "The storm drowns every sound. The worm has turned away.", worm.x, worm.z, 200)
 	if s.tick >= next_field:
 		next_field = s.tick + int(s.chance.randi_range(2 * Sim.DAY, 7 * Sim.DAY / 2) / (1.0 + SUPPLY * s.stage))
 		if fields.size() >= MOST: _bury()
@@ -258,6 +264,7 @@ func step(s: Sim) -> void:
 	for r in rigs: if r.state == WORK: loud += _work(s, r)
 	for w in flyers: _scout(s, w)
 	for q in thumpers: q.t += 1; loud += 5.0
+	if gale: loud = 0.0 # it hears nothing through the storm
 	thumpers = thumpers.filter(func(q): return q.t < BEAT)
 	noise = minf(noise + loud * NOISE / Sim.DAY, maxf(noise, wake)) if loud > 0.0 else maxf(noise - HUSH / Sim.DAY, 0.0); wary = maxf(wary - 0.25 / Sim.DAY, 0.0)
 	for f in fields: if f.left < f.full * 0.28 and not rigs.any(func(r): return r.field == f.id and (r.out or r.state != HOME)): f.left = 0.0; _clear(f)
@@ -281,6 +288,7 @@ func _ship(s: Sim, p: Dictionary) -> float:
 	var yard: Dictionary = s.houses[p.yard]; var base := s.middle(s.houses[p.home]); var r := rig(p.rig); p.t += 1; p.goal = p.rig if p.state == HOOK else _calls(p).get("id", 0) if r.is_empty() else 0
 	match p.state:
 		DOCKED:
+			if gale: return 0.0
 			var next := _calls(p); var go := not next.is_empty() or not _beside(p).is_empty()
 			if next.is_empty() and yard.on and s.crew > 0.05: # nobody waits out there: take the next one out
 				for q in rigs: if q.yard == p.yard and q.state == HOME and q.out and (next.is_empty() or q.turn < next.turn): next = q
@@ -289,9 +297,13 @@ func _ship(s: Sim, p: Dictionary) -> float:
 		RISE:
 			if p.t > DOCK: _now(p, AIR)
 		AIR:
+			if gale and r.is_empty(): # caught out: straight home, slowly
+				if _go(p, base.x, base.y, FLY * 0.6): _now(p, LANDING)
+				return 0.0
 			if not r.is_empty(): # something on the hook
+				if gale: r.out = false
 				if r.out and _go(p, r.tx, r.tz, FLY): _now(p, SET)
-				elif not r.out and _go(p, base.x, base.y, FLY): _now(p, LANDING)
+				elif not r.out and _go(p, base.x, base.y, FLY * (0.6 if gale else 1.0)): _now(p, LANDING)
 				r.x = p.x; r.z = p.z; return 0.0
 			var call := _calls(p); var wait := _beside(p)
 			if not call.is_empty():
@@ -310,6 +322,7 @@ func _ship(s: Sim, p: Dictionary) -> float:
 	return 0.0
 ## One step of a harvester on the sand. Returns how loud it is.
 func _work(s: Sim, r: Dictionary) -> float:
+	if gale: r.rich = 0.0; r.load *= 1.0 - BLOWN; r.worth *= 1.0 - BLOWN; return 0.0 # shut tight, while the wind takes what lies loose on board
 	if r.still: r.rich = 0.0; return 0.0
 	if _hooking(r): return loudness(r)
 	var f := field_at(r.x, r.z)
@@ -334,6 +347,9 @@ func _work(s: Sim, r: Dictionary) -> float:
 static func loudness(r: Dictionary) -> float: return 0.0 if r.still else (0.55 + 1.5 * pow(deep(r.z), 1.3)) * (0.35 if r.load >= HOLD - 0.01 else 1.0)
 func _scout(s: Sim, w: Dictionary) -> void:
 	var base := s.middle(s.houses[w.yard]); w.t += 1; var f := field(w.field)
+	if gale and w.state != IN and w.state != BACK:
+		if w.job == "thump": s.money += THUMP
+		w.job = ""; w.field = 0; _now(w, BACK)
 	match w.state:
 		GOING:
 			if not _go(w, w.tx, w.tz, WING): return
@@ -361,7 +377,7 @@ func _nose(r: Dictionary) -> float:
 	return best
 ## Standing orders from the citadel: works that have one scout, send and fetch by themselves, two harvesters at a time. They wait while the worm is about.
 func _orders(s: Sim) -> void:
-	if not worm.is_empty() or not s.has("citadel"): return
+	if not worm.is_empty() or not s.has("citadel") or gale or s.storm_at - s.tick < Sim.DAY * 3 / 2: return
 	for y in s.yards:
 		var how: int = s.houses[y].get("orders", 0); if how == 0 or not s.houses[y].on: continue
 		var r := {}; var busy := 0
@@ -401,6 +417,20 @@ func _lift_by(s: Sim, r: Dictionary, p: Dictionary) -> float:
 	if not on.is_empty() and p.state in [RISE, AIR, SET, HOOK]: # first it has to set that one down, or bring it home
 		var d := Vector2(on.tx, on.tz) if on.out else b; t += at.distance_to(d) / FLY + (LOAD if on.out else DOCK * 2); at = d
 	return (t + at.distance_to(Vector2(r.x, r.z)) / FLY) / Sim.RATE
+
+# ---- sandstorms ----
+## A watch tower or a standing order sees it coming and calls in what is outside. "Stay out here" still overrules it.
+func _shelter(s: Sim) -> void:
+	var n := 0; var high := s.has("watchtower")
+	for r in rigs: if r.state == WORK and not r.called and (high or s.houses[r.yard].get("orders", 0) > 0): n += _back(r.id, r.who)
+	if n: say(s, "shelter", 0, "A storm is coming, so %s called in." % ("your harvester is" if n == 1 else "%d harvesters are" % n), 0.0, 0.0, 200)
+func after_storm(s: Sim) -> void:
+	for r in rigs.duplicate():
+		if r.state != WORK: continue
+		r.called = false; r.dry = 0
+		if s.chance.randf() < BURIED: var who := number(r); rigs.erase(r); lost += 1; for p in ships: if p.near == r.id: p.near = 0
+		if not rigs.has(r): s.lose(CREW); say(s, "buried", 2, "The storm has buried a harvester with its crew of %d." % CREW, r.x, r.z, 450)
+	next_field = s.tick + 1; say(s, "calm", 0, "The storm has passed. It has uncovered fresh spice.", 0.0, 0.0, 250)
 
 # ---- the worm ----
 ## Everything it can hear: {kind, id, x, z, loud}.

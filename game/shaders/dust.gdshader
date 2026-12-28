@@ -9,6 +9,6 @@ void vertex(){
 	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(w, 1.0);
 }
 void fragment(){
-	vec2 p = UV * 2.0 - 1.0; float n = texture(noise_tex, UV * vec2(0.45, 0.3) + vec2(-TIME * 0.006, TIME * 0.002) + cu.xy).r * 0.6 + texture(noise_tex, UV * vec2(1.3, 0.8) + vec2(-TIME * 0.015, 0.0) + cu.yz).g * 0.4;
+	vec2 p = UV * 2.0 - 1.0; float n = texture(noise_tex, UV * vec2(0.45, 0.3) + vec2(-gust.y * 0.0006, TIME * 0.002) + cu.xy).r * 0.6 + texture(noise_tex, UV * vec2(1.3, 0.8) + vec2(-gust.y * 0.0015, 0.0) + cu.yz).g * 0.4;
 	float e = smoothstep(1.0, 0.1, length(p * vec2(1.0, 1.05))); ALPHA = e * smoothstep(0.42, 0.78, n) * amount * (0.5 + cu.w); ALBEDO = grain_soft(tint, finish(SCREEN_UV, TIME, VIEWPORT_SIZE.x / VIEWPORT_SIZE.y));
 }

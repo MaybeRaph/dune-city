@@ -1,7 +1,7 @@
 config_version=5
 [application]
 config/name="dune-city"
-config/version="0.6.0"
+config/version="0.7.0"
 run/main_scene="res://main.tscn"
 config/features=PackedStringArray("4.7")
 [audio]
@@ -35,6 +35,13 @@ crowd={"type":"vec4","value":Vector4(0, 0, 0, 0)}
 eye={"type":"vec4","value":Vector4(0, 0, 0, 1)}
 sun_land={"type":"sampler2D","value":""}
 sun_city={"type":"sampler2D","value":""}
+sun_land_b={"type":"sampler2D","value":""}
+sun_city_b={"type":"sampler2D","value":""}
+sun_mix={"type":"float","value":0.0}
 sun_store={"type":"float","value":0.0}
+cloud_tex={"type":"sampler2D","value":""}
+storm={"type":"vec4","value":Vector4(-100000, 0, 400, -200000)}
+storm_col={"type":"vec3","value":Vector3(0.2, 0.12, 0.07)}
+gust={"type":"vec4","value":Vector4(0, 0, 0, 0)}
 town_time={"type":"float","value":0.0}
 bend={"type":"float","value":0.0}

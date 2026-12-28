@@ -9,6 +9,7 @@ var kept := {}                  # city -> what Sim.save() gave, for those that d
 var sums := {}                  # city -> the few numbers everyone sees
 var here: Array[int] = [0]      # players who are in the game now
 var follows := {}               # city -> {base, upto, orders, fresh, since}: friends' cities being visited
+var sky := 0.40; var long := 15.0 # the time of day, 0 to 1 from midnight, and the minutes a whole day takes. Everyone shares it
 var pace := 1; var left := 0.0; var drift := 0.0; var cur := 0; var waiting := {}; var slowed := ""
 var news: Array[Dictionary] = [] # {text, level, acts, until}
 var blank := func(_j: int) -> Variant: return null # the bare land of a city, once it has been read: Sim or null
@@ -28,6 +29,10 @@ func word() -> Dictionary: var t := now(); news = news.filter(func(n): return n.
 func hush(text: String) -> void: news = news.filter(func(n): return n.text != text)
 
 # ---- time ----
+var sky_off := 0.0 # how far this computer's sky is from the host's, made up for bit by bit
+func take_sky(at: float, minutes: float) -> void:
+	long = clampf(minutes, 1.0, 60.0); var d := wrapf(at - sky, -0.5, 0.5); if absf(d) > 0.01: sky = fposmod(at, 1.0); sky_off = 0.0
+	else: sky_off = d
 func set_pace(i: int) -> void:
 	i = clampi(i, 0, Sim.SPEEDS.size() - 1)
 	if decides(): pace_is(i, me)
@@ -40,6 +45,9 @@ func pace_is(i: int, who: int) -> void:
 func run(dt: float) -> void:
 	for j in sims: if mine(j) and sims[j].speed != pace and (j == cur or shared): set_pace(sims[j].speed); break
 	left = minf(left + dt * Sim.RATE * Sim.SPEEDS[pace] + (drift * dt if pace else 0.0), 6.0); rules.waits = not decides()
+	if pace: sky = fposmod(sky + dt / (long * 60.0) + sky_off * minf(dt, 1.0), 1.0); sky_off *= 1.0 - minf(dt, 1.0)
+	if decides():
+		rules.closed.clear(); for j in rules.cities.size(): if rules.cities[j].who >= 0 and (sims[j].storm() if sims.has(j) else online(rules.cities[j].who) and sums.get(j, {}).get("storm", false)): rules.closed[j] = true
 	while left >= 1.0: left -= 1.0; rules.step()
 	for j in sims:
 		var s: Sim = sims[j]; s.speed = pace
@@ -79,7 +87,7 @@ static func mend(s: Sim, data: Dictionary) -> void:
 func sum(j: int) -> Dictionary:
 	if not sims.has(j) or not mine(j): return sums.get(j, {}) if not sims.has(j) or sums.has(j) else of(sims[j])
 	return of(sims[j])
-static func of(s: Sim) -> Dictionary: return {people = s.people, stage = s.stage, money = int(s.money), water = int(s.water + s.barrels), holds = int(s.holds), stock = int(s.stock), dry = s.short > 0.02, hunt = s.sands.worm.get("state", "") == "hunt", day = s.day(), got = s.got}
+static func of(s: Sim) -> Dictionary: return {people = s.people, stage = s.stage, money = int(s.money), water = int(s.water + s.barrels), holds = int(s.holds), stock = int(s.stock), dry = s.short > 0.02, storm = s.storm(), wind = s.dry(), hunt = s.sands.worm.get("state", "") == "hunt", day = s.day(), got = s.got}
 static func of_save(d: Dictionary) -> Dictionary: # the same, from a city that isn't running
 	var n := 0; for h in d.houses: n += h.people
 	var t: Dictionary = d.get("trade", {}); return {people = n, stage = d.get("stage", 0), money = int(d.get("money", 0)), water = int(d.get("water", 0) + t.get("barrels", 0.0)), holds = 0, stock = int(t.get("stock", 0)), dry = false, hunt = false, day = int(d.tick) / Sim.DAY + 1, got = t.get("got", 0)}
@@ -132,7 +140,7 @@ func _unload() -> void:
 func _again() -> void:
 	for s in rules.ships:
 		if s.who != me or s.busy or s.again.is_empty() or waiting.has(s.id) or not sims.has(s.home): continue
-		var c: Sim = sims[s.home]; var a: Dictionary = s.again; if c.stock >= a.spice and (a.water == 0 or c.water + c.barrels - a.water >= c.used) and c.money >= a.money: send(s.home, a.to, a, true)
+		var c: Sim = sims[s.home]; var a: Dictionary = s.again; if not c.storm() and c.stock >= a.spice and (a.water == 0 or c.water + c.barrels - a.water >= c.used) and c.money >= a.money: send(s.home, a.to, a, true)
 ## Ask the player of another city for something. They get a message with a button that sends it.
 func ask(to: int, j: int, l: Dictionary) -> void:
 	if link: link.tell({do = "ask", to = to, from = j, load = l}); tell("You asked %s for %s." % [player(rules.cities[to].who), goods(l)])

@@ -2,7 +2,7 @@ class_name Link extends RefCounted
 ## The line between the players of a shared world. One hosts; the others connect to the host and hear about each other through it. Small dictionaries go back and
 ## forth over UDP (ENet). Nothing runs on a server and no account is needed. The host trusts a guest only about that guest's own city.
 const PORT := 24545; const SHOUT := 24546     # the game, and the call that lets others on the same network find it
-const PROTO := 1                              # goes up whenever two versions can no longer play together
+const PROTO := 2                              # goes up whenever two versions can no longer play together
 static func version() -> String: return ProjectSettings.get_setting("application/config/version", "")
 const LIVE := 0.2; const SUM := 1.0; const FULL := 25.0 # seconds between: commands while someone visits, a city's numbers, a whole city
 const BIGGEST := 6 << 20
@@ -147,7 +147,7 @@ func _share(dt: float) -> void:
 	soon.clear(); if t_full >= FULL: t_full = 0.0; for j in realm.sims: if realm.mine(j): _full(j)
 	if not host: return
 	if realm.rules.rev != rev: rev = realm.rules.rev; all({do = "world", rules = realm.rules.save()})
-	if t_tick >= 0.5: t_tick = 0.0; all({do = "tick", tick = realm.rules.tick, pace = realm.pace}, -1, false)
+	if t_tick >= 0.5: t_tick = 0.0; all({do = "tick", tick = realm.rules.tick, pace = realm.pace, sky = realm.sky, long = realm.long}, -1, false)
 	t_shout += dt
 	if shout and t_shout >= 1.0: t_shout = 0.0; shout.put_packet(var_to_bytes({game = "dune-city", proto = PROTO, version = version(), name = realm.player(0), port = port, here = realm.here.size(), day = realm.rules.tick / Sim.DAY + 1}))
 func _city(m: Dictionary) -> void: # something about my own city: the host passes it on, to visitors or to all
@@ -180,7 +180,7 @@ func _hello(id: int, m: Dictionary) -> void:
 	realm.rules.players[p].name = called; realm.rules.rev += 1; ids[id] = p; realm.here.append(p); realm.here.sort(); var c := {}; var all_ := realm.cities()
 	for j in all_: c[j] = pack(all_[j])
 	rev = realm.rules.rev; var sums := {}; for j in realm.rules.cities.size(): if realm.rules.cities[j].who >= 0: sums[j] = realm.sum(j)
-	_say(id, {do = "welcome", me = p, world = realm.rules.save(), name = realm.name, cities = c, sums = sums, pace = realm.pace, here = Array(realm.here)})
+	_say(id, {do = "welcome", me = p, world = realm.rules.save(), name = realm.name, cities = c, sums = sums, pace = realm.pace, sky = realm.sky, long = realm.long, here = Array(realm.here)})
 	all({do = "world", rules = realm.rules.save()}, p); all({do = "here", who = Array(realm.here), new = p}, p); realm.tell("%s has joined." % called); _watching()
 ## A player wants something, the host included (p = 0).
 func _asked(p: int, m: Dictionary) -> void:
@@ -224,11 +224,11 @@ func _told(m: Dictionary) -> void:
 		"no": _end(m.why)
 		"bye": _end(m.why if m.get("why", "") != "" else "The host has closed the world. It is saved on their computer, and your city with it.")
 		"welcome":
-			realm = Realm.new(); realm.shared = true; realm.link = self; realm.name = m.name; realm.me = m.me; realm.rules = Planet.new(); realm.rules.waits = true; realm.rules.restore(m.world); realm.pace = m.pace; realm.here.assign(m.here); realm.sums = m.sums
+			realm = Realm.new(); realm.shared = true; realm.link = self; realm.name = m.name; realm.me = m.me; realm.rules = Planet.new(); realm.rules.waits = true; realm.rules.restore(m.world); realm.pace = m.pace; realm.sky = m.sky; realm.long = m.long; realm.here.assign(m.here); realm.sums = m.sums
 			for j in m.cities: var d := unpack(m.cities[j]); if not d.is_empty(): realm.kept[j] = d
 			trying = 0.0; welcomed.emit(realm.home() >= 0)
 		"world": realm.take_rules(m.rules)
-		"tick": realm.take_tick(m.tick, m.pace)
+		"tick": realm.take_tick(m.tick, m.pace); realm.take_sky(m.sky, m.long)
 		"pace": realm.pace_is(m.to, m.who)
 		"here":
 			for p in realm.here: if not p in m.who: realm.tell("%s has left. Their city rests until they are back." % realm.player(p)); for j in realm.follows: if realm.rules.cities[j].who == p: realm.follows[j].fresh = false

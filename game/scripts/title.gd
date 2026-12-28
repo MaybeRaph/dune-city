@@ -25,15 +25,19 @@ func _paint() -> void: for i in items.size(): _dress(items[i], i == row, Vector2
 func open(at_once := false) -> void:
 	if on: return
 	if main.globe: main.globe.home()
-	row = 0; sure = false; leaving = false; on = true; light = main.preset; main.bar.put_down()
+	row = 0; sure = false; leaving = false; on = true; light = main.held; main.bar.put_down()
 	if at_once: _show_up()
 	else: visible = true; pylon.visible = false; _fade(_show_up)
 func _show_up() -> void:
-	main.bar.visible = false; main.hud_show(); visible = true; clock = 0.0; if main.preset != "low": main.apply_preset("low")
+	main.bar.visible = false; main.hud_show(); visible = true; clock = 0.0; main.still_air(); main.apply_preset("low")
 	_build(); pose(0.0, true)
 func go_on() -> void:
 	if not leaving: leaving = true; _fade(_leave)
-func _leave() -> void: on = false; pylon.visible = false; get_child(0).visible = false; main.apply_preset(light); main.bar.visible = true; main.hud_show(); main.arrive()
+func _leave() -> void:
+	on = false; pylon.visible = false; get_child(0).visible = false
+	if light == "": main.let_sky()
+	else: main.apply_preset(light)
+	main.bar.visible = true; main.hud_show(); main.arrive()
 ## To a shared world and back: dark while the land is read, then the city.
 func leave_dark() -> void: leaving = true; create_tween().tween_property(dark, "color:a", 1.0, 0.45)
 func into() -> void:
@@ -41,7 +45,7 @@ func into() -> void:
 ## Starting over throws the saved city away, so it takes a second press.
 func fresh() -> void:
 	if leaving: return
-	if sure: leaving = true; light = "day"; _fade(func() -> void: _leave(); main.fresh_city(); main.arrive())
+	if sure: leaving = true; light = ""; _fade(func() -> void: _leave(); main.fresh_city(); main.arrive())
 	else: sure = true; var b: Button = items[1]; b.text = "LOSE YOUR CITY?"
 func _fade(then: Callable) -> void:
 	var t := create_tween(); t.tween_property(dark, "color:a", 1.0, 0.45); t.tween_callback(then); t.tween_callback(func() -> void: dark.color.a = 1.0; var u := create_tween(); u.tween_interval(0.15); u.tween_property(dark, "color:a", 0.0, 0.9); u.tween_callback(func() -> void: if not on: visible = false))

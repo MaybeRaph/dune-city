@@ -11,7 +11,7 @@ func until(s: Sim, days: float, yes: Callable) -> bool:
 	return false
 ## A camp with a street, homes, a well and a spice works.
 func town() -> Sim:
-	var s := world(); s.dry_at = 1 << 40; for r in [[224, 262, 270, 262], [224, 262, 178, 262]]: s.order({do = "road", kind = 1, a = Vector2i(r[0], r[1]), b = Vector2i(r[2], r[3])})
+	var s := world(); s.dry_at = 1 << 40; s.storm_at = 1 << 40; for r in [[224, 262, 270, 262], [224, 262, 178, 262]]: s.order({do = "road", kind = 1, a = Vector2i(r[0], r[1]), b = Vector2i(r[2], r[3])})
 	s.order({do = "zone", kind = 1, area = Rect2i(178, 264, 44, 12)}); s.order({do = "zone", kind = 2, area = Rect2i(228, 264, 14, 12)}); s.order({do = "place", piece = "airwell", at = Vector2i(200, 258)}); s.order({do = "place", piece = "spiceworks", at = Vector2i(256, 254)}); return s
 func copy(kept: Dictionary) -> Sim: var s := world(); s.restore(kept); s.sands.worm.shy = false; s.sands.next_field = 1 << 40; return s
 func quiet(s: Sim) -> void: s.sands.wake = 1e9

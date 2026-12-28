@@ -325,7 +325,7 @@ func _high(d: Vector3, ends: Array) -> float:
 ## Where a ship is: direction, height, which way it heads, how fast (0 to 1), and how steeply it climbs.
 func ship_at(s: Dictionary) -> Array:
 	var d := rules.dock(s.home); if not s.busy: return [d, maxf(ground(d), -20.0) + 24.0, rules.cities[s.home].f.x, 0.0, 0.0]
-	var t: float = s.t + clampf(main.realm.left, 0.0, 1.0) - Planet.LOAD; var all := rules.leg(s); var long := rules.takes(s); var g := Planet.along(clampf(t, 0.0, long), all, long); var e := rules.ends(s); var a: Vector3 = e[0]; var b: Vector3 = e[1]; d = a.slerp(b, g / all)
+	var t: float = s.t + (0.0 if s.get("wait", false) else clampf(main.realm.left, 0.0, 1.0)) - Planet.LOAD; var all := rules.leg(s); var long := rules.takes(s); var g := Planet.along(clampf(t, 0.0, long), all, long); var e := rules.ends(s); var a: Vector3 = e[0]; var b: Vector3 = e[1]; d = a.slerp(b, g / all)
 	var w := _way(s); var out_: bool = s.a == s.home; var fast := clampf(minf(t, long - t) / Planet.START, 0.0, 1.0); var x := g / all if out_ else 1.0 - g / all; var high := _level(w, x)
 	var rise := (_level(w, x + 0.004) - _level(w, x - 0.004)) / (0.008 * all) * (1.0 if out_ else -1.0)
 	var head: Vector3 = (b - a * a.dot(b)).normalized() if g < all * 0.5 else (d - a * a.dot(d)).normalized(); head = (head - d * d.dot(head)).normalized()

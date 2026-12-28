@@ -24,6 +24,7 @@ var mail := {}                 # city -> goods that have arrived for it: {n, fro
 var sent := {}                 # city -> how many deliveries it has had in all
 var tick := 0; var rev := 0    # rev goes up with every change another copy could not work out by itself
 var waits := false             # this copy follows a host: it lets the host say when goods have arrived
+var closed := {}               # cities with a sandstorm over them: ships wait above or on the ground. The host works this out
 static func frame(lat: float, lon: float) -> Basis:
 	var a := deg_to_rad(lat); var o := deg_to_rad(lon); var up := Vector3(cos(a) * sin(o), sin(a), cos(a) * cos(o)); var e := Vector3(cos(o), 0, -sin(o)); return Basis(e, up, e.cross(up))
 ## The frame of the spot x, z metres from the middle of a frame, carried there without turning.
@@ -74,11 +75,15 @@ func step() -> void:
 	tick += 1
 	for s in ships:
 		if not s.busy: continue
+		if not waits: var stop := held_up(s); if stop != s.get("wait", false): s.wait = stop; rev += 1
+		if s.get("wait", false): continue
 		s.t += 1.0
 		if s.t < whole(s): continue
 		if waits and not s.back: s.t = whole(s); continue
 		if s.back: s.busy = false; s.back = false; s.a = s.home; s.b = s.home; s.t = 0.0
 		else: _hand_over(s.b, s.home, s.load); s.load = NOTHING.duplicate(); s.back = true; s.a = s.b; s.b = s.home; s.t = 0.0
+func held_up(s: Dictionary) -> bool:
+	var down := LOAD + takes(s); return s.t >= LOAD - RISE - 1.0 and s.t < LOAD - RISE + 1.0 and closed.has(s.a) or s.t >= down - 1.0 and s.t < down + 1.0 and closed.has(s.b)
 func _hand_over(j: int, from: int, load: Dictionary) -> void:
 	sent[j] = sent.get(j, 0) + 1; mail.get_or_add(j, []).append({n = sent[j], from = from, load = load.duplicate()}); rev += 1
 ## The city has everything up to delivery n.

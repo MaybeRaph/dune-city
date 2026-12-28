@@ -8,7 +8,8 @@ uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable;
 uniform bool is_far = false; const float FAR = 24576.0;
 uniform vec3 rock_a = vec3(0.36, 0.280, 0.215); uniform vec3 rock_b = vec3(0.57, 0.470, 0.380); uniform vec3 sand = vec3(0.62, 0.518, 0.428);
 varying vec3 wp; varying vec3 wb; // wp: on the flat map, wb: bent onto the globe
-// The player's city plan: five maps stacked in one picture, 448 cells wide: roads (0, street, avenue), zones (0 to 3), land that can be built on, distance to a road, roads joined to the landing pad.
+// The player's city plan: six maps stacked in one picture, 448 cells wide: roads (0, street, avenue), zones (0 to 3), land that can be built on, distance to a road, roads joined to the landing pad, and what a well would catch (170: all of it).
+uniform float show_water = 0.0;
 uniform sampler2D plan : filter_linear, repeat_disable; uniform float live = 0.0; uniform float land_end = 1e6; // how far the city may build, in metres from the landing pad (Stages.CENTRE)
 uniform float show_plan = 0.0; uniform vec4 pv_a = vec4(0.0); uniform vec4 pv_b = vec4(0.0); uniform vec4 pv_col = vec4(0.0); // pv: what a drag would do, as rectangles in cells
 float cell_of(ivec2 c, int map){ c = clamp(c, ivec2(0), ivec2(447)); return floor(texelFetch(plan, c + ivec2(0, 448 * map), 0).r * 255.0 + 0.5); }
@@ -118,7 +119,7 @@ void fragment(){
 	ALBEDO = mix(sc2, rc, rock);
 	vec3 glow = vec3(1.0, 0.36, 0.07) * lode * 0.07 * spice_show; float paved = 0.0;
 	if (live > 0.5 && max(abs(wp.x), abs(wp.z)) < 890.0){
-		vec2 g = (wp.xz / 1792.0 + 0.5) * 448.0; float rd = texture(plan, clamp(g, vec2(1.0), vec2(447.0)) / vec2(448.0, 2240.0)).r * 255.0;
+		vec2 g = (wp.xz / 1792.0 + 0.5) * 448.0; float rd = texture(plan, clamp(g, vec2(1.0), vec2(447.0)) / vec2(448.0, 2688.0)).r * 255.0;
 		if (rd > 0.02){
 			// Streets: pressed earth and stone slabs, sunk a little into the sand, which drifts back over the edges.
 			float wob = (s.r - 0.5) * 0.5 * fine + (m2.a - 0.5) * 0.45; paved = smoothstep(0.42, 0.58, rd + wob * 0.6); float big = smoothstep(1.1, 1.6, rd);
@@ -138,6 +139,17 @@ void fragment(){
 			float out_ = length(wp.xz - vec2(0.0, 44.0)) - land_end; float lw = max(fwidth(out_), 0.6); ALBEDO *= 1.0 - 0.42 * show_plan * smoothstep(-lw, lw, out_); float rim = 1.0 - smoothstep(0.8, 0.8 + lw * 1.4, abs(out_)); ALBEDO = mix(ALBEDO, vec3(0.90, 0.52, 0.22), 0.85 * rim * show_plan); glow += vec3(0.90, 0.45, 0.14) * 0.16 * rim * show_plan; // where the city's land ends
 			for (int i = 0; i < 2; i++){ vec4 r = i == 0 ? pv_a : pv_b; if (pv_col.a > 0.0 && g.x > r.x && g.y > r.y && g.x < r.z && g.y < r.w){ float e = min(min(g.x - r.x, r.z - g.x), min(g.y - r.y, r.w - g.y)) < 0.3 ? 1.0 : 0.0; ALBEDO = mix(ALBEDO, pv_col.rgb, 0.45 + 0.45 * e); glow = pv_col.rgb * (0.08 + 0.16 * e); } }
 		}
+	}
+	if (show_water > 0.01 && live > 0.5 && max(abs(wp.x), abs(wp.z)) < 880.0){ // while a well is being placed: from dry (rust) to damp (bright water)
+		vec2 g = (wp.xz / 1792.0 + 0.5) * 448.0; float v = texture(plan, (clamp(g, vec2(1.0), vec2(447.0)) + vec2(0.0, 2240.0)) / vec2(448.0, 2688.0)).r * 1.5; ivec2 c = ivec2(floor(g)); float can = cell_of(c, 2);
+		vec3 low = vec3(0.30, 0.085, 0.030); vec3 fair = vec3(0.115, 0.200, 0.205); vec3 good = vec3(0.10, 0.52, 0.62); vec3 hue = v < 1.0 ? mix(low, fair, smoothstep(0.35, 0.97, v)) : mix(fair, good, smoothstep(1.0, 1.42, v));
+		float near_ = 1.0 - smoothstep(4.0, 14.0, cell_of(c, 3)); float line = fwidth(v * 8.0); float ring = smoothstep(line * 1.5 + 0.02, line * 0.4, abs(fract(v * 8.0) - 0.5)) * step(1.03, v) * clamp(0.35 / max(line, 0.001), 0.0, 1.0); // height lines in the damp
+		float k = show_water * can * smoothstep(-2.0, 2.0, land_end - length(wp.xz - vec2(0.0, 44.0))) * (0.62 + 0.20 * near_); ALBEDO = mix(ALBEDO, hue * mix(0.85, 1.1, s.r), k); glow += hue * k * (0.05 + 0.20 * smoothstep(1.05, 1.45, v)) + good * ring * k * 0.22;
+	}
+	if (gust.x > 0.01 && dist < 2600.0 && !is_far){ // sand streaming low over the ground, streets and all
+		mat2 turn = mat2(vec2(WIND.x, -WIND.y), vec2(WIND.y, WIND.x)); vec2 a = turn * wp.xz; vec2 ax = turn * gx; vec2 ay = turn * gy; vec2 z1 = vec2(310.0, 30.0); vec2 z2 = vec2(120.0, 9.0); vec2 run = vec2(gust.y, 0.0); a.y += 5.0 * sin(a.x / 90.0 + wp.z * 0.01);
+		float st = textureGrad(noise_tex, (a - run) / z1, ax / z1, ay / z1).r * 0.60 + textureGrad(noise_tex, (a - run * 1.35) / z2, ax / z2, ay / z2).g * 0.40; st = smoothstep(0.47, 0.70, st) * gust.x * (1.0 - 0.75 * rock) * smoothstep(2600.0, 1300.0, dist) * mix(0.45, 1.0, cs.x);
+		ALBEDO = mix(ALBEDO, sand * vec3(1.12, 1.08, 1.0), st * 0.58);
 	}
 	vec2 d2 = (s.gb * 2.0 - 1.0) * fine * 0.9;
 	vec3 N = normalize(n + push * rock + vec3(d2.x, 0.0, d2.y) * (1.0 - rock) * (1.0 - 0.7 * paved));

@@ -125,6 +125,16 @@ Agreed by voice: one to four players on one planet, a camp each, one player host
 - A code holds the host's internet address, so it should go only to friends. The game says so.
 - If the host's computer crashes, up to about a minute and a half of play is lost.
 
+## Sky and weather (asked for by voice; built 28 December 2026, version 0.7.0)
+- **Water map.** While an air well or great well is held, the ground shows what it would catch there: rust where buildings block the air, dull green for the normal share, bright blue where the air is damp. Damp air covers about a quarter of the land and gives up to half as much again (`Sim.damp`). Never more than the game really pays: a test compares the two.
+- **Day and night.** One clock for the whole planet (`Realm.sky`), 15 real minutes a day, 8 to 20 with a slider: on the page that opens a shared world (the host decides), and in Settings for your own city. It runs in real time, does not speed up with the game, and stops when the game is paused. Midday, low sun and night are exactly the looks tuned by hand; dawn, morning and dusk lie between them (`daylight.gd`). The counter in the bar still counts the city's short days (a minute at normal speed); renaming it is still the user's choice.
+- **Sandstorm.** The first after 14 short days, then every 12 to 20, with a day's warning. A wall of dust comes in from the open desert. Wells catch half, no ship flies (freighters wait), the worm hears nothing, and a harvester left out has a 30% chance to be buried. Fresh spice comes up afterwards.
+- **Dry wind.** Bleached air, sand streaming over the ground, bending palms. The store in the top bar shows in orange what this wind will still take, and every cistern and great well has a level gauge. A storm and a dry wind never come together.
+- **Shadows and speed.** Stored sunlight now comes in pairs: the next is worked out in strips over about three seconds, for where the sun will be, and the picture fades to it. Measured at 4K: almost nothing for that and for the dry wind, 1.3 ms a frame inside a storm.
+
+## Asked about, not ordered
+- **Further cities** (asked about, not ordered): there is no way to found one. Suggested: from the City stage, paid with a freighter of money, water and settlers, once more land has been made.
+
 ## Still open
 - Founding further cities, rival houses, war, alliances and a market: agreed for later, not planned yet.
 - Names for the four lands and the game itself are placeholders until the user picks.

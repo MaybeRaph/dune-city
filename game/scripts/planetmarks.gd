@@ -48,6 +48,7 @@ static func days(sec: float) -> String: var d := sec * Sim.RATE / Sim.DAY; retur
 func about(s: Dictionary) -> Array:
 	var r := view.rules; var name_ := "Your freighter" if s.who == main.realm.me else "%s's freighter" % main.realm.player(s.who)
 	if not s.busy: return [name_, "At %s" % r.cities[s.home].name]
+	if s.get("wait", false): return [name_, "Waiting for the sandstorm to pass"]
 	if s.back: return [name_, "Going home, %s" % days(r.eta(s))]
 	return [name_, "Loading %s" % Realm.goods(s.load)] if s.t < Planet.LOAD else [name_, "%s for %s, %s" % [Realm.goods(s.load), r.cities[s.b].name, days(r.eta(s))]]
 func _paint() -> void:
@@ -68,6 +69,7 @@ func _paint() -> void:
 			if main.dist > 22000.0: pad.draw_arc(p, m * 1.7, 0, TAU, 32, Color(col, 0.9 * a), wide, true); pad.draw_rect(Rect2(p - Vector2.ONE * m * 0.5, Vector2.ONE * m), Color(hue, a))
 			var rows := [r.cities[j].name]; if s.has("people"): rows.append("%s, %s people" % [Stages.LIST[s.stage].name, Builder._big(s.people)])
 			if not main.realm.online(r.cities[j].who): rows.append("%s is away, so it rests" % main.realm.player(r.cities[j].who))
+			if s.get("storm", false): rows.append("A sandstorm is over it")
 			if s.get("hunt", false): rows.append("A worm is hunting there"); col = GLOW
 			var up := 0.0 if main.dist > 22000.0 else clampf(1100.0 / (2.0 * main.dist * 0.2493) * pad.size.y, 0.0, pad.size.y * 0.3); var box := _tag(p + Vector2(0, 20 * k + up), rows, col, a); hits.append([box.merge(Rect2(p - Vector2.ONE * 26 * k, Vector2.ONE * 52 * k)), "city", j])
 	for s in r.ships:
@@ -75,7 +77,7 @@ func _paint() -> void:
 		if not s.busy and main.dist > 22000.0: continue # at home it is part of its city
 		var p := _seen(u.dir, u.high); if p.x < -1e5: continue
 		var m := 7.0 * k; var hot: bool = p.distance_to(pad.get_local_mouse_position()) < 26.0 * k; var col: Color = GLOW if hot else HUES[s.who]
-		if u.far > 2500.0: pad.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -m), p + Vector2(m, 0), p + Vector2(0, m), p + Vector2(-m, 0)]), Color(col, 0.95))
+		if u.far > 2500.0 and pad.get_rect().grow(200.0).has_point(p): pad.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -m), p + Vector2(m, 0), p + Vector2(0, m), p + Vector2(-m, 0)]), Color(col, 0.95))
 		var box := _tag(p - Vector2(0, 68 * k), about(s), col, 1.0) if u.far < 160000.0 or hot else Rect2(p, Vector2.ZERO); hits.push_front([box.merge(Rect2(p - Vector2.ONE * 20 * k, Vector2.ONE * 40 * k)), "ship", s.id])
 func _hit(at: Vector2) -> bool:
 	for h in hits:

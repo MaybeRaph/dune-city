@@ -6,8 +6,8 @@ const TOOLS := [
 	["homes", "Housing", KEY_H, "Drag over land beside a road. Tents come first, then stone houses, then dense blocks. The line under the button shows how much more the city wants."],
 	["industry", "Industry", KEY_I, "Drag over land beside a road. Work for most people. It uses some water."],
 	["trade", "Trade", KEY_T, "Drag over land beside a road. Markets give work too, but a city only needs so many."],
-	["airwell", "Air well", KEY_G, "Click beside a road. Catches water from the air, enough for about 100 people. Open ground around it catches more."],
-	["greatwell", "Great well", KEY_B, "Click beside a road. Water for up to 900 people, but it needs 40 workers and open ground."],
+	["airwell", "Air well", KEY_G, "Click beside a road. Catches water from the air, enough for about 100 people. The ground shows where: the brighter the blue, the more it catches."],
+	["greatwell", "Great well", KEY_B, "Click beside a road. Water for up to 900 people, but it needs 40 workers and open ground. The brighter the blue, the more it catches."],
 	["cistern", "Cistern", KEY_C, "Click beside a road. Stores 800 water, for when a dry wind stops the air wells."],
 	["spiceworks", "Spice works", KEY_P, "Click beside a road. Spice pays for the city. It comes with a harvester, a ship and a scout. Room for more harvesters comes with your milestones."],
 	["scout", "Scout", KEY_O, "Click a spice field. A flyer finds its rich veins, then stays to watch for the worm."],
@@ -26,7 +26,7 @@ const HUES := {watchtower = SAND, shiphall = SPICE, citadel = SAND, spiceworks =
 var main: Node; var me := 0 # which player this is
 var miles: Milestones; var tight := 1.0; var shown := -1; var city: Sim # the stage the toolbar was built for, and in which city
 var tool := ""; var from := Vector2i(-1, -1); var cells := {}; var clocks: Array[Button] = []; var tip: Label; var day: Label; var dock: Control; var facts := {}; var bars := {}; var store: ColorRect; var notes: VBoxContainer; var said := ""; var due := 0.0; var chosen := 0; var pressed := Vector2(-1, -1); var spot := {}; var spot_at := Vector3i(-1, 0, 0); var acts: HBoxContainer; var acts_now := ""; var said_labels: Array[Label] = []; var chosen_rig := 0; var chosen_field := 0; var marks: Marks; var threat: ColorRect; var lintel: Slab; var aim := Vector3.INF; var drawing := 0; var route_end := Vector2.ZERO # the rig whose route is being drawn, and where that has got to
-var foot: Control
+var foot: Control; var ebb: ColorRect # the part of the store this wind will still take
 const DESERT := ["scout", "harvest", "thumper"]
 func _init(m: Node) -> void: main = m; layer = 5
 func _ready() -> void: _build(); get_viewport().size_changed.connect(func() -> void: _build())
@@ -39,7 +39,7 @@ func _build(slim := 1.0, close := false) -> void: # close: narrower cells, the f
 	var full := k; k *= tight # a long toolbar gets a little smaller, so that it fits
 	var bar := Slab.new(k, Vector4(34, 13, 34, 26), 20.0); bar.mouse_filter = Control.MOUSE_FILTER_STOP; bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER; bottom.add_child(bar)
 	var row := HBoxContainer.new(); _gap(row, 2); bar.add_child(row)
-	var when := VBoxContainer.new(); _gap(when, 5); when.alignment = BoxContainer.ALIGNMENT_CENTER; row.add_child(when); day = _head("Day 1", 16, SAND, 0.16); day.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; when.add_child(day); var hands := HBoxContainer.new(); _gap(hands, 1); when.add_child(hands)
+	var when := VBoxContainer.new(); _gap(when, 5); when.alignment = BoxContainer.ALIGNMENT_CENTER; row.add_child(when); day = _head("Day 1", 16, SAND, 0.16); day.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; when.add_child(day); when.add_child(_dial()); var hands := HBoxContainer.new(); _gap(hands, 1); when.add_child(hands)
 	for i in 4:
 		var b := _button("", 12, pace.bind(i)); b.icon = icon(["pause", "play", "fast", "fastest"][i]); b.expand_icon = true; b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER; b.custom_minimum_size = Vector2(33, 27) * k; hands.add_child(b); clocks.append(b)
 		b.mouse_entered.connect(func() -> void: tip.text = ["Pause  (Space)", "Normal speed", "Three times as fast", "Eight times as fast"][i]; _tips(true)); b.mouse_exited.connect(_paint)
@@ -60,6 +60,27 @@ func _build(slim := 1.0, close := false) -> void: # close: narrower cells, the f
 	if need > size.x - 24 * k and slim == 1.0:
 		if close: _build((size.x - 60 * k) / need, true)
 		else: _build(1.0, true)
+## The sky at a glance: where the sun or the moon stands between its rising and its setting, and the weather, now or within a day.
+var dial: Control
+func _dial() -> Control:
+	var c := Control.new(); c.custom_minimum_size = Vector2(134, 21) * k; c.mouse_filter = Control.MOUSE_FILTER_STOP; var kk := k; dial = c
+	c.draw.connect(func() -> void:
+		var h: float = main.hour(); var s: Sim = main.sim; var sun: bool = Daylight.sunlit(h); var u := (h - 0.19) / 0.61 if sun else fposmod(h - 0.80, 1.0) / 0.39; var w := c.size.x - 34 * kk; var y := c.size.y - 3 * kk; var way := PackedVector2Array()
+		for i in 25: var x := i / 24.0; way.append(Vector2(5 * kk + w * x, y - sin(PI * x) * 14 * kk))
+		c.draw_polyline(way, Color(SAND, 0.22), maxf(1, 1.2 * kk), true); c.draw_line(Vector2(0, y), Vector2(w + 10 * kk, y), Color(SAND, 0.45), maxf(1, kk)); var p := Vector2(5 * kk + w * u, y - sin(PI * clampf(u, 0, 1)) * 14 * kk)
+		if sun: c.draw_circle(p, 7.5 * kk, Color(SPICE, 0.25)); c.draw_circle(p, 4.6 * kk, Color(1.0, 0.80, 0.50))
+		else: c.draw_circle(p, 4.6 * kk, Color(0.80, 0.88, 0.90)); c.draw_circle(p + Vector2(2.4, -1.4) * kk, 3.9 * kk, Color(0.075, 0.062, 0.052))
+		var gale := s.storm() or s.storm_at - s.tick < Sim.DAY and s.storm_at > s.tick; if not (gale or s.dry() or s.dry_at - s.tick < Sim.DAY and s.dry_at > s.tick): return
+		var hue := SPICE if s.storm() or s.dry() else Color(SAND, 0.75); var o := Vector2(c.size.x - 19 * kk, 4 * kk) # wind: three lines; a storm: a wall behind them
+		if gale: c.draw_rect(Rect2(o + Vector2(12, -2) * kk, Vector2(6, 18) * kk), hue)
+		for i in 3: c.draw_line(o + Vector2([2.0, -1.0, 3.0][i], 1.0 + 6.0 * i) * kk, o + Vector2(10.5 if gale else 18.0 - i * 2.0, 1.0 + 6.0 * i) * kk, hue, maxf(1, 1.8 * kk)))
+	c.mouse_entered.connect(func() -> void: tip.text = heavens(); _tips(true)); c.mouse_exited.connect(_paint); return c
+func heavens() -> String:
+	var h: float = main.hour(); var s: Sim = main.sim; var sun: bool = Daylight.sunlit(h); var left: float = fposmod((0.80 if sun else 0.20) - h, 1.0) * (main.realm.long if main.realm else 15.0)
+	var t: String = ("Morning" if h < 0.40 else "Midday" if h < 0.58 else "Afternoon" if h < 0.70 else "Evening") if sun else "Night"; t += ". %s in %s." % ["Night falls" if sun else "The sun rises", "less than a minute" if left < 1.0 else "about a minute" if left < 1.6 else "about %d minutes" % roundi(left)]
+	if s.storm(): return t + "  A sandstorm is over the city."
+	if s.dry(): return t + "  A dry wind is blowing."
+	return t + "  A sandstorm is on its way." if s.storm_at - s.tick < Sim.DAY else t + "  A dry wind is on its way." if s.dry_at - s.tick < Sim.DAY else t + "  The air is calm."
 ## A lintel across the top: the city's stage in the middle, its purse and people on the left, water and worm on the right. What needs attention hangs below.
 func _top(bare := false, slim := 1.0) -> void: # bare: without glyphs, when the lintel is too long
 	var full := k; k *= slim
@@ -75,7 +96,7 @@ func _top(bare := false, slim := 1.0) -> void: # bare: without glyphs, when the 
 			rank.mouse_entered.connect(func() -> void: name_.add_theme_color_override("font_color", GLOW); tip.text = "How far your city has come. Click to see what the next stage takes and brings.  (M)"; _tips(true)); rank.mouse_exited.connect(func() -> void: name_.add_theme_color_override("font_color", SAND); _paint()); continue
 		var h := HBoxContainer.new(); _gap(h, 9); row.add_child(h); var g := _glyph(f[3], 29, Color(SAND, 0.72)); g.visible = not bare; h.add_child(g); facts[f[0] + "_mark"] = g
 		var v := VBoxContainer.new(); _gap(v, 1); v.custom_minimum_size.x = f[2] * k; v.alignment = BoxContainer.ALIGNMENT_CENTER; h.add_child(v); var head := _label(f[1], 13, DIM); v.add_child(head); var l := _label("", 20, SAND, 500); v.add_child(l); facts[f[0]] = l; facts[f[0] + "_head"] = head
-		if f[0] == "store": store = _track(v, 0.0, 3, HUES.airwell)
+		if f[0] == "store": store = _track(v, 0.0, 3, HUES.airwell); var e := ColorRect.new(); e.color = SPICE; e.anchor_bottom = 1.0; e.mouse_filter = Control.MOUSE_FILTER_IGNORE; store.get_parent().add_child(e); ebb = e
 		if f[0] == "worm": threat = _track(v, 0.0, 3)
 	notes = VBoxContainer.new(); _gap(notes, 6); notes.mouse_filter = Control.MOUSE_FILTER_IGNORE; top.add_child(notes); k = full
 	var room := get_viewport().get_visible_rect().size.x - 24 * k; var need := panel.get_combined_minimum_size().x
@@ -97,6 +118,7 @@ func _read() -> void:
 	day.text = "Day %d" % s.day(); facts.people.text = _big(s.people) + ("   %+d today" % trend if trend != 0 else ""); facts.homes.text = _big(free)
 	facts.work_head.text = "Out of work" if s.idle > 0 else "Open jobs"; facts.work.text = _big(s.idle if s.idle > 0 else open); facts.work.add_theme_color_override("font_color", SPICE if s.idle > s.people * 0.06 and s.idle > 5 else SAND)
 	facts.water.text = "%s of %s" % [_big(s.used), _big(s.made)]; facts.water.add_theme_color_override("font_color", SPICE if s.used > s.made else SAND); facts.store.text = "%s of %s" % [_big(s.water), _big(s.holds)] + (" +%s" % _big(s.barrels) if s.barrels >= 1.0 else "")
+	var falls := (s.dry() or s.storm()) and s.used > s.made; facts.store_head.text = "Falling %s a day" % _big(s.used - s.made) if falls else "Water in store"; facts.store_head.add_theme_color_override("font_color", SPICE if falls else DIM); ebb.visible = falls; ebb.anchor_right = clampf(s.water / maxf(s.holds, 1.0), 0.0, 1.0); ebb.anchor_left = minf(clampf(s.after_wind() / maxf(s.holds, 1.0), 0.0, 1.0), ebb.anchor_right); if dial: dial.queue_redraw()
 	store.anchor_right = clampf(s.water / maxf(s.holds, 1.0), 0.0, 1.0); for b in bars: bars[b].anchor_right = clampf(s.want[ZONES[b]], 0.0, 1.0)
 	if not guest: cells.harvest.modulate.a = 1.0 if s.sands.rigs.size() else 0.45; cells.scout.modulate.a = 1.0 if s.sands.flyers.size() else 0.45
 	if cells.has("thumper"): cells.thumper.modulate.a = 1.0 if s.sands.flyers.size() and s.money >= Sands.THUMP else 0.45
@@ -191,7 +213,7 @@ func about(id: int) -> String:
 		if not h.on: return "%s. It has lost its road and stands still." % name
 		var air: float = s.gift.air
 		if h.piece == "cistern": return "Cistern. Holds %s water when full." % _big(Sim.WORKS.cistern.store)
-		return "%s. Catches %s water a day%s: %d%% of what fully open ground would give." % [name, _big(Sim.WORKS[h.piece].water * h.open * air * (Sim.DRY if s.dry() else 1.0)), " in this dry wind" if s.dry() else "", roundi(h.open * 100)]
+		return "%s. Catches %s water a day%s: %d%% of what fully open ground would give." % [name, _big(Sim.WORKS[h.piece].water * h.open * air * s.weather()), " in this storm" if s.storm() else " in this dry wind" if s.dry() else "", roundi(h.open * 100)]
 	if h.kind == Sim.SPICE:
 		var here := s.sands.rigs.filter(func(r): return r.yard == id).size(); return "Spice works. %d of %d harvesters, %d%% staffed.%s" % [here, s.rank().berths, roundi(s.crew * 100), " Refining %d spice." % h.spice if h.spice >= 1.0 else ""] if h.on else "Spice works. It has lost its road and stands still."
 	if h.kind == Sim.CIVIC:

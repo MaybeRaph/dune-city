@@ -15,6 +15,7 @@ const ROWS := [
 	["grain", "Film grain", ["Off", "Light", "Film"], [0.0, 0.5, 1.0], 2, ["A clean picture.", "Half strength, close to Part Two.", "Measured from the films."]],
 	["counter", "FPS counter", ["Off", "On"], [false, true], 1, ["Hides the numbers in the corner.", "Shows frame rate and 3D sharpness."]],
 	["size", "Interface size", ["80%", "90%", "100%", "115%", "130%"], [0.8, 0.9, 1.0, 1.15, 1.3], 2, ["The smallest bars and text.", "A little smaller.", "The size it was drawn for.", "A little larger.", "The largest. Long bars stop growing where the screen ends."]],
+	["day", "Day length", ["8 min", "9 min", "10 min", "11 min", "12 min", "13 min", "14 min", "15 min", "16 min", "17 min", "18 min", "19 min", "20 min"], [8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0, 19.0, 20.0], 7, ["Real minutes from one sunrise to the next, in your own city. The city works at the same pace either way."]],
 ]
 var pick := {}; var row := 0; var panel: Slab; var help: Label; var cells := {}; var names := {}; var shade: ColorRect; var file := FILE
 
@@ -35,7 +36,7 @@ func save() -> void:
 func _ready() -> void: visible = false; _build(); get_viewport().size_changed.connect(_build)
 func _build() -> void:
 	for c in get_children(): remove_child(c); c.queue_free()
-	cells.clear(); names.clear(); var size := get_viewport().get_visible_rect().size; k = maxf(0.2, minf(minf(size.y / 1080.0, size.x / 1100.0) * grow, minf(size.y / 800.0, size.x / 1000.0)))
+	cells.clear(); names.clear(); var size := get_viewport().get_visible_rect().size; k = maxf(0.2, minf(minf(size.y / 1080.0, size.x / 1100.0) * grow, minf(size.y / 880.0, size.x / 1000.0)))
 	shade = ColorRect.new(); shade.color = Color(0.03, 0.02, 0.015, 0.22); shade.set_anchors_preset(Control.PRESET_FULL_RECT); add_child(shade)
 	var mid := CenterContainer.new(); mid.set_anchors_preset(Control.PRESET_FULL_RECT); add_child(mid)
 	panel = Slab.new(k, Vector4(64, 38, 64, 34), 22.0).with("groove", 9.0); panel.mouse_filter = Control.MOUSE_FILTER_STOP; mid.add_child(panel)
@@ -44,6 +45,8 @@ func _build() -> void:
 	for i in ROWS.size():
 		var r: Array = ROWS[i]; var h := HBoxContainer.new(); _gap(h, 4); v.add_child(h)
 		var n := _label(r[1], 20, SAND); n.custom_minimum_size.x = 190 * k; n.vertical_alignment = VERTICAL_ALIGNMENT_CENTER; h.add_child(n); names[r[0]] = n; cells[r[0]] = []
+		if r[0] == "day": # a slider. In a shared world the host sets it when the world is opened
+			h.visible = not together; var say := _label(r[2][pick.day], 19, GLOW, 500); say.custom_minimum_size.x = 76 * k; var s := _slide(420, r[2].size(), pick.day, func(j: int) -> void: say.text = r[2][j]; choose(i, j)); s.mouse_entered.connect(func() -> void: help.text = r[5][0]); s.mouse_exited.connect(_paint); h.add_child(s); h.add_child(say); slider = s; slid = say; continue
 		for j in r[2].size():
 			var b := _button(r[2][j], 19, choose.bind(i, j)); b.mouse_entered.connect(func() -> void: help.text = r[5][j]); b.mouse_exited.connect(_paint); h.add_child(b); cells[r[0]].append(b)
 	help = _label("", 17, DIM); help.custom_minimum_size = Vector2(780 * k, 26 * k); v.add_child(help); v.add_child(_line())
@@ -53,18 +56,19 @@ func _build() -> void:
 	for q in [["Back", func() -> void: open(false)]] if front else [["Resume", func() -> void: open(false)]] + ([] if together else [["New city", _fresh]]) + [["Leave this world" if together else "Main menu", func() -> void: open(false); title_asked.emit()], ["Quit game", func() -> void: quit_asked.emit()]]:
 		var b := _button(q[0], 19, q[1]); foot.add_child(b); _dress(b, false, Vector2(20, 8), true); if q[0] == "New city": fresh = b
 	_paint()
-const KEYS := [["W A S D", "Move"], ["Q  E", "Turn"], ["Wheel", "Zoom"], ["Right drag", "Tilt and turn"], ["Space", "Pause"], ["M", "Milestones"], ["Tab", "The planet"], ["Enter", "Cargo"], ["Shift + 1 to 4", "Day, low sun, dust, night"], ["F", "Fullscreen"]]
+const KEYS := [["W A S D", "Move"], ["Q  E", "Turn"], ["Wheel", "Zoom"], ["Right drag", "Tilt and turn"], ["Space", "Pause"], ["M", "Milestones"], ["Tab", "The planet"], ["Enter", "Cargo"], ["Shift + 1 to 4", "Hold one light"], ["Shift + 5", "Let the day run"], ["F", "Fullscreen"]]
 var front := false # opened from the start menu
 var together := false # in a shared world, where nobody can start over
 func _paint() -> void:
 	for i in ROWS.size():
 		var r: Array = ROWS[i]; names[r[0]].add_theme_color_override("font_color", SPICE if i == row else SAND)
 		for j in cells[r[0]].size(): _dress(cells[r[0]][j], pick[r[0]] == j)
-	help.text = ROWS[row][5][pick[ROWS[row][0]]]
+	help.text = ROWS[row][5][mini(pick[ROWS[row][0]], ROWS[row][5].size() - 1)]
+	if slider: slider.set_meta("at", pick.day); slider.queue_redraw(); slid.text = ROWS.filter(func(r): return r[0] == "day")[0][2][pick.day]
 func choose(i: int, j: int) -> void:
 	row = i; pick[ROWS[i][0]] = j; _paint(); save(); changed.emit()
 	if ROWS[i][0] == "window": window_asked.emit(ROWS[i][3][j])
-var fresh: Button; var sure := false
+var slider: Control; var slid: Label; var fresh: Button; var sure := false
 ## Starting over throws the city away, so it takes a second press.
 func _fresh() -> void:
 	if sure: sure = false; new_city.emit(); open(false)
@@ -88,8 +92,9 @@ func _input(e: InputEvent) -> void:
 	if not visible: return
 	var n: int = ROWS[row][2].size()
 	match e.keycode:
-		KEY_UP: row = posmod(row - 1, ROWS.size()); _paint()
-		KEY_DOWN: row = posmod(row + 1, ROWS.size()); _paint()
+		KEY_UP, KEY_DOWN:
+			row = posmod(row + (1 if e.keycode == KEY_DOWN else -1), ROWS.size()); if together and ROWS[row][0] == "day": row = posmod(row + (1 if e.keycode == KEY_DOWN else -1), ROWS.size())
+			_paint()
 		KEY_LEFT: choose(row, maxi(pick[ROWS[row][0]] - 1, 0))
 		KEY_RIGHT: choose(row, mini(pick[ROWS[row][0]] + 1, n - 1))
 		_: return

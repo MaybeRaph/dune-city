@@ -23,16 +23,23 @@ float ship_outline(vec2 q, vec4 way){ // a freighter from above, for its shadow;
 const float NEAR = 3072.0; const float CITY = 1792.0;
 // Stored sunlight (scripts/sunmap.gd): how high the shade reaches at each spot. sun_store: 0 = live shadows only, 1 = the stored map.
 global uniform sampler2D sun_city : filter_linear, repeat_disable; global uniform sampler2D sun_land : filter_linear, repeat_disable; global uniform float sun_store;
+global uniform sampler2D sun_city_b : filter_linear, repeat_disable; global uniform sampler2D sun_land_b : filter_linear, repeat_disable; global uniform float sun_mix; // the sun moves: the picture fades from the first pair of maps to the second and back
 float shade_at(sampler2D m, vec2 w, float size, float n, float y, float soft){
 	vec2 t = (w / size + 0.5) * n - 0.5; vec2 f = fract(t); vec4 h = textureGather(m, (floor(t) + 1.0) / n, 0); // four neighbours: (0,1) (1,1) (1,0) (0,0)
 	vec4 l = clamp((vec4(y) - h) / soft + 0.5, 0.0, 1.0); return mix(mix(l.w, l.z, f.x), mix(l.x, l.y, f.x), f.y);
+}
+float shade_in(vec2 w, float size, float n, float y, float soft, bool city){
+	float a = 1.0; float b = 1.0;
+	if (sun_mix < 1.0) a = city ? shade_at(sun_city, w, size, n, y, soft) : shade_at(sun_land, w, size, n, y, soft);
+	if (sun_mix > 0.0) b = city ? shade_at(sun_city_b, w, size, n, y, soft) : shade_at(sun_land_b, w, size, n, y, soft);
+	return sun_mix <= 0.0 ? a : sun_mix >= 1.0 ? b : mix(a, b, sun_mix);
 }
 float sun_seen(vec3 p, vec3 n){
 	vec2 w = p.xz + n.xz * 0.8; float r = max(abs(w.x), abs(w.y)); float s = 1.0;
 	if (r > NEAR * 0.5 - 2.0) return 1.0;
 	bool city = r < CITY * 0.5 - 2.0; // in the city: the full map from afar; close up only the shade of the mountains, since live shadows do the rest
-	if (city && sun_store > 0.0) s = mix(1.0, shade_at(sun_city, w, CITY, 4096.0, p.y + 0.25, 0.5), sun_store);
-	if (!city || sun_store < 1.0) s *= mix(1.0, shade_at(sun_land, w, NEAR, 2048.0, p.y + 1.5, 3.0), smoothstep(NEAR * 0.5 - 2.0, NEAR * 0.5 - 120.0, r));
+	if (city && sun_store > 0.0) s = mix(1.0, shade_in(w, CITY, 4096.0, p.y + 0.25, 0.5, true), sun_store);
+	if (!city || sun_store < 1.0) s *= mix(1.0, shade_in(w, NEAR, 2048.0, p.y + 1.5, 3.0, false), smoothstep(NEAR * 0.5 - 2.0, NEAR * 0.5 - 120.0, r));
 	return s;
 }
 // How much sky a point sees, and how much sand gathers there. Works for any building with no bake.
@@ -53,6 +60,25 @@ vec3 ambient(vec3 n, float vis){
 	float facing = 0.75 + 0.25 * dot(n, normalize(vec3(sun_dir.x, 0.0, sun_dir.z)));
 	return sky_fill * mix(0.35, 1.0, up) * vis * facing + bounce * (1.15 - 0.75 * up) * mix(0.35, 1.0, vis);
 }
+// Wind and sandstorm. A storm is a real body of dust, a wall that comes in from the open desert: everything between its front and its back, below its top.
+const vec2 WIND = vec2(0.4200, -0.9075); // the way it blows: in from the sand sea
+global uniform vec4 storm;   // x where its front is, metres along the wind from the middle of the city; y how thick; z how high; w where its back is
+global uniform vec3 storm_col; global uniform sampler2D cloud_tex : filter_linear_mipmap, repeat_enable;
+global uniform vec4 gust;    // x sand streaming over the ground, y how far the wind has blown (metres), z how hard it blows, 0 to 1
+void cut_to(inout vec2 r, float a, float b){ if (abs(b) < 1e-5) { if (a > 0.0) r = vec2(1.0, 0.0); } else { float s = -a / b; if (b > 0.0) r.y = min(r.y, s); else r.x = max(r.x, s); } } // keep the part of a ray where a + b s < 0
+float puffs(vec2 q){ return textureLod(cloud_tex, q / 3100.0, 1.6).r * 0.52 + textureLod(cloud_tex, q / 1250.0 + 0.37, 1.8).g * 0.31 + textureLod(cloud_tex, q / 480.0 + 0.71, 1.4).b * 0.17; } // how far the dust swells out here, about 0.3 to 0.75
+vec4 storm_air(vec3 cam, vec3 u, float L){ // rgb its colour here, a how much it hides
+	float a = dot(cam.xz, WIND); float b = dot(u.xz, WIND); vec2 r = vec2(0.0, L);
+	cut_to(r, a - storm.x - 420.0, b); cut_to(r, storm.w - a, -b); cut_to(r, cam.y - storm.z - 120.0, u.y); if (r.y <= r.x) return vec4(0.0);
+	vec2 m = r; cut_to(m, a - storm.x - 60.0, b); vec3 e = cam + u * min(m.x, r.y); float side = e.x * WIND.y - e.z * WIND.x; vec2 q = vec2(side, e.y * 1.3 - dot(e.xz, WIND) + gust.y * 0.45); // billows, laid over its face and its top in one go
+	float out_ = smoothstep(20.0, 260.0, r.x); float n = 0.53; float lit = 1.0;
+	if (out_ > 0.0){ n = puffs(q); lit = clamp(0.62 + (n - puffs(q + vec2(26.0, 58.0))) * 5.5 + (n - 0.53) * 1.3, 0.0, 1.25); } // lit from above, so every billow has a bright crown and a dark underside
+	n = clamp((n - 0.53) * 3.2, -1.0, 1.0); float edge = n * 95.0 + 45.0 * sin(side / 900.0);
+	float lean = max(e.y, 0.0) * 0.55; // it leans back: the foot runs ahead of the crown
+	r = vec2(0.0, L); cut_to(r, a - storm.x - n * 120.0 + lean - 80.0, b); cut_to(r, storm.w - a, -b); cut_to(r, cam.y - storm.z - edge, u.y); float t = max(r.y - r.x, 0.0) * storm.y;
+	r = vec2(0.0, L); cut_to(r, a - storm.x - 420.0, b); cut_to(r, storm.x - 60.0 - a, -b); cut_to(r, cam.y - 45.0 - 30.0 * n, u.y); t += max(r.y - r.x, 0.0) * storm.y * 0.55; // sand torn up along the ground ahead of it
+	float up = clamp((e.y + 40.0) / (storm.z + 120.0), 0.0, 1.0); float air = (1.0 - exp(-haze_k.x * 0.30 * mix(2.6, 0.5, up) * max(m.x - 150.0, 0.0))) * out_; return vec4(mix(storm_col * mix(1.0, mix(0.50, 1.14, lit) * mix(0.80, 1.08, up), out_), haze_far, air), 1.0 - exp(-t)); // the air in front of it pales it, its foot most of all
+}
 vec4 haze(vec3 p, vec3 cam){
 	vec3 d = p - cam; float L = length(d); float k = haze_k.x;
 	float hf = haze_k.y; float t;
@@ -65,7 +91,9 @@ vec4 haze(vec3 p, vec3 cam){
 	}
 	float f = 1.0 - exp(-t);
 	float s = pow(max(dot(d / L, sun_dir), 0.0), 6.0);
-	return vec4(mix(haze_col, haze_far, smoothstep(0.35, 0.95, f)) * (1.0 + 0.35 * s), f);
+	vec4 air_ = vec4(mix(haze_col, haze_far, smoothstep(0.35, 0.95, f)) * (1.0 + 0.35 * s), f);
+	if (storm.y > 0.0){ vec4 g = storm_air(cam, d / max(L, 0.001), L); float all = 1.0 - (1.0 - f) * (1.0 - g.a); air_ = vec4(mix(air_.rgb, g.rgb, clamp(g.a / max(all, 0.001), 0.0, 1.0)), all); }
+	return air_;
 }
 
 // Film finish, inside the surface shaders so it needs no full-screen pass: darker corners, a trace of flicker, and grain. In both films grain sits in the
