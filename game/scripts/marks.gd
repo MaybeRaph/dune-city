@@ -27,13 +27,6 @@ func _circle(x: float, z: float, r: float, col: Color, wide: float) -> void:
 func _draw() -> void:
 	if font == null: font = bar._font(500, 0)
 	var s: Sim = bar.main.sim; var d := s.sands; var k := bar.k
-	if (s.dry() or s.storm() or bar.tool == "cistern") and bar.main.dist < 1500.0: # what is left in every large store, and how far this wind will bring it down
-		var full := clampf(s.water / maxf(s.holds, 1.0), 0.0, 1.0); var low := clampf(s.after_wind() / maxf(s.holds, 1.0), 0.0, full); var falls := s.used > s.made and (s.dry() or s.storm()); var hue: Color = bar.HUES.airwell
-		for id in s.wells:
-			var h: Dictionary = s.houses[id]; if Sim.WORKS[h.piece].store < 200.0: continue
-			var m := s.middle(h); var at := on_screen(m.x, m.y, 19.0); if at.x < -1e5: continue
-			var tall := 38.0 * k; var wide := 9.0 * k; var a := at - Vector2(wide / 2, tall + 6 * k); draw_rect(Rect2(a, Vector2(wide, tall)).grow(2.0 * k), Ui.NIGHT); draw_rect(Rect2(a + Vector2(0, tall * (1.0 - low)), Vector2(wide, tall * low)), hue)
-			if falls: var t := fmod(Time.get_ticks_msec() * 0.0009, 1.0); draw_rect(Rect2(a + Vector2(0, tall * (1.0 - full)), Vector2(wide, tall * (full - low))), Color(Ui.SPICE, 0.85)); var y := a.y + tall * (0.15 + 0.55 * t); draw_polyline(PackedVector2Array([Vector2(a.x + wide + 5 * k, y), Vector2(a.x + wide + 9 * k, y + 5 * k), Vector2(a.x + wide + 13 * k, y)]), Color(Ui.SPICE, sin(PI * t)), maxf(1.0, 2.0 * k), true)
 	var red := Color(0.92, 0.27, 0.12); var hunted: int = d.worm.rig if d.worm.get("state", "") in ["hunt", "strike"] and d.worm.kind == "rig" and d.worm.seen else 0
 	if bar.tool in bar.DESERT:
 		for f in d.fields:

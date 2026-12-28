@@ -51,7 +51,7 @@ static func weather(p: Dictionary, wind: float, storm: float) -> Dictionary:
 		var d: Dictionary = LOOKS.dust; var lit := maxf(bright, 0.95); var lamps: float = maxf(p.k.w, 0.7); var full := {}
 		for q in ["fill", "bounce", "haze", "far", "top", "hor", "tint"]: full[q] = d[q] * lit
 		for q in full: p[q] = p[q].lerp(full[q], storm)
-		p.sun = p.sun.lerp(d.sun, storm * bright); p.e = lerpf(p.e, p.e * 0.36, storm); p.disc = lerpf(p.disc, 0.0, storm); p.dust = lerpf(p.dust, 1.0, storm); p.gi = lerpf(p.gi, d.gi, storm * bright); p.plume = lerpf(p.plume, 1.0, storm); p.k = p.k.lerp(Vector4(d.k.x, d.k.y, 0.0, lamps), storm)
+		p.sun = p.sun.lerp(d.sun, storm * bright); p.e = lerpf(p.e, p.e * lerpf(1.0, 0.36, bright), storm); p.disc = lerpf(p.disc, 0.0, storm); p.dust = lerpf(p.dust, 1.0, storm); p.gi = lerpf(p.gi, d.gi, storm * bright); p.plume = lerpf(p.plume, 1.0, storm); p.k = p.k.lerp(Vector4(d.k.x, d.k.y, 0.0, lamps), storm)
 		p.luts = [p.luts[0], p.luts[1], p.luts[2], storm * bright] # the last one: how much of the dust grade goes over it
 	return p
 static func name(t: float) -> String: return "night" if t < 0.165 or t > 0.845 else "dawn" if t < 0.215 else "day" if t < 0.665 else "low" if t < 0.79 else "dusk"

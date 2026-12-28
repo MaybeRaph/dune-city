@@ -33,7 +33,7 @@ func _ready() -> void: _build(); get_viewport().size_changed.connect(func() -> v
 func _build(slim := 1.0, close := false) -> void: # close: narrower cells, the first thing to try when the toolbar is too long
 	tight = slim
 	for c in get_children(): remove_child(c); c.queue_free()
-	cells.clear(); clocks.clear(); facts.clear(); bars.clear(); said = ""; acts_now = ""; var size := get_viewport().get_visible_rect().size; k = maxf(0.2, minf(size.y / 1080.0, size.x / 1880.0) * grow); marks = Marks.new(self); add_child(marks); marks.visible = not aside
+	cells.clear(); clocks.clear(); facts.clear(); bars.clear(); said = ""; acts_now = ""; var size := get_viewport().get_visible_rect().size; k = maxf(0.2, minf(size.y / 1080.0, size.x / 1880.0) * grow); marks = Marks.new(self); marks.add_child(Gauges.new(self)); add_child(marks); marks.visible = not aside
 	var bottom := VBoxContainer.new(); foot = bottom; bottom.visible = not aside; bottom.set_anchors_preset(Control.PRESET_BOTTOM_WIDE); bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN; bottom.offset_bottom = 12 * k; _gap(bottom, 12); bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(bottom); dock = bottom # the plinth runs on below the screen's edge
 	var tips := Slab.new(k, Vector4(22, 10, 22, 10), 6.0).with("groove", 0.0).with("solid", 0.90); tips.size_flags_horizontal = Control.SIZE_SHRINK_CENTER; bottom.add_child(tips); var line := HBoxContainer.new(); _gap(line, 14); line.mouse_filter = Control.MOUSE_FILTER_IGNORE; tips.add_child(line); tip = _label("", 17, SAND); line.add_child(tip); acts = HBoxContainer.new(); _gap(acts, 6); acts.mouse_filter = Control.MOUSE_FILTER_IGNORE; line.add_child(acts)
 	var full := k; k *= tight # a long toolbar gets a little smaller, so that it fits

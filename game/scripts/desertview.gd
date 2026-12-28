@@ -218,8 +218,13 @@ func _clouds(dt: float) -> void:
 		buf[o + 12] = p.look; buf[o + 13] = fmod(p.look * 7.3, 1.0); buf[o + 14] = fmod(p.look * 3.1, 1.0); buf[o + 15] = p.k * smoothstep(0.0, 0.08, f) * (1.0 - f) * (1.0 - f); o += 16
 	mm.visible_instance_count = o / 16; if o: mm.buffer = buf
 ## Distance from the camera to the nearest machine or worm in front of it, so the lens never cuts into one.
-func nearest(cam: Camera3D) -> float:
-	var best := 1e9; var ahead := -cam.global_basis.z
-	for u in units.values(): for l in [u.parts[0]]: if l[0].visible: best = minf(best, maxf((l[0].position - cam.position).dot(ahead) - 26.0, 2.0) if (l[0].position - cam.position).dot(ahead) > -26.0 else 1e9)
-	if worm.visible: best = minf(best, maxf((worm.position + Vector3(0, 90, 0) - cam.position).dot(ahead) - 90.0, 2.0))
-	return best
+func nearest(cam: Camera3D) -> float: # only what the lens can see: a ship off to the side must not coarsen the shadows of the whole picture
+	var found := [1e9]; var o := cam.position; var b := cam.global_basis; var ty := tan(deg_to_rad(cam.fov * 0.5)); var sz := cam.get_viewport().get_visible_rect().size; var tx := ty * sz.x / sz.y
+	var sides: Array[Vector3] = [(b.x + b.z * tx).normalized(), (-b.x + b.z * tx).normalized(), (b.y + b.z * ty).normalized(), (-b.y + b.z * ty).normalized()]
+	var see := func(at: Vector3, r: float) -> void:
+		var d := at - o; var deep := -d.dot(b.z); if deep < -r: return
+		for n in sides: if n.dot(d) > r + 14.0: return
+		found[0] = minf(found[0], maxf(deep - r, 2.0))
+	for u in units.values(): if u.parts[0][0].visible: see.call(u.parts[0][0].position, 26.0)
+	if worm.visible: see.call(worm.position + Vector3(0, 90, 0), 90.0)
+	return found[0]

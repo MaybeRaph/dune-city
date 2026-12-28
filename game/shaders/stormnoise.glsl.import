@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://dtb40piogxoi0"
+path="res://.godot/imported/stormnoise.glsl-ca8340deba129f636114c4f9511f5d72.res"
+
+[deps]
+
+source_file="res://shaders/stormnoise.glsl"
+dest_files=["res://.godot/imported/stormnoise.glsl-ca8340deba129f636114c4f9511f5d72.res"]
+
+[params]
+

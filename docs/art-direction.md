@@ -264,6 +264,10 @@ The speed safety net now also shortens the detail distances. Zoomed out, resolut
 
 **Shadows while zooming** (26 December, `bench=szoom`): sudden changes fell from up to 4.3% of the picture to 0.00% at five distances, with no missing shadows in 210 random views. Cost, old against new in turn: normal play +0.15 ms, rooftops +0.4, palace up close +0.8, street +0.9, desert view +1.2, whole city +1.3.
 
+**Shadows while the sun moves** (28 December, `bench=glide`): the live shadows' grid turns with the sun, so straight edges crept and snapped back about 10 pixels, like saw-teeth. The grid now sits 27° aside and `shadow_blur` is 0.8 (was 0.35), which evens the steps out and showed no cost at 4K. The stored maps now blend the height the shade reaches, not the light, so an edge slides instead of showing twice. Things out of view no longer count as "nearest": one harvester off to the side used to coarsen the shadows of the whole picture.
+
+**Zooming out fast** (28 December, `bench=rush`): the camera could be 97 km up before the land had bent into a globe, which left the screen white. It now waits for the land, and the globe has its ground from the first frame.
+
 What things cost, in ms: shadows 2.2, edge smoothing 0.7, glow 0.2, true 4K instead of 1440p upscaled 0.2 (short run only). Graphics memory is 457 MB.
 
 ### Decided by the test

@@ -28,7 +28,7 @@ func _ready() -> void:
 	off = args.has("shot") or args.has("bench"); live = args.has("game") or not (off or args.has("showcase"))
 	world = Node3D.new(); land = Node3D.new(); world.add_child(land)
 	if off:
-		var w := get_window(); w.set_flag(Window.FLAG_NO_FOCUS, true); w.size = Vector2i(480, 270); w.position = DisplayServer.screen_get_position() + Vector2i(40, 80)
+		var w := get_window(); w.set_flag(Window.FLAG_NO_FOCUS, true); w.always_on_top = true; w.size = Vector2i(480, 270); w.position = DisplayServer.screen_get_position() + Vector2i(40, 80 + 300 * int(args.get("slot", OS.get_environment("SLOT")))) # tests side by side: one place each, for a covered window draws nothing
 		var sv := SubViewport.new(); var r: PackedStringArray = args.get("res", "3840x2160").split("x"); sv.size = Vector2i(int(r[0]), int(r[1])); sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 		add_child(sv); vp = sv; var tr := TextureRect.new(); tr.texture = sv.get_texture(); tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; tr.set_anchors_preset(Control.PRESET_FULL_RECT); add_child(tr); sv.add_child(world)
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
@@ -252,7 +252,7 @@ func _palms() -> void:
 
 func _light() -> void:
 	sun = DirectionalLight3D.new(); sun.shadow_enabled = args.get("shadow", "1") == "1"; sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if args.get("splits", "4") == "4" else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	sun.directional_shadow_max_distance = 2600.0; sun.directional_shadow_split_1 = 0.36; sun.directional_shadow_fade_start = 0.9; sun.shadow_bias = 0.05; sun.shadow_normal_bias = 0.8; sun.shadow_blur = float(args.get("blur", "0.35")); RenderingServer.directional_soft_shadow_filter_set_quality(int(args.get("sq", "2"))); RenderingServer.directional_shadow_atlas_set_size(int(args.get("atlas", "4096")), true); sun.directional_shadow_pancake_size = float(args.get("pancake", "1200")); sun.directional_shadow_blend_splits = args.get("blend", "1") == "1"; world.add_child(sun)
+	sun.directional_shadow_max_distance = 2600.0; sun.directional_shadow_split_1 = 0.36; sun.directional_shadow_fade_start = 0.9; sun.shadow_bias = 0.05; sun.shadow_normal_bias = 0.8; sun.shadow_blur = float(args.get("blur", "0.8")); RenderingServer.directional_soft_shadow_filter_set_quality(int(args.get("sq", "2"))); RenderingServer.directional_shadow_atlas_set_size(int(args.get("atlas", "4096")), true); sun.directional_shadow_pancake_size = float(args.get("pancake", "1200")); sun.directional_shadow_blend_splits = args.get("blend", "1") == "1"; world.add_child(sun)
 	var e := Environment.new(); e.background_mode = Environment.BG_SKY; sky = shader("sky"); e.sky = Sky.new(); e.sky.sky_material = sky; e.sky.radiance_size = Sky.RADIANCE_SIZE_32; e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; e.ambient_light_color = Color(0.5, 0.45, 0.38); e.ambient_light_energy = 0.35; e.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	e.fog_enabled = true; e.fog_density = 0.0; e.fog_sky_affect = 0.0; e.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	if args.get("glow", "1") == "1": _halation(e)
@@ -502,7 +502,7 @@ func let_sky() -> void:
 	held = ""; painted = []; if live and realm: heaven(20.0)
 	paint_sky(true)
 ## Behind the start menu the air is still.
-func still_air() -> void: storm_now = 0.0; wind_now = 0.0; blow = 0.0; RenderingServer.global_shader_parameter_set("storm", Vector4(-100000, 0, 430, -200000))
+func still_air() -> void: storm_is = Vector4.ZERO; storm_now = 0.0; wind_now = 0.0; blow = 0.0; RenderingServer.global_shader_parameter_set("storm", Vector4(-100000, 0, 430, -200000))
 ## The player keeps one light for as long as they like, on their own screen only.
 func hold_light(n: String) -> void:
 	if n == "": let_sky(); realm.tell("The day runs on.", 0, [], 4.0)
@@ -520,8 +520,12 @@ func heaven(dt: float) -> void:
 		front = 90000.0; back = storm_last + dt * 45.0 * Sim.SPEEDS[sim.speed]; if back > 5200.0: front = -100000.0; back = -200000.0
 	storm_last = back; var over := smoothstep(-900.0, 500.0, front) * (1.0 - smoothstep(-300.0, 900.0, back)); if sim.dry(): wind = clampf(minf(t - sim.dry_at, sim.dry_at + sim.dry_long - t) / 70.0, 0.0, 1.0)
 	storm_now = move_toward(storm_now, over, dt * 0.35); wind_now = move_toward(wind_now, wind, dt * 0.35); blow = maxf(storm_now, wind_now * 0.5)
-	var air: float = 1.0 - globe.bend if globe else 1.0; RenderingServer.global_shader_parameter_set("storm", Vector4(front, 0.0024 * air if front > -90000.0 and air > 0.01 else 0.0, 430.0, back)); paint_sky(false)
+	var air: float = 1.0 - globe.bend if globe else 1.0; storm_is = Vector4(front, 0.0019 * air if front > -90000.0 and air > 0.01 else 0.0, 430.0, back); RenderingServer.global_shader_parameter_set("storm", storm_is); paint_sky(false)
+var storm_is := Vector4.ZERO; var storm_look := {}; var dust_air: DustStorm
 var storm_last := -200000.0
+## The live shadows' grid turns with the sun, so straight edges crept and snapped back like saw-teeth. Turned 27 degrees aside and softened by about one grid step
+## (shadow_blur 0.8) the steps even out and a shadow glides (bench=glide). A finer filter (3) is a touch smoother but costs 2 ms at 4K.
+func lamp(d: Vector3) -> Basis: return Basis.looking_at(-d, Vector3.UP).rotated(d, deg_to_rad(float(args.get("roll", "27"))))
 func paint_sky(jump: bool) -> void:
 	var h := hour(); var now := [held, h if held == "" else 0.0, wind_now, storm_now]
 	if not jump and now == painted: return
@@ -529,11 +533,12 @@ func paint_sky(jump: bool) -> void:
 	p = Daylight.weather(p, wind_now, storm_now); var d := sun_in(0.0); sun_dir = d; _grade(p.luts, jump)
 	if globe and (globe.on or globe.sun_off): globe.sun_off = true
 	else:
-		sun.global_basis = Basis.looking_at(-d, Vector3.UP); RenderingServer.global_shader_parameter_set("sun_dir", d); if globe: globe.sun_now = globe.F * d
+		sun.global_basis = lamp(d); RenderingServer.global_shader_parameter_set("sun_dir", d); if globe: globe.sun_now = globe.F * d
 	sun.light_color = p.sun; sun.light_energy = p.e; env.glow_intensity = float(args.gi) if args.has("gi") else p.gi; env.glow_hdr_threshold = float(args.gt) if args.has("gt") else p.gt
 	var body: Dictionary = PRESETS.dust; var lit := clampf(p.fill.y / 0.060, 0.12, 1.15)
 	for g in [["sky_fill", p.fill], ["bounce", p.bounce], ["haze_col", p.haze], ["haze_far", p.far], ["haze_k", p.k], ["storm_col", body.far * pow(lit, 1.6) * lerpf(1.45, 1.0, storm_now)]]: RenderingServer.global_shader_parameter_set(g[0], g[1])
 	sky.set_shader_parameter("top", p.top); sky.set_shader_parameter("horizon", p.hor); sky.set_shader_parameter("sun_col", Vector3(p.sun.r, p.sun.g, p.sun.b) * minf(p.e, 1.0)); sky.set_shader_parameter("disc", p.disc); sky.set_shader_parameter("sdir", d); dust_mat.set_shader_parameter("amount", p.dust); dust_mat.set_shader_parameter("tint", p.tint); puff_mat.set_shader_parameter("tint", p.tint * 0.80); plume_mat.set_shader_parameter("tint", p.tint * Vector3(0.98, 0.90, 0.80) * p.plume)
+	storm_look = {sun = d, relief = 1.0, col = body.far * pow(lit, lerpf(1.6, 1.0, storm_now)) * lerpf(1.45 * smoothstep(0.0, 0.75, lit), 1.35, storm_now), air = p.far, k = p.k.x}
 	if jump and sunmap: sunmap.update(d)
 ## The colour grade between two looks. Mixing takes a few milliseconds, so it runs aside, and a new one is made only when the difference could be seen.
 var lut_raw := {}; var lut_task := -1; var lut_now := []; var lut_out := []; var lut_mix: Array[ImageTexture3D] = [null, null]; var lut_side := 0
@@ -758,19 +763,72 @@ func _sky_run() -> void:
 	let_sky(); if args.has("cam"): var v: PackedFloat64Array = args.cam.split_floats("_"); to = {yaw = v[0], pitch = v[1], dist = v[2], focus = Vector3(v[3], 0, v[4])}; arrive()
 	for i in 90: live_frame(0.016); snap = true; _orbit(); await get_tree().process_frame
 	var ms := []; var step := 0.0; var worst := 0.0; var flips := 0; var last := sun_dir; var side := sunmap.shown; var t0 := Time.get_ticks_usec(); var t := t0; var at := realm.sky; var e0 := sun.light_energy; var jump := 0.0; var dt_ := 0.016; var halves := [[], []]
+	var unseen := 0
 	while t - t0 < float(args.get("secs", "40")) * 1e6:
 		var on := int((t - t0) / 1e6) % 2 == 0; var ab: String = args.get("ab", "") # turn one thing on and off every second: heat then weighs on both alike
 		if ab == "shade" and not on: sunmap.next = -1; sunmap.dirty = false; sunmap.done = sun_in(0.0)
 		if ab == "dust": for q in dusts: q.visible = on
-		live_frame(dt_); if ab == "sky" and not on: RenderingServer.global_shader_parameter_set("storm", Vector4(-100000, 0, 430, -200000)); RenderingServer.global_shader_parameter_set("gust", Vector4.ZERO)
+		if ab == "soft": sun.shadow_blur = 0.8 if on else 0.35
+		live_frame(dt_); if ab == "sky" and not on: storm_is.y = 0.0; RenderingServer.global_shader_parameter_set("storm", Vector4(-100000, 0, 430, -200000)); RenderingServer.global_shader_parameter_set("gust", Vector4.ZERO)
+		if not DisplayServer.window_can_draw(): unseen += 1
 		_orbit(); await get_tree().process_frame; var n := Time.get_ticks_usec(); ms.append((n - t) / 1000.0); if fmod((t - t0) / 1e6, 1.0) > 0.15: halves[int(on)].append((n - t) / 1000.0)
 		dt_ = minf((n - t) / 1e6, 0.1); t = n
 		var turn := rad_to_deg(last.angle_to(sun_dir)); if sun.light_energy > 0.002 and e0 > 0.002: step = maxf(step, turn); worst = maxf(worst, rad_to_deg(sunmap.done.angle_to(sun_dir)))
 		jump = maxf(jump, absf(sun.light_energy - e0)); e0 = sun.light_energy; last = sun_dir; if sunmap.shown != side: side = sunmap.shown; flips += 1
+	if unseen: print("SKYRUN INVALID: the window was covered for %d of %d frames, so nothing was drawn" % [unseen, ms.size()])
 	ms.sort(); var sum := 0.0; for x in ms: sum += x
 	if args.has("ab"): for q in 2: halves[q].sort(); print("SKYRUN %s %s: middle frame %.2f ms, average %.2f" % [args.ab, ["off", "on "][q], halves[q][halves[q].size() / 2], halves[q].reduce(func(x, y): return x + y) / halves[q].size()])
 	print("SKYRUN %s from %.2f to %.2f: avg %.1f ms, p95 %.1f, p99 %.1f, max %.1f; sun step max %.2f deg, stored shade off by max %.2f deg, light step max %.3f, %d new shade maps, storm %.2f wind %.2f, res scale %.2f" % [args.get("wx", "calm"), at, realm.sky, sum / ms.size(), ms[int(ms.size() * 0.95)], ms[int(ms.size() * 0.99)], ms[-1], step, worst, jump, flips, storm_now, wind_now, vp.scaling_3d_scale])
 	var h := realm.sky; save_city(); var s := load_city(); print("SKYRUN saved sky %s" % ["OK" if absf(s.get("sky", -1.0) - h) < 0.002 else "FAIL %s" % s.get("sky")]); get_tree().quit()
+## Do shadows glide as the sun moves?  bench=glide save=copy.save out=DIR at=0.35,0.70 dist=250,900
+## Holds the camera for eight seconds of play. Each picture is one line of the screen, a row per frame: a smooth shadow draws a clean slant, a jerky one a staircase.
+## "to and fro": how much more the picture changes than it had to (1.0 = every spot goes straight from light to shade). "beat": largest change in one frame against the average.
+func _glide_run() -> void:
+	menu("user://settings_test6.cfg"); begin(); while not globe.ready: await get_tree().process_frame
+	title.on = false; title.visible = false; bar.visible = false; if hud: hud.visible = false
+	sim.dry_at = 1 << 40; sim.storm_at = 1 << 40; order({do = "speed", who = realm.me, to = 0}); let_sky(); for q in dusts: q.visible = false
+	RenderingServer.global_shader_parameter_set("film", Vector4(0, 1, 1, 0)); for q in folk_node.values(): if q is Node3D: q.visible = false
+	for h in args.get("at", "0.35,0.70").split_floats(","):
+		for far in args.get("dist", "250,900").split_floats(","):
+			realm.sky = h; let_sky(); to = {yaw = 0.35, pitch = float(args.get("tilt", "0.8")), dist = far, focus = Vector3(float(args.get("fx", "0")), 0, float(args.get("fz", "40")))}; arrive()
+			for i in 30: snap = true; live_frame(0.0001); _orbit(); await get_tree().process_frame # the colour grade settles first
+			snap = false; var n := 240; var rows: Image; var first := PackedByteArray(); var last := PackedByteArray(); var sum := PackedInt32Array(); var steps := []; var w := 0
+			for i in n:
+				realm.sky += 1.0 / 30.0 / (realm.long * 60.0); live_frame(1.0 / 30.0); _orbit(); await RenderingServer.frame_post_draw
+				var im := vp.get_texture().get_image(); im.convert(Image.FORMAT_L8); w = im.get_width(); var y := im.get_height() / 2
+				if rows == null: rows = Image.create_empty(w, n, false, Image.FORMAT_L8)
+				rows.blit_rect(im, Rect2i(0, y, w, 1), Vector2i(0, i)); if i == 120 or i == 0: im.save_png("%s/view_%.2f_%d_%d.png" % [args.out, h, far, i])
+				var now := PackedByteArray(); for k in 6: now.append_array(im.get_region(Rect2i(0, y - 150 + k * 60, w, 1)).get_data())
+				if i == 0: first = now; sum.resize(now.size())
+				else:
+					var s := 0; for q in now.size(): var a := absi(now[q] - last[q]); sum[q] += a; s += a
+					steps.append(s / float(now.size()))
+				last = now; await get_tree().process_frame
+			var went := 0.0; var had := 0.0; for q in sum.size(): went += sum[q]; had += absi(last[q] - first[q])
+			var avg := 0.0; for s in steps: avg += s / steps.size()
+			rows.save_png("%s/rows_%.2f_%d.png" % [args.out, h, far]); print("GLIDE at %.2f from %d m: to and fro %.2f, a frame changes %.3f on average, beat %.1f, store %.2f" % [h, far, went / maxf(had, 1.0), avg, steps.max() / maxf(avg, 0.0001), store]); print("GLIDE near %.0f, layers end %.0f %.0f, desert %.0f" % [cam.near, sun.directional_shadow_split_1 * sun.directional_shadow_max_distance, sun.directional_shadow_max_distance, desert.nearest(cam)])
+	get_tree().quit()
+## Zooming out as fast as a hand can, and back: is every frame filled with land?  bench=rush save=copy.save out=DIR
+## Compares how much of each frame is near white with how much there is once everything has settled at that distance.
+func _rush() -> void:
+	menu("user://settings_test6.cfg"); begin(); while not globe.ready: await get_tree().process_frame
+	title.on = false; title.visible = false; bar.visible = false; if hud: hud.visible = false
+	var worst := 0.0; var bad := 0; var n := 0; var log_ := []
+	for h in [0.5, 0.9]:
+		for tilt in [0.30, 0.75, 1.3]:
+			for goal in ([6000.0, 30000.0, 900000.0] if args.get("every", "0") == "0" else [30000.0]):
+				realm.sky = h; let_sky(); globe.on = false; to = {yaw = 0.35, pitch = tilt, dist = 700.0, focus = Vector3(0, 0, 40)}; arrive(); globe.bend = 0.0
+				for i in 6: snap = true; live_frame(0.016); _orbit(); await get_tree().process_frame
+				snap = false; var steps := ceili(log(goal / 700.0) / log(1.11)); var i := 0
+				while i < (110 if args.get("every", "0") == "0" else 60): # four clicks of the wheel a frame, as a quick spin or a trackpad sends them
+					for q in 4: if steps > 0: steps -= 1; zoom(1.11)
+					play(0.0167); await RenderingServer.frame_post_draw; await get_tree().process_frame; i += 1; if i % 2 and args.get("every", "0") == "0": continue
+					var im := vp.get_texture().get_image(); im.resize(96, 54, Image.INTERPOLATE_BILINEAR); var w := 0; for y in 54: for x in 96: if x > 0 and im.get_pixel(x, y).get_luminance() > (0.80 if h < 0.8 else 0.35) and absf(im.get_pixel(x, y).get_luminance() - im.get_pixel(x - 1, y).get_luminance()) < 0.004: w += 1
+					var part := w / 5184.0; n += 1; log_.append([part, "%.1f_%.2f_%d_f%03d dist %.0f bend %.2f on %s" % [h, tilt, goal, i, dist, globe.bend, globe.on]])
+					if part > 0.12: bad += 1; if bad < 12 or bad % 3 == 1 and bad < 60: vp.get_texture().get_image().save_png("%s/w%02d_%.1f_%.2f_%d_f%03d.png" % [args.out, bad, h, tilt, goal, i])
+					worst = maxf(worst, part)
+	log_.sort_custom(func(a, b): return a[0] > b[0]); for q in log_.slice(0, 14): print("RUSH %.0f%% white  %s" % [q[0] * 100.0, q[1]])
+	print("RUSH %d frames, %d with more than 12%% white, worst %.0f%%" % [n, bad, worst * 100.0]); get_tree().quit()
 func _flight_check() -> void:
 	menu("user://settings_test6.cfg"); begin(); while not globe.ready or globe.sites[1].state == 0: await get_tree().process_frame
 	var bad := 0; for j in [2, 3]: globe.rules.claim(j, 0, "City %d" % j)
@@ -1160,7 +1218,7 @@ func _shadow_zoom() -> void:
 	Engine.time_scale = 0.0; var out: String = args.get("out", "/tmp"); var tag: String = args.get("tag", "x")
 	for c in ([[float(args.one), 0.5]] if args.has("one") else [[100.0, 0.45], [180.0, 0.45], [420.0, 0.5], [900.0, 0.55], [1700.0, 0.5]]):
 		var R := []; snap = true
-		for n in 41: _pose(0.5, c[1], c[0] * pow(1.005, n - 20), Vector3(-10, 0, 10)); _orbit(); R.append([cam.near, sun.directional_shadow_max_distance, sun.directional_shadow_split_1, sun.directional_shadow_split_2, sun.directional_shadow_split_3, sun.shadow_blur])
+		for n in 41: _pose(0.5, c[1], c[0] * pow(float(args.get("zs", "1.005")), n - 20), Vector3(-10, 0, 10)); _orbit(); R.append([cam.near, sun.directional_shadow_max_distance, sun.directional_shadow_split_1, sun.directional_shadow_split_2, sun.directional_shadow_split_3, sun.shadow_blur])
 		_pose(0.5, c[1], c[0], Vector3(-10, 0, 10)); _orbit(); var prev: PackedByteArray; var pi: Image; var steps: Array[float] = []; var top := [-1.0, null, null]; var amount := 0.0
 		for q in R:
 			cam.near = q[0]; sun.directional_shadow_max_distance = q[1]; sun.directional_shadow_split_1 = q[2]; sun.directional_shadow_split_2 = q[3]; sun.directional_shadow_split_3 = q[4]; sun.shadow_blur = q[5]; for j in 2: await RenderingServer.frame_post_draw
@@ -1170,7 +1228,8 @@ func _shadow_zoom() -> void:
 					var e := absi(a[i] - prev[i]); tot += e; if e > 14: bad += 1
 				var pc := 100.0 * bad / a.size(); steps.append(pc); amount = maxf(amount, float(tot) / a.size()); if pc > top[0]: top = [pc, pi, g]
 			prev = a; pi = g
-		var o := steps.duplicate(); o.sort(); print("BENCH shadow zoom %4d m  largest step %.2f%%  usual %.3f%%  total %.1f%%  biggest brightness change %.2f  | near %d far %d split at %d" % [c[0], o[-1], o[o.size() / 2], o.reduce(func(x, y): return x + y), amount, R[20][0], R[20][1], R[20][0] + (R[20][1] - R[20][0]) * R[20][2]])
+		var o := steps.duplicate(); o.sort(); var kinds := {}; for q in R: kinds[str(q.slice(0, 5))] = 1
+		print("BENCH shadow zoom: %d sets of layers met" % kinds.size()); print("BENCH shadow zoom %4d m  largest step %.2f%%  usual %.3f%%  total %.1f%%  biggest brightness change %.2f  | near %d far %d split at %d" % [c[0], o[-1], o[o.size() / 2], o.reduce(func(x, y): return x + y), amount, R[20][0], R[20][1], R[20][0] + (R[20][1] - R[20][0]) * R[20][2]])
 		top[1].save_png("%s/%s_%d_a.png" % [out, tag, c[0]]); top[2].save_png("%s/%s_%d_b.png" % [out, tag, c[0]])
 	get_tree().quit()
 ## Time camera positions from slow_moments.log. bench=replay log=FILE [full=1 for the real screen]
@@ -1533,6 +1592,8 @@ func _bench() -> void:
 		save_file = args.save; menu("user://settings_test6.cfg"); begin(); for j in [2, 3]: globe.need(j)
 		heat_task = WorkerThreadPool.add_task(read_heat); print("COOP quitting"); farewell(); get_tree().quit(); return
 	if args.bench == "coop": _coop_check(); return
+	if args.bench == "glide": save_file = args.save; _glide_run(); return
+	if args.bench == "rush": save_file = args.save; _rush(); return
 	if args.bench == "skyrun": save_file = args.save; _sky_run(); return
 	if args.bench == "sky": save_file = args.save; _sky_pics(); return
 	if args.bench == "flight": save_file = args.save; _flight_check(); return
@@ -1585,6 +1646,9 @@ func _orbit() -> void:
 	cam.position = at; cam.look_at(focus)
 	if desert and desert.shake > 0.0: var j := desert.shake * 1.1 * clampf(1.0 - at.distance_to(desert.worm.position) / 1600.0, 0.0, 1.0); cam.position += Vector3(sin(film_clock * 31.0), sin(film_clock * 37.0 + 1.0), sin(film_clock * 29.0 + 2.0)) * j
 	fit()
+	if storm_is.y > 0.0 and not storm_look.is_empty():
+		if dust_air == null: dust_air = DustStorm.new()
+		var pic := vp.get_visible_rect().size; dust_air.frame(cam, pic.x / maxf(pic.y, 1.0), storm_is, blown, dist, storm_look)
 ## The lowest tilt that still looks over the mountains between the camera and the city, checked a little to each side so it starts rising early.
 func ridge() -> float:
 	if dist < 450.0: return 0.0

@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://ba6m5y5fsdpw8"
+path="res://.godot/imported/duststorm.glsl-08edd09142c730c7f84bfd5f013bb072.res"
+
+[deps]
+
+source_file="res://shaders/duststorm.glsl"
+dest_files=["res://.godot/imported/duststorm.glsl-08edd09142c730c7f84bfd5f013bb072.res"]
+
+[params]
+

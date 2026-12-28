@@ -17,7 +17,7 @@ var main: Node; var rules: Planet:
 var on := false; var G := Basis.IDENTITY; var GT := Basis.IDENTITY; var base := 0.0 # the frame of the spot looked at, now and wanted, and its height
 var F := Basis.IDENTITY; var bound := true; var cur := 0; var sites := []
 var mat: ShaderMaterial; var mm: MultiMesh; var node: MultiMeshInstance3D; var roots: Array[Tile] = []; var buf := PackedFloat32Array(); var used := 0; var tiles_at := Vector3.INF; var tiles_way := Vector3.ZERO
-var hs: Array[Image] = []; var masks: Array[Image] = []; var ready := false; var bend := 0.0; var town_pics: Array[Image] = []; var town_tex: Texture2DArray; var fresh := 0.0
+var hs: Array[Image] = []; var masks: Array[Image] = []; var ready := false; var bend := 0.0; var town_pics: Array[Image] = []; var town_tex: Texture2DArray; var fresh := 0.0; var held := 0.0
 var sun_now := Vector3.UP; var sun_home := Vector3.UP; var sun_off := false; var slip_p := Vector3.ZERO; var slip_q := Quaternion.IDENTITY; var slipping := false; var over := 0.0; var lift := 0.0; var clear := 14.0
 var flight := {}; var watch := 0; var before := {}; var hull := {}; var marks: PlanetMarks
 
@@ -111,6 +111,7 @@ func _company() -> void:
 		if j > 0 and sites[j].state in [1, 2, 3]: sites[j] = {state = 0}
 ## The pictures of a city's land go to the graphics chip one a frame, on the way there.
 func _send(s: Dictionary) -> void:
+	if main.args.has("late") and not flight.is_empty(): return # a test: the land arrives after the camera
 	var k: int = s.tex.size(); s.tex.append(ImageTexture.create_from_image([s.near_img, s.far_img, s.pics[0] if k > 1 else null, s.pics[1] if k > 1 else null][k])); if k == 3: s.state = 3; s.pics = []
 func _use_land(j: int) -> void: var t: Array = sites[j].tex; mat.set_shader_parameter("h_far", t[1]); mat.set_shader_parameter("n_far", t[3]); mat.set_shader_parameter("to_site", rules.cities[j].f.transposed()); fresh = 1.0 if j == 0 and not ready else 0.0
 
@@ -154,9 +155,10 @@ func frame(dt: float) -> void:
 	if not ready: return
 	if not stale.is_empty(): _roofs()
 	_company(); _mode(); if on: _travel(dt)
-	var want := 1.0 if on else smoothstep(1300.0, BACK, main.dist); bend = want if main.snap else move_toward(bend, want, dt * 1.4); if want == 1.0 and bend > 0.97: bend = 1.0
+	var want := 1.0 if on else smoothstep(1300.0, BACK, main.dist); bend = want if main.snap else move_toward(bend, want, minf(dt, 0.05) * (3.2 if on else 1.4)); if want == 1.0 and bend > 0.97: bend = 1.0
 	RenderingServer.global_shader_parameter_set("bend", bend); fresh = move_toward(fresh, 1.0, dt * 1.6)
-	var round_ := bend >= 1.0; node.visible = round_; for q in main.far_tiles: q.visible = not round_
+	var round_ := bend >= 1.0; if round_ and not node.visible: tiles_at = Vector3.INF; _tiles() # the camera was placed before the land was round: without this the first frame has no ground
+	node.visible = round_; for q in main.far_tiles: q.visible = not round_
 	var show_: bool = not main.visiting and (not on or bound and main.dist < SHOWN)
 	if main.land.visible != show_:
 		if not show_: _portrait()
@@ -202,8 +204,13 @@ func _travel(dt: float) -> void:
 	if s.state in [1, 2] and gap < 50000.0 and main.dist < 130000.0: _send(s)
 	if main.visiting: pass
 	elif near != cur and gap < REACH and s.state == 3 and main.dist < 70000.0 and main.realm.shade(near): main.visit(near)
-	var ok: bool = near == cur; if gap < REACH and not ok and flight.is_empty(): main.to.dist = maxf(main.to.dist, SHOWN * 1.1) # its land is still on the way
+	var ok: bool = near == cur; if flight.has("city"): held = 0.0
+	if gap < REACH and not ok and flight.is_empty() and main.to.dist < SHOWN * 1.1: held = main.to.dist; main.to.dist = SHOWN * 1.1 # its land is still on the way: wait above it
+	elif held > 0.0 and ok and not main.visiting and main.args.get("late", "") != "old":
+		if absf(main.to.dist - SHOWN * 1.1) < 1.0: main.to.dist = held # and then go down as far as was asked
+		held = 0.0; if main.off: print("PLANET waited for the land")
 	var k := 1.0 - exp(-minf(dt, 0.1) * 18.0) if not main.snap else 1.0; G = Basis(Quaternion(G.orthonormalized()).slerp(Quaternion(GT.orthonormalized()), k)); main.yaw = lerpf(main.yaw, main.to.yaw, k); main.pitch = lerpf(main.pitch, main.to.pitch, k); main.dist = exp(lerpf(log(main.dist), log(main.to.dist), k))
+	if bend < 1.0: main.dist = minf(main.dist, maxf(BACK, 2700.0 * exp(1.1 * bend))) # a fast zoom may not outrun the land: flat, it ends 12 km out, and past it there is nothing
 	var w: float = smoothstep(50000.0, 160000.0, main.dist) * (1.0 - pow(absf(G.y.y), 6.0)) # north comes to the top
 	if w > 0.0: var n := Vector3(0, 1, 0) * G; var e := atan2(-n.x, -n.z) * minf(dt * 1.6 * w, 1.0); G = G * Basis(Vector3.UP, e); GT = GT * Basis(Vector3.UP, e)
 	var h := lerpf(maxf(ground(G.y), 0.0) if watch == 0 else 0.0, ship.y, ship.x); base = lerpf(base, h, k * lerpf(0.35, 1.0, ship.x)); over *= exp(-dt * 1.5); _choose_frame(ok, gap)
@@ -249,7 +256,7 @@ func _sun(dt: float) -> void:
 	if sun_off or main.snap == false: sun_now = sun_now.slerp(want, 1.0 - exp(-dt * (2.5 if on else 6.0))).normalized() if sun_off else want
 	else: sun_now = want
 	sun_off = on or sun_now.angle_to(want) > 0.0004; if not sun_off: sun_now = want
-	var d := (sun_now * F).normalized(); main.sun.global_basis = Basis.looking_at(-d, Vector3.UP); RenderingServer.global_shader_parameter_set("sun_dir", d)
+	var d := (sun_now * F).normalized(); main.sun.global_basis = main.lamp(d); RenderingServer.global_shader_parameter_set("sun_dir", d)
 ## Keep a small picture of the city's roofs for when it is too far to draw.
 func _portrait() -> void:
 	var im: Image = main.city.roofs.img.duplicate(); im.resize(1024, 1024, Image.INTERPOLATE_BILINEAR); im.resize(512, 512, Image.INTERPOLATE_BILINEAR); im.convert(Image.FORMAT_RH); town_pics[cur] = _picture(im); town_tex.update_layer(town_pics[cur], cur)
