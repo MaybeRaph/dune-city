@@ -2,7 +2,7 @@
 
 Dune-inspired city builder with a 4X layer, made in Godot 4.7. You start with a landing pad on bare rock, draw roads and paint districts, and the city grows by itself as long as there is water, work and room. Harvesters bring spice from the open desert to pay for it, until the worm hears them. Zoom out to the whole planet, and share it with up to three friends.
 
-**Version 0.8.0.** Alone or with up to three friends on one planet, from a bare camp to a capital: roads and districts, water and people, spice and the worm, six milestones, a globe to zoom out to, freighters with real cargo, co-op, and a first refuge in the deep desert for whoever has built the Citadel. Still to come before 1.0: sound, a real name, rival houses, and balancing from play.
+**Version 0.9.0.** Alone or with up to three friends on one planet, from a bare camp to a capital: roads and districts, water and people, spice and the worm, six milestones, a globe to zoom out to, freighters with real cargo, co-op, and a first refuge in the deep desert for whoever has built the Citadel. Still to come before 1.0: sound, a real name, rival houses, and balancing from play.
 
 The look, the reasons for it and the measured frame times are in [docs/art-direction.md](docs/art-direction.md). Game rules and the co-op plan (1 to 4 players) are in [docs/game-design.md](docs/game-design.md).
 
@@ -58,7 +58,7 @@ Start menu, Play together. One player opens a world, the others join from their 
 
 ## Folders
 
-- `game/` the Godot project. `scripts/sim.gd` is the city's rules, `stages.gd` the milestones and `milestones.gd` their panel, `refuge.gd` the rules of a refuge in the deep desert and `expedition.gd` the panel that founds one, `planet.gd` the rules between cities, `realm.gd` a whole game (alone or shared), `link.gd` the network, `together.gd` and `cargo.gd` their panels, `planetview.gd` and `planetmarks.gd` draw the planet, `sands.gd` the rules of spice, harvesters and the worm, `desertview.gd` draws those, `marks.gd` the markers over the desert, `cityview.gd` draws it live, `builder.gd` is the toolbar, `main.gd` builds the scene; `shaders/arrakis.gdshaderinc` is the shared light.
+- `game/` the Godot project. `scripts/sim.gd` is the city's rules, `stages.gd` the milestones and `milestones.gd` their panel, `refuge.gd` the rules of a refuge in the deep desert, `gatherview.gd` what lies round it and who goes out for it, and `expedition.gd` the panel that founds one, `planet.gd` the rules between cities, `realm.gd` a whole game (alone or shared), `link.gd` the network, `together.gd` and `cargo.gd` their panels, `planetview.gd` and `planetmarks.gd` draw the planet, `sands.gd` the rules of spice, harvesters and the worm, `desertview.gd` draws those, `marks.gd` the markers over the desert, `cityview.gd` draws it live, `builder.gd` is the toolbar, `main.gd` builds the scene; `shaders/arrakis.gdshaderinc` is the shared light.
 - `art/` scripts that generate every model, texture and terrain in Blender. No downloaded assets.
 
 | Script | Does |
@@ -82,9 +82,12 @@ Start menu, Play together. One player opens a world, the others join from their 
 | `art/godot.sh -- bench=coop role=host port=27000 game=empty res=1600x900 save=copy.save out=DIR`, and the same with `role=guest` at the same time | Two whole games play together with real clicks. Add `again=1` to both to close, reopen and rejoin a world |
 | `python3 art/icons.py`, `Blender -b -P art/relief.py [-- frieze\|emblem]` | Redraw the interface's glyphs, or its carvings |
 | `art/godot.sh -- bench=title game=empty res=1600x900 rank=0 save=copy.save` | Works the start menu with real clicks and keys. It writes to the save it is given, so always pass a copy |
-| `art/godot.sh -- bench=refuge game=empty res=1600x900 save=copy.save out=DIR land=d1` | Founds a refuge and plays it, with pictures. `land=d1..d4` chooses the place. The rules alone are in `tests/refuge.gd`, part of `art/rules.sh` |
+| `art/godot.sh -- bench=refuge game=empty res=1600x900 save=copy.save out=DIR land=d1` | Founds a refuge and plays it, with pictures. `land=d1..d4` chooses the place. `gather` stops after sending parties out. The rules alone are in `tests/refuge.gd` and `tests/gather.gd`, part of `art/rules.sh` |
 | `art/godot.sh -- bench=ui game=1 ticks=5200` | What the interface costs at 4K |
 | `art/godot.sh -- bench=play game=empty res=1280x720` | Uses the toolbar with real key and mouse events |
+| `art/godot.sh -- bench=ultra check=1 game=1 ticks=9000 res=1280x720 [rt=0]` | Checks the Ultra graphics setting: switching, memory, city lights at every distance. `rt=0` plays a card that cannot trace light |
+| `art/godot.sh -- bench=ultra ultra=1 game=1 ticks=9000 res=2560x1440 mode=native out=DIR [u.lamp=20] > DIR/log`, then `python3 art/ultra_score.py DIR [DIR_BEFORE]` | One round of tuning Ultra: fixed views, frame times, and numbers to compare. `u.NAME=` tries another value (`knobs` in `ultra.gd`). `game=empty save=copy.save` uses a real city |
+| `ultra=1` on any test | Plays it with the Ultra setting on |
 | `art/godot.sh -- bench=desert game=empty` | Plays spice and the worm the same way: scout, set down, steer, flee, get eaten |
 | `art/godot.sh -- bench=walk game=empty res=1600x900 [save=copy.save]` | Checks that everyone has room to walk and that a pause stops them |
 | `art/godot.sh -- bench=attack game=1 ticks=3000 people=0 [dist=150] [parts=1]` | Frame times during a worm attack; `parts=1` says what each part costs |

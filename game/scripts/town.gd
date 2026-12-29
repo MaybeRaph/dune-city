@@ -11,6 +11,9 @@ const FIRST_ZONES := [[1, 190, 264, 33, 27], [2, 264, 256, 16, 38], [1, 227, 264
 const WELLS := [Vector2i(214, 257), Vector2i(204, 257), Vector2i(194, 257), Vector2i(234, 257)]
 const ROADS := [[2, 224, 262, 224, 338], [1, 224, 262, 150, 262], [1, 224, 262, 300, 262], [1, 224, 296, 150, 296], [1, 150, 262, 150, 296], [1, 300, 262, 300, 296], [1, 186, 262, 186, 338], [1, 262, 262, 262, 338], [1, 186, 328, 262, 328], [1, 224, 338, 104, 338], [1, 224, 338, 346, 338], [1, 150, 262, 84, 262]]
 const ZONES := [[1, 152, 248, 70, 14], [1, 151, 264, 34, 31], [1, 188, 264, 33, 31], [3, 227, 264, 34, 31], [2, 264, 264, 35, 31], [1, 188, 298, 33, 29], [1, 227, 298, 34, 29], [2, 264, 298, 36, 12], [1, 152, 298, 33, 12]]
+## Where a growing city lays its next streets once the first plan is full: every crossing, in cells (tests/climb.gd).
+const ACROSS := [42, 78, 114, 150, 188, 224, 262, 300, 336, 372, 408]
+const DOWN := [58, 92, 126, 160, 194, 228, 262, 296, 328, 362, 396]
 ## The first streets and districts. The rest follow as money allows, each district once a road runs beside it.
 static func plan(sim: Sim) -> void:
 	_fresh(sim); for i in 4 if sim.stage == Stages.LAST else 3: _road(sim)
@@ -19,6 +22,26 @@ static func _fresh(sim: Sim) -> void:
 		left = {sim = sim, small = SMALL.duplicate(), great = GREAT.duplicate(), tanks = TANKS.duplicate(), yards = YARDS.duplicate(), roads = ROADS.duplicate(), zones = ZONES.duplicate(), stage = sim.stage, looked = {}}
 		if sim.stage < Stages.LAST: left.roads = FIRST + left.roads; left.zones = FIRST_ZONES + left.zones; left.small = WELLS + left.small
 	if left.stage != sim.stage: left.stage = sim.stage; left.zones = FIRST_ZONES + ZONES; left.looked = {}; _paint(sim) # more land: paint the districts out to the new edge
+## One more block for whatever is wanted most, as close to the landing pad as there is room. For wells it only lays the streets.
+static func spread(sim: Sim, wells := false) -> void:
+	_fresh(sim); if sim.tick < left.get("rest", 0) or sim.money < 900.0: return
+	var kind := 0; var most_ := 0.35
+	for k in [Sim.HOUSING, Sim.INDUSTRY, Sim.TRADE]: if sim.want[k] > most_ and (k != Sim.TRADE or Stages.opened(sim.stage, "trade")): most_ = sim.want[k]; kind = k
+	if kind == 0 and not wells: return
+	var best := Rect2i(); var low := 1e9; var used: Dictionary = left.get_or_add("used", {})
+	for j in DOWN.size() - 1:
+		for i in ACROSS.size() - 1:
+			var r := Rect2i(ACROSS[i], DOWN[j], ACROSS[i + 1] - ACROSS[i], DOWN[j + 1] - DOWN[j]); var mid := r.get_center(); var far := Vector2(mid - Vector2i(224, 235)).length()
+			if far >= low or used.has(r) or _corners(r).filter(func(c): return sim.inside(c.x, c.y)).size() < 3 or ZONES.any(func(z): return Rect2i(z[1], z[2], z[3], z[4]).has_point(mid)): continue
+			if not _corners(r).any(func(c): return sim.near[c.y * Sim.N + c.x] != Sim.FAR): continue
+			low = far; best = r
+	if low > 1e8: return
+	left.rest = sim.tick + 150; used[best] = 1; var c := _corners(best)
+	for turn in 2: for e in 4: # round the block, starting from a corner that is joined already
+		if sim.near[c[e].y * Sim.N + c[e].x] != Sim.FAR or sim.near[c[(e + 1) % 4].y * Sim.N + c[(e + 1) % 4].x] != Sim.FAR: sim.order({do = "road", kind = Sim.STREET, a = c[e], b = c[(e + 1) % 4]})
+	if wells: left.looked = {}
+	else: sim.order({do = "zone", kind = kind, area = best})
+static func _corners(r: Rect2i) -> Array: return [r.position, Vector2i(r.end.x, r.position.y), r.end, Vector2i(r.position.x, r.end.y)]
 ## The next road, if the city's land already reaches that far.
 static func _reaches(sim: Sim) -> bool:
 	for i in left.roads.size(): if _within(sim, left.roads[i]): left.roads.push_front(left.roads.pop_at(i)); return true
@@ -29,10 +52,10 @@ static func _within(sim: Sim, r: Array) -> bool:
 static func find(sim: Sim, piece: String) -> Vector2i:
 	if left.looked.get(piece, -1) > sim.tick: return Vector2i(-1, -1)
 	var best := Vector2i(-1, -1); var low := 1e9; var p: Dictionary = Sim.WORKS[piece]; var need := (mini(p.w, p.d) + 1) / 2
-	for j in range(150, 372, 3):
-		for i in range(70, 380, 3):
+	for j in range(60 if climbing else 150, 396 if climbing else 372, 3):
+		for i in range(44 if climbing else 70, 408 if climbing else 380, 3):
 			var n: int = sim.near[j * Sim.N + i]; if n > need + 3 or n < need - 1: continue
-			var f := sim.plot(piece, Vector2i(i, j)); if f.why != "": continue
+			var f := sim.plot(piece, Vector2i(i, j)); if f.why != "" or climbing and f.open < left.get("airy", 0.55): continue # crowded wells catch next to nothing
 			var over := 0; var r: Rect2i = f.area
 			for y in range(r.position.y, r.end.y, 2): for x in range(r.position.x, r.end.x, 2): var b: int = sim.built[y * Sim.N + x]; if b: over += sim.houses[b].stage
 			var v: float = Vector2(i - 224, j - 262).length() + over * 6.0 - f.open * 60.0
@@ -49,6 +72,7 @@ static func grow(sim: Sim, ticks: int) -> void:
 	for i in ticks:
 		sim.step(); if sim.tick % 5 == 0: spice(sim)
 		if sim.tick % 100 == 0: water(sim)
+		if climbing and sim.tick % 50 == 0: spread(sim)
 ## Spice, played like someone watching. `most` is how many harvesters they put out at once.
 static var most := 2
 static var how := "smart"                 # what they do then: "back" the ship, "still" lie still, "thump" a thumper
@@ -112,6 +136,7 @@ static func _buy(sim: Sim) -> void:
 	if sim.people > 22 and sim.yards.size() * 900 <= sim.people and sim.yards.size() < sim.rank().yards and sim.money > 2100.0 and _can(sim, "spiceworks", left.yards) >= 0: _do(sim, {do = "place", piece = "spiceworks", at = left.yards.pop_at(_can(sim, "spiceworks", left.yards))})
 	elif sim.money > 2600.0 and d.rigs.size() * 250 < sim.people + 200: for y in sim.yards: if sim.berths(y) > 0: sim.order({do = "rig", yard = y}); break
 	if sim.tick % 100 or left.stage == Stages.LAST and not climbing: return
+	if climbing and Stages.opened(sim.stage, "cistern") and sim.holds < sim.people * 0.8 and sim.money > 1500.0: var at := find(sim, "cistern"); if at.x >= 0: _do(sim, {do = "place", piece = "cistern", at = at}); return
 	for piece in ["cistern", "watchtower", "shiphall", "citadel"]: # what the next stage asks for, and what this one opened
 		if Stages.opened(sim.stage, piece) and not sim.built_any(piece) and sim.money > Sim.WORKS[piece].cost + 400.0: var at := find(sim, piece); if at.x >= 0: _do(sim, {do = "place", piece = piece, at = at}); return
 	if Stages.opened(sim.stage, "spiceworks") and sim.yards.size() < mini(sim.rank().yards, 4) and sim.people > 700 * sim.yards.size() and sim.money > 4000.0: var at := find(sim, "spiceworks"); if at.x >= 0: _do(sim, {do = "place", piece = "spiceworks", at = at})
@@ -127,7 +152,16 @@ static func water(sim: Sim) -> void:
 		_do(sim, {do = "place", piece = "greatwell", at = left.great.pop_at(_can(sim, "greatwell", left.great))})
 		if left.great.size() % 4 == 3 and Stages.opened(sim.stage, "cistern") and _can(sim, "cistern", left.tanks) >= 0: _do(sim, {do = "place", piece = "cistern", at = left.tanks.pop_at(_can(sim, "cistern", left.tanks))})
 	elif _can(sim, "airwell", left.small) >= 0: _do(sim, {do = "place", piece = "airwell", at = left.small.pop_at(_can(sim, "airwell", left.small))})
-	else: var piece := "greatwell" if big else "airwell"; var at := find(sim, piece); if at.x >= 0: _do(sim, {do = "place", piece = piece, at = at})
+	else:
+		var piece := "greatwell" if big else "airwell"; var at := find(sim, piece)
+		if at.x >= 0: _do(sim, {do = "place", piece = piece, at = at})
+		elif climbing: # streets for more; when there is no land left for those, the weakest small well makes room
+			var n: int = left.get("used", {}).size(); spread(sim, true)
+			if n != left.get("used", {}).size() or sim.tick < left.get("rest", 0) or not big: return
+			var worst := 0; var least := 60.0
+			for id in sim.wells: var h: Dictionary = sim.houses[id]; if h.piece == "airwell" and 120.0 * h.open < least: least = 120.0 * h.open; worst = id
+			if worst: var h: Dictionary = sim.houses[worst]; sim.order({do = "clear", area = Rect2i(h.x, h.z, h.w, h.d)}); left.looked = {}
+			else: left.airy = 0.35 # none left to clear: a poorer spot is better than none
 ## The first of these spots that can take it now, or -1.
 static func _can(sim: Sim, piece: String, spots: Array) -> int:
 	for i in spots.size(): if sim.plot(piece, spots[i]).why == "": return i

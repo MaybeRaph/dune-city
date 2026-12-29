@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://ch1ohrrria1xv"
+path="res://.godot/imported/lamps.glsl-5637ac620dd37a1138978f75e9d916d1.res"
+
+[deps]
+
+source_file="res://shaders/lamps.glsl"
+dest_files=["res://.godot/imported/lamps.glsl-5637ac620dd37a1138978f75e9d916d1.res"]
+
+[params]
+

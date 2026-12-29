@@ -924,6 +924,21 @@ def shadenet(m,r,w,d):
     sheet(m,P,12,6,r.choice((.30,.55,.72)))
     for a,b,k in K: p=P(a,b); pole(m,(p.x,p.y,0),(p.x,p.y,p.z+.30),.09)
     for u,v in((0,0),(1,0),(1,1),(0,1),(.5,0),(.5,1)): p=P(u,v); q=Vector((p.x*1.02,p.y*1.02,0)); pole(m,q,p+Vector((0,0,.1)),.05)
+def cellar(m,r,w,d):
+    """Cellar: jars as tall as a man stand in the cold sand. Above ground there is a long low back, three heavy round lids in it, and a deep way down."""
+    import math
+    x,y=w/2,d/2; bank(m,-x,x,-y*.50,y,2.5,1.2,.66); R=m.roof; F=m.block(-x*.46,x*.46,-y*.86,-y*.36,0,3.3,(.30,.30,.12,0),.35,.35,4,.45)
+    if m.lod<2: m.panel(F[0],.30,.70,0,.72,1.,.06,2.6); m.slots(F[0],.06,.24,.34,.72,1.2,.9); m.slots(F[0],.76,.94,.34,.72,1.2,.9)
+    m.band(F[0],.82,.10,.5,.30,.70)
+    for sg in(-1,1): a,b=sorted((sg*x*.24,sg*x*.36)); m.block(a,b,-y*1.0,-y*.78,0,2.0,(.05,.05,.95,0.),0,0,4,.5) # low walls that keep the sand off the steps
+    for i,q in((-1,2.25),(0,2.6),(1,2.25)): # the lids: a thick ring, a dished stone, and a grip to roll it aside
+        X,Y=i*x*.54,y*.26; m.tone=.60; prism(m,X,Y,2.2,3.1,q,q*.90,14,0.,.3,4); m.tone=.44; prism(m,X,Y,3.05,3.55,q*.74,q*.66,14,0.); m.tone=.36; prism(m,X,Y,3.5,4.0,q*.24,q*.18,10,0.)
+        if m.lod<2:
+            with m.fold(3,lambda p,Q: sum(Q,Vector())/4):
+                for k in range(6): a=(k+.5)/6*math.tau; c=Vector((math.cos(a),math.sin(a),0)); e=Vector((-c.y,c.x,0)); m.quad(*[Vector((X,Y,0))+c*u+e*v+Vector((0,0,3.58)) for u,v in((q*.32,-.10),(q*.58,-.20),(q*.58,.20),(q*.32,.10))],1.,1.2)
+    m.mat=.75; m.tone=.5
+    for X,Y,q,h in((-x*.78,-y*.72,.62,1.7),(-x*.62,-y*.86,.48,1.3),(x*.70,-y*.78,.66,1.8)): m.drum(X,Y,0,q,h,10,.72) # jars waiting to go down
+    m.mat=1.; kitbags(m,r,x*.46,x*.62,-y*.98,-y*.82,3); kitbags(m,r,-x*.5,-x*.38,-y*.98,-y*.86,3); m.roof=R
 def tidy(m,rims=True,below=False):
     """Two passes over a finished model. 1: throw away every face nobody can ever see, because it is buried in its neighbours (tested by looking out from nine
     points on it, or 40 scattered ones if it is large, also as it stands once folded). 2: note for each edge whether the stone ends there, runs on, or meets another face in an inner corner, so
@@ -992,6 +1007,7 @@ KIT+=[("airwell",airwell,24,24,780),("greatwell",greatwell,56,44,781),("cistern"
 KIT+=[("watchtower",watchtower,24,24,784),("shiphall",shiphall,56,48,785),("citadel",citadel,96,80,786)]
 KIT+=[("hearth",hearth,28,28,800),("veil",veil,12,12,801),("burrow",burrow,16,16,802),("rockhall",rockhall,32,20,803),("dewsnare",dewsnare,8,8,804),("stillhouse",stillhouse,16,16,805),("deepcistern",deepcistern,16,16,806),("crafthall",crafthall,24,20,807),("shadenet",shadenet,16,16,808)]
 
+KIT+=[("cellar",cellar,20,16,809)]
 bpy.ops.wm.read_factory_settings(use_empty=True)
 info=[];stamps=[];off=0;tot=0;gone=0
 for name,fn,w,d,seed in KIT:

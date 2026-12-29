@@ -45,7 +45,7 @@ func _ready() -> void:
 	_ground(); _city(); _tops(); _people(int(args.get("people", "6000"))); _light(); _dust(); _finish(); if not live: _palms()
 	print("BUILD ms ", Time.get_ticks_msec() - t0, " ", stats)
 	cam = Camera3D.new(); cam.near = 5.0; cam.far = 14000.0; world.add_child(cam); cam.current = true
-	apply_preset(args.get("time", "day"))
+	fine = Ultra.new(self); apply_preset(args.get("time", "day")); if args.get("ultra", "0") == "1": fine.turn(true)
 	if args.has("globe"): _planet_pics()
 	elif args.has("shot"): _shots()
 	elif args.has("bench"): _bench()
@@ -92,7 +92,9 @@ func _top(i: int, j: int) -> void:
 	tops[j * TN + i] = top + 12.0
 func top_at(x: float, z: float) -> float:
 	var i := int(x / TC + TN / 2); var j := int(z / TC + TN / 2); return tops[j * TN + i] if i >= 0 and j >= 0 and i < TN and j < TN else land_y(x, z) + 60.0
-func shader(n: String) -> ShaderMaterial: var m := ShaderMaterial.new(); m.shader = load("res://shaders/%s.gdshader" % n); return m
+var painted_with := []; var fine: Ultra; var look_now := {} # every material and the file its shader comes from; the Ultra setting; the light as it is painted now
+func shader(n: String) -> ShaderMaterial:
+	var m := ShaderMaterial.new(); m.shader = fine._more(n) if fine and fine.on else load("res://shaders/%s.gdshader" % n); painted_with.append([weakref(m), n]); return m
 
 func grid(size: float, n: int, skirt: float) -> ArrayMesh:
 	var v := PackedVector3Array(); var ix := PackedInt32Array(); var m := n + 2
@@ -372,7 +374,7 @@ func _clock(part: String, from: int) -> int:
 	return now
 func live_frame(dt: float) -> void:
 	var wait_ := title != null and title.on; var t := Time.get_ticks_usec(); 
-	if not wait_ and realm: realm.cur = globe.cur; realm.run(dt)
+	if not wait_ and realm: realm.cur = globe.cur; realm.keep_pace = opt != null and opt.value("pace"); realm.run(dt)
 	elif not wait_: sim.run(dt)
 	t = _clock("rules", t); sync(); t = _clock("sync", t); city.animate(dt); t = _clock("rise", t)
 	if city.flush(5): shade_due = true
@@ -554,7 +556,7 @@ func paint_sky(jump: bool) -> void:
 	painted = now; var p := Daylight.held(held) if held != "" else Daylight.at(h); if held == "": preset = Daylight.name(h)
 	p = Daylight.weather(p, wind_now, storm_now)
 	if wild_now > 0.0: p = p.duplicate(); p.haze *= Vector3(1.0, 1.0, 1.0).lerp(Vector3(1.02, 0.94, 0.85), wild_now); p.far *= Vector3(1.0, 1.0, 1.0).lerp(Vector3(1.02, 0.94, 0.85), wild_now); p.k.x *= 1.0 + 0.45 * wild_now
-	var d := sun_in(0.0); sun_dir = d; _grade(p.luts, jump)
+	look_now = p; var d := sun_in(0.0); sun_dir = d; _grade(p.luts, jump)
 	if globe and (globe.on or globe.sun_off): globe.sun_off = true
 	else:
 		sun.global_basis = lamp(d); RenderingServer.global_shader_parameter_set("sun_dir", d); if globe: globe.sun_now = globe.F * d
@@ -597,6 +599,8 @@ func view(n: String) -> void: var v: Array = VIEWS[n]; cam.fov = v[2]; cam.look_
 ## Spend shadow detail only on what the lens sees: start at the nearest thing in view, stop just past the farthest ground.
 ## Never change directional_shadow_mode while running: Godot draws one frame fully in shadow when it switches (a black flash).
 func fit() -> void:
+	_fit(); if fine: fine.frame(off)
+func _fit() -> void:
 	if globe and globe.on and globe.fit(): return
 	var down := cam.global_basis.z.y; var half := deg_to_rad(cam.fov * 0.5); var tilt := asin(clampf(down, -1, 1)); var low := tilt - half; var o := cam.position; var view_h := vp.get_visible_rect().size; var wide := atan(tan(half) * view_h.x / view_h.y)
 	var heading := atan2(-cam.global_basis.z.x, -cam.global_basis.z.z); var steep := tan(minf(tilt + half, 1.5)); var best := 1500.0
@@ -610,6 +614,7 @@ func fit() -> void:
 	if float(args.get("rings", "3")) > 0.0:
 		rings(best * 0.85, (o.y + 15.0) / sin(low) if low > 0.05 else 3200.0); crowd(); sun_store(float(args.store) if args.has("store") else clampf((best - 260.0) / 160.0, 0.0, 1.0))
 		if store < 0.97: casters()
+		if fine and fine.traced(): RenderingServer.global_shader_parameter_set("sun_store", 1.0); sun.shadow_opacity = 1.0 # rays bring the shade of houses and hills; the live layers only that of people and machines
 		RenderingServer.global_shader_parameter_set("eye", Vector4(o.x, o.y, o.z, eye_k)); return
 	var st := float(args.get("sstep", "1.25")); var want := clampf(best * 0.85, 4.0, 1300.0); cam.near = pow(st, floorf(log(want) / log(st))) if st > 1.0 else want
 	var reach := (o.y + 15.0) / sin(low) if low > 0.05 else 3200.0
@@ -622,6 +627,7 @@ var cast_cells := {}; var cell_box: Array[AABB] = []; var cell_list: Array[Packe
 ## this (tighter_shadow_caster_culling) loses shadows when the near limit moves, so it is off in project.godot.
 func casters() -> void:
 	if cast_cells.is_empty(): return
+	var bare: bool = fine != null and fine.traced(); if bare != bare_now: bare_now = bare; cell_on.fill(2)
 	if cell_on.size() != cell_box.size(): cell_on.resize(cell_box.size()); cell_on.fill(2)
 	var o := cam.position; var b := cam.global_basis; var ty := tan(deg_to_rad(cam.fov * 0.5)); var sz := vp.get_visible_rect().size; var tx := ty * sz.x / sz.y
 	var N: Array[Vector3] = [(b.x + b.z * tx).normalized(), (-b.x + b.z * tx).normalized(), (b.y + b.z * ty).normalized(), (-b.y + b.z * ty).normalized()] # outward: right, left, up, down
@@ -634,9 +640,10 @@ func casters() -> void:
 		if on == 0 and cell_on[g] == 0: continue
 		cell_on[g] = on
 		for m in cell_list[g]:
-			var v := on == 1 and o.distance_to(cast_from[m]) < cast_end[m] * eye_k
+			var v := on == 1 and not bare and o.distance_to(cast_from[m]) < cast_end[m] * eye_k
 			if v != cast_on[m]: cast_on[m] = v; casts[m].visible = v
 
+var bare_now := false # the rays do the houses' shade
 var shadow_want := 100.0; var shadow_reach := 3200.0
 ## Four shadow layers that end at fixed distances: powers of `q`. Zooming out carries each spot from one layer into the next. When the nearest thing passes the end
 ## of a layer, every layer moves down one place and draws exactly the map the next one drew before, so nothing jumps and nothing crawls.
@@ -742,6 +749,25 @@ func _refuge_check() -> void:
 		for d in [130.0, 430.0, 1200.0]: to.focus = heart(); to.dist = d; to.pitch = 0.5; await frames.call(1.5); await time.call("refuge from %d m" % d)
 		globe.go(0); await frames.call(7.0); for d in [130.0, 430.0, 1200.0]: to.focus = heart(); to.dist = d; to.pitch = 0.5; await frames.call(1.5); await time.call("city from %d m" % d)
 		globe.overlook(land_); await frames.call(5.0); await time.call("over the refuge"); globe.out(); await frames.call(5.0); await time.call("whole planet"); get_tree().quit(); return
+	# gathering and storage, the way a player meets it
+	den.finds.clear(); den.parties.clear(); den.storm_at = 1 << 40; den.sands.rest = 1 << 40; den.stir = 0.0; for q in ["wreck", "spice", "hollow", "wreck", "spice"]: den._uncover(q)
+	den.find_at = 1 << 40; ok.call("a cellar can be dug", bar.cells.has("cellar") and T.put(den, "cellar")); to.focus = heart(); await frames.call(6.0); ok.call("the news speaks of what lies out there: %s" % words.call(bar.notes).left(200), words.call(bar.notes).contains("gather")); key.call(KEY_O); await frames.call(3.0); ok.call("its tool is in hand, with everything in view: %s" % bar.tip.text, bar.tool == "gather" and den.finds.any(func(q): return w.get_visible_rect().has_point(bar.marks.on_screen(q.x, q.z)))); await pic.call("g1_choose")
+	var went := []
+	for kind in ["wreck", "spice", "hollow"]:
+		var g: Dictionary = {}; for q in den.finds: if q.kind == kind and g.is_empty(): g = q
+		if g.is_empty(): continue
+		if bar.tool != "gather": bar.hold("gather")
+		var p2: Vector2 = bar.marks.on_screen(g.x, g.z, 2.0); var n2 := den.parties.size(); var e2 := InputEventMouseMotion.new(); e2.position = p2; e2.global_position = p2; w.push_input(e2); await frames.call(0.3); click.call(p2); await frames.call(0.3); if den.parties.size() > n2: went.append(kind)
+	ok.call("a click sends a party (%s): %s" % [went, bar.tip.text], went.size() == 3); if bar.tool != "": bar.hold(bar.tool)
+	await frames.call(12.0); bar.choose_rig(0); await frames.call(1.5); to.dist = 60.0; to.pitch = 0.42; await frames.call(2.0); ok.call("people walk there (%d of them on screen)" % (desert.gather.mms[0].visible_instance_count + desert.gather.mms[1].visible_instance_count), desert.gather.mms[0].visible_instance_count + desert.gather.mms[1].visible_instance_count == den.away() and den.away() == 18); await pic.call("g2_walk"); to.dist = 260.0; await frames.call(2.0); await pic.call("g3_party"); ok.call("the bar says what they do: %s | %s" % [bar.tip.text, words.call(bar.acts)], bar.tip.text.contains("6 people") and words.call(bar.acts).contains("Step softly")); bar._act("soft"); ok.call("they step softly", den.parties[0].soft); bar._act("soft")
+	var many := 0; while den.parties.any(func(q): return q.state == Refuge.OUT) and many < 200: many += 1; await frames.call(1.0)
+	for q in den.parties: var name3: String = q.kind; bar.chosen_party = q.id; to.focus = Vector3(q.x, 0, q.z); to.dist = 85.0; to.pitch = 0.40; await frames.call(3.0); await pic.call("g4_%s" % name3); to.dist = 330.0; await frames.call(2.0); await pic.call("g5_%s" % name3)
+	many = 0; while den.parties.size() < 1 or den.parties.any(func(q): return q.state == Refuge.AT_IT and not den.full(q)) and many < 80: many += 1; await frames.call(1.0)
+	key.call(KEY_Z); await frames.call(0.5); ok.call("Z calls everyone home", den.parties.all(func(q): return q.state == Refuge.BACK)); var had3 := [den.money, den.stock]; many = 0; while den.parties.size() and many < 260: many += 1; await frames.call(1.0)
+	ok.call("they bring it home (supplies %d, then %d, spice %d, then %d): %s" % [had3[0], den.money, had3[1], den.stock, words.call(bar.notes).left(160)], den.parties.is_empty() and den.stock > had3[1] + 5.0); var hearth_ := den.hearth(); bar.chosen = hearth_.id; bar._paint(); ok.call("the hearth can share out spice: %s | %s" % [bar.tip.text, words.call(bar.acts)], words.call(bar.acts).contains("Share out")); bar._act("share"); await frames.call(1.0); ok.call("and does", den.sharing); await pic.call("g6_home"); bar.chosen = 0
+	for q in den.houses.values(): if q.piece == "cellar": var m3 := den.middle(q); to.focus = Vector3(m3.x, 0, m3.y); to.dist = 62.0; to.pitch = 0.5
+	await frames.call(2.5); await pic.call("g7_cellar"); if args.has("gather"): print("REFUGE ", "all good" if bad[0] == 0 else "%d FAILED" % bad[0]); get_tree().quit(1 if bad[0] else 0); return
+	den.storm_at = den.tick + Sim.DAY * 5; den.sands.rest = 0
 	var mid := heart(); to.focus = mid; to.dist = 430.0; to.yaw = 0.5; to.pitch = 0.5; await frames.call(2.0); await pic.call("r9_grown"); to.dist = 130.0; to.pitch = 0.34; await frames.call(2.0); await pic.call("r10_near"); realm.sky = 0.90; to.dist = 330.0; to.pitch = 0.55; await frames.call(4.0); await pic.call("r11_night"); realm.sky = 0.74; await frames.call(3.0); await pic.call("r12_low"); realm.sky = 0.42
 	key.call(KEY_L); await frames.call(0.4); ok.call("L makes everyone lie still: %s" % words.call(bar.notes).left(120), den.hushed); key.call(KEY_L); ok.call("and get up", not den.hushed); den.stir = 1.0; den.loud = 30.0; den.sands.rest = 0; den._wakes(); await frames.call(1.0); ok.call("a worm is announced: %s" % words.call(bar.notes).left(200), den.sands.worm.get("state", "") == "hunt" and words.call(bar.notes).contains("orm")); await pic.call("r13_worm")
 	den.sands.worm = {}; den.path = PackedVector2Array(); den.target = 0; den.stir = 0.0; den.storm_at = den.tick - 200; den.storm_long = 900; await frames.call(5.0); ok.call("a storm: %s" % words.call(bar.notes).left(160), den.storm() and words.call(bar.notes).contains("storm")); await pic.call("r14_storm"); var n := den.houses.size(); save_city(); s = load_city()
@@ -1019,7 +1045,8 @@ func _shots() -> void:
 		if args.has("rise"): sim.speed = 3; for i in int(args.rise): live_frame(1.0 / 60); await get_tree().process_frame
 		if args.has("plan"): # the planning view, with a street being drawn
 			for m in soil: m.set_shader_parameter("show_plan", 1.0); m.set_shader_parameter("land_end", sim.rank().land); m.set_shader_parameter("pv_a", Vector4(196, 220, 219, 222)); m.set_shader_parameter("pv_col", Vector4(0.9, 0.8, 0.6, 1.0))
-		for i in 14: await RenderingServer.frame_post_draw
+		for i in 60 if fine and fine.on else 14:
+			await RenderingServer.frame_post_draw; if fine: fine.frame(true)
 		var im := vp.get_texture().get_image(); im.convert(Image.FORMAT_RGB8); im.save_png("%s/%s.png" % [args.get("out", "/tmp"), args.get("name", s.replace(":", "_"))])
 	get_tree().quit()
 ## Turn one thing off at a time and time the same view.
@@ -1110,6 +1137,8 @@ func _ablate() -> void:
 ## When frames run late (a hot, fanless Mac), step internal resolution down; step back up after a calm spell.
 const LEVELS := [0.75, 0.667, 0.58, 0.5]
 const REACH := [1.0, 0.85, 0.7, 0.55] # detail distances at each level: resolution saves little when zoomed out, this still does
+func levels() -> Array: return Ultra.LEVELS if fine and fine.on else LEVELS
+func reach_at(i: int) -> float: return fine.reach(i) if fine and fine.on else REACH[i]
 var reach_t := 0.0
 var level := 0; var late_run := 0.0; var calm := 0.0; var wait := 20.0; var changes := 0
 ## macOS heat level (0 normal, 1, 2...). At 2 it can cut the graphics chip to a third of its speed within seconds, so ease off before that.
@@ -1126,12 +1155,12 @@ func govern(ms: float) -> void:
 		heat_task = WorkerThreadPool.add_task(read_heat)
 	reach_t += ms
 	if reach_t > 100.0: # slide a little at a time; the folding hides it
-		reach_t = 0.0; if absf(eye_k - REACH[level]) > 0.001: set_lod(move_toward(eye_k, REACH[level], 0.01))
+		reach_t = 0.0; if absf(eye_k - reach_at(level)) > 0.001: set_lod(move_toward(eye_k, reach_at(level), 0.01 if not fine.on else 0.03))
 	late_run = maxf(0.0, late_run + (1.0 if ms > late_ms else -0.12)); calm = calm + ms / 1000.0 if ms < late_ms else maxf(0.0, calm - 1.0); var want := level
 	if late_run > 12.0 and level < LEVELS.size() - 1: want += 1; wait = minf(wait * 1.5, 120.0)
 	elif calm > wait and level > HEAT_LEVEL[clampi(heat, 0, 2)]: want -= 1
 	if want < HEAT_LEVEL[clampi(heat, 0, 2)] and calm > 1.0: want += 1 # one step a second at most
-	if want != level: level = want; late_run = 0.0; calm = 0.0; changes += 1; vp.scaling_3d_scale = LEVELS[level]
+	if want != level: level = want; late_run = 0.0; calm = 0.0; changes += 1; vp.scaling_3d_scale = levels()[level]
 func _tour(q: float) -> void: yaw = 0.13 + q * 0.05; pitch = 0.62 + 0.25 * sin(q * 0.11); dist = 760 + 420 * sin(q * 0.07); focus = Vector3(420 * sin(q * 0.05), 0, 260 * cos(q * 0.037)); _orbit()
 func _soak(minutes: float) -> void:
 	if args.has("level"): level = int(args.level); vp.scaling_3d_scale = LEVELS[level]; set_lod(REACH[level]); wait = 1e9 # hold one level from the start
@@ -1356,8 +1385,9 @@ func _menu_check() -> void:
 	for row in Settings.ROWS:
 		if row[0] == "window": continue
 		if row[0] == "day": # the slider: drag it to both ends and back
-			var box: Rect2 = opt.slider.get_global_rect(); var m := 9.0 * opt.k
+			var m := 9.0 * opt.k
 			for j in [0, 12, 7]:
+				var box: Rect2 = opt.slider.get_global_rect()
 				var x := Vector2(box.position.x + m + (box.size.x - 2 * m) * j / 12.0, box.get_center().y)
 				for d in [true, false]: var e := InputEventMouseButton.new(); e.button_index = MOUSE_BUTTON_LEFT; e.pressed = d; e.position = x; e.global_position = x; w.push_input(e)
 				await get_tree().process_frame; ok.call("Day length: %s" % opt.slid.text, opt.pick.day == j and opt.slid.text == row[2][j])
@@ -1366,9 +1396,10 @@ func _menu_check() -> void:
 			var b: Button = opt.cells[row[0]][j]; var at := b.get_global_rect().get_center()
 			for d in [true, false]: var e := InputEventMouseButton.new(); e.button_index = MOUSE_BUTTON_LEFT; e.pressed = d; e.position = at; e.global_position = at; w.push_input(e)
 			await get_tree().process_frame; var good: bool = opt.pick[row[0]] == j; var note := ""
-			if row[0] == "res": good = good and is_equal_approx(vp.scaling_3d_scale, LEVELS[level] if j == 0 else row[3][j] / 2160.0) and auto_res == (j == 0); note = "3D %d%%" % roundi(vp.scaling_3d_scale * 100)
-			if row[0] == "size": await get_tree().process_frame; await get_tree().process_frame; good = good and Ui.grow == row[3][j] and get_viewport().get_visible_rect().encloses(opt.panel.get_global_rect()); note = "panel %d wide" % opt.panel.size.x
+			if row[0] == "res": good = good and is_equal_approx(vp.scaling_3d_scale, levels()[level] if j == 0 else row[3][j] / 2160.0) and auto_res == (j == 0); note = "3D %d%%" % roundi(vp.scaling_3d_scale * 100)
+			if row[0] == "size": await get_tree().process_frame; await get_tree().process_frame; good = good and Ui.grow == row[3][j] and get_viewport().get_visible_rect().encloses(opt.panel.get_global_rect()); note = "panel %d wide, %.0f units high" % [opt.panel.size.x, opt.panel.size.y / opt.k]
 			if row[0] == "counter": good = good and hud.visible == row[3][j]
+			if row[0] == "look": good = good and fine.on == row[3][j]; note = "light traced: %s, 3D %d%%" % [fine.rays != null and fine.on, roundi(vp.scaling_3d_scale * 100)]
 			if row[0] == "fps":
 				Engine.max_fps = cap; for i in 5: await get_tree().process_frame
 				var t := Time.get_ticks_usec(); var n := 0
@@ -1579,12 +1610,12 @@ func _miles_check() -> void:
 	press.call(bar.facts.rank.get_parent()); await frames.call(3); ok.call("so does a click on the stage", bar.miles.how == "look"); key.call(KEY_ESCAPE); ok.call("Esc closes it", bar.miles.how == "" and not opt.visible)
 	Town.plan(sim); Town.nerve = 0.0; Town.grow(sim, 1500)
 	sim.money = 9000.0; if sim.yards.is_empty(): sim.order({do = "place", piece = "spiceworks", at = Town.YARDS[0]})
-	sim.sands.hauled = 200.0; sim.people = 65; sim.speed = 3; await frames.call(80); ok.call("the milestone is announced (stage %d, %d people): %s" % [sim.stage, sim.people, words.call(bar.miles).left(200)], sim.stage == 1 and bar.miles.how == "reached" and sim.speed == 1); ok.call("trade, cisterns and thumpers appear", bar.cells.has("trade") and bar.cells.has("cistern") and bar.cells.has("thumper") and not bar.cells.has("avenue")); await shot.call("reached")
+	sim.sands.hauled = 200.0; sim.people = Stages.LIST[1].people + 5; sim.speed = 3; await frames.call(80); ok.call("the milestone is announced (stage %d, %d people): %s" % [sim.stage, sim.people, words.call(bar.miles).left(200)], sim.stage == 1 and bar.miles.how == "reached" and sim.speed == 1); ok.call("trade, cisterns and thumpers appear", bar.cells.has("trade") and bar.cells.has("cistern") and bar.cells.has("thumper") and not bar.cells.has("avenue")); await shot.call("reached")
 	press.call(bar.miles.find_children("*", "Button", true, false)[0]); await frames.call(3); ok.call("Carry on closes it", bar.miles.how == ""); key.call(KEY_T); ok.call("and Trade can be picked up", bar.tool == "trade"); key.call(KEY_T)
 	key.call(KEY_R); await frames.call(30); bar.from = Vector2i(224, 262); bar.spot_at.x = -1; ok.call("the land beyond the line is refused with a reason", not sim.inside(224, 350) and sim.plot("airwell", Vector2i(224, 350)).why == "land"); key.call(KEY_ESCAPE)
 	sim.stage = 5; sim.money = 300000.0; sim.people = 900; await frames.call(3); ok.call("at the end all sixteen tools fit the screen", bar.cells.size() == 16 and fits.call()); await shot.call("all")
-	for j in 5: opt.choose(5, j); await frames.call(3); var top_: Rect2 = bar.lintel.get_global_rect(); ok.call("Interface size %s: toolbar, top bar and panel all fit (labels %d high)" % [Settings.ROWS[5][2][j], bar.tip.size.y], fits.call() and not bar.miles.get_child(0).get_child(0).get_global_rect().intersects(bar.cells.street.get_global_rect()) and top_.position.x >= 0.0 and top_.end.x <= w.get_visible_rect().end.x and bar.miles.how != "")
-	opt.choose(5, 2); await frames.call(3); bar.miles.shut()
+	for j in 5: opt.choose(6, j); await frames.call(3); var top_: Rect2 = bar.lintel.get_global_rect(); ok.call("Interface size %s: toolbar, top bar and panel all fit (labels %d high)" % [Settings.ROWS[6][2][j], bar.tip.size.y], fits.call() and not bar.miles.get_child(0).get_child(0).get_global_rect().intersects(bar.cells.street.get_global_rect()) and top_.position.x >= 0.0 and top_.end.x <= w.get_visible_rect().end.x and bar.miles.how != "")
+	opt.choose(6, 2); await frames.call(3); bar.miles.shut()
 	for p in ["shiphall", "citadel"]: Town.left.looked = {}; var at := Town.find(sim, p); ok.call("room for a %s" % p, at.x >= 0 and sim.order({do = "place", piece = p, at = at}) > 0)
 	await frames.call(30); var hall: int = sim.civics.filter(func(q): return sim.houses[q].piece == "shiphall")[0]; var ship: Dictionary = sim.sands.ships.filter(func(q): return q.home == hall)[0]; var mid := sim.middle(sim.houses[hall]); var u: Dictionary = desert.units[ship.id]; ok.call("the second ship stands in its own hall", Vector2(u.last.x - mid.x, u.last.z - mid.y).length() < 1.0)
 	bar.chosen = sim.civics[-1]; bar._paint(); ok.call("the Citadel gives orders to all fleets: %s" % ", ".join(bar.acts.get_children().map(func(b): return b.text)), bar.acts.get_child_count() == 4); await frames.call(2); press.call(bar.acts.get_child(1)); await frames.call(3); ok.call("a click passes them on", sim.yards.all(func(y): return sim.houses[y].get("orders", 0) == 1))
@@ -1669,6 +1700,7 @@ func _attack_parts() -> void:
 	for k in sum: print("PART without %-11s %.2f ms  (%+.2f)" % [k, sum[k], sum[k] - sum.all])
 	get_tree().quit()
 func _bench() -> void:
+	if args.bench == "ultra": UltraTrial.run(self); return
 	if args.bench == "miles": _miles_check(); return
 	if args.bench == "title": _title_check(); return
 	if args.bench == "planet": _planet_check(); return
@@ -1786,8 +1818,9 @@ func use_settings() -> void:
 	if realm and not realm.shared: realm.long = opt.value("day")
 	cap = opt.value("fps"); late_ms = 18.5 if cap == 0 else 1110.0 / cap # Auto aims for the cap; with no cap it only guards 60 fps
 	var lines: int = opt.value("res"); var was := auto_res; auto_res = lines == 0
-	if auto_res: vp.scaling_3d_scale = LEVELS[level]
-	else: vp.scaling_3d_scale = clampf(lines / vp.get_visible_rect().size.y, 0.25, 1.0); level = 0; set_lod(1.0)
+	var best: bool = opt.value("look") or args.get("ultra", "0") == "1"; if best != fine.on: fine.turn(best); level = 0; late_run = 0.0; calm = 0.0; wait = 20.0; set_lod(reach_at(0)) # each setting starts from its own best
+	if auto_res: vp.scaling_3d_scale = levels()[level]
+	else: vp.scaling_3d_scale = clampf(lines / vp.get_visible_rect().size.y, 0.25, 1.0); level = 0; set_lod(reach_at(0))
 	if auto_res != was: late_run = 0.0; calm = 0.0; wait = 20.0
 	if Ui.grow != opt.value("size"): Ui.grow = opt.value("size"); _resize_menus.call_deferred() # after the click, since it replaces the button itself
 	hud_show(); var kk := maxf(0.4, vp.get_visible_rect().size.y / 1080.0 * Ui.grow); hud.position = Vector2(18, 92) * kk; hud.add_theme_font_size_override("font_size", roundi(14 * kk)); film(1.0) # below the top bar

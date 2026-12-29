@@ -36,7 +36,11 @@ void fragment(){
 	if (S.x < 0.01 && COLOR.a > 0.6 && COLOR.a < 0.9) uv = P / 12.0 + vec2(rnd * 7.0, 0.0); // round metal: along the skin, not across the world
 	float px = dot(fwidth(uv), vec2(6.0)); // metres per pixel
 	float kind = fract(rnd * 5.3 + COLOR.g * 0.6); vec4 s = texture(wall_tex, vec3(uv, kind < 0.42 ? 0.0 : 1.0));
-	vec4 m2 = texture(noise_tex, tp.xz / 53.0 + tp.y / 47.0); vec3 sh = city_shade3(wp, n); float high = sh.z; vec3 N = n; float vis = sh.x; vec3 c; float lamp = 0.0;
+	vec4 m2 = texture(noise_tex, tp.xz / 53.0 + tp.y / 47.0); vec3 sh = city_shade3(wp, n); 
+#ifdef ULTRA
+	vec3 more = vec3(0.0); float sun_rt = 1.0; bool rt = traced(SCREEN_UV, wp, n, more, sh.x, sun_rt);
+#endif
+	float high = sh.z; vec3 N = n; float vis = sh.x; vec3 c; float lamp = 0.0;
 	float tone = clamp(COLOR.g * 0.75 + rnd * 0.75 - 0.25 + (big - 0.5) * 0.35 + (m2.a - 0.5) * 0.5, 0.0, 1.0); c = mix(stone_a, stone_b, tone);
 	c = mix(c, c * vec3(1.02, 0.945, 0.875), smoothstep(0.55, 0.80, m2.g)); c = mix(c, c * vec3(0.90, 0.965, 1.0), smoothstep(0.54, 0.76, m2.b)); // faint red and cool stains
 	float D = COLOR.b * 4.0; float veil = 0.0; float far_y = S.y - P.y; float band = 0.0;
@@ -140,7 +144,14 @@ void fragment(){
 		else c = mix(vec3(0.30, 0.185, 0.115), vec3(0.62, 0.53, 0.43), fract(COLOR.g * 5.1 + rnd * 3.0)) * mix(0.82, 1.1, m2.g) * mix(0.80, 1.10, texture(noise_tex, vec2(uv.x * 3.1, uv.y * 0.35)).a) * mix(0.86, 1.08, s.r) * (1.0 - 0.30 * cut((fract(dot(tp.xz, vec2(0.62, 0.35))) - 0.5) * 1.4, 0.02, px)) * mix(1.0, 0.80, smoothstep(1.4, 0.0, high) * m2.r);                 // shade cloth
 		c *= mix(1.0, 0.10, COLOR.r); vis *= mix(1.0, 0.35, COLOR.r); ALBEDO = c; EMISSION = c * ambient(N, vis);
 	}
+#ifdef ULTRA
+	EMISSION += c * more * clamp(vis / max(sh.x, 0.05), 0.0, 1.0); if (rt) EMISSION = max(EMISSION - c * guessed(N, vis), vec3(0.0));
+#endif
 	NORMAL = normalize((VIEW_MATRIX * vec4(N, 0.0)).xyz); ROUGHNESS = 1.0;
-	vec2 fin = finish(SCREEN_UV, TIME, VIEWPORT_SIZE.x / VIEWPORT_SIZE.y); EMISSION = grain_soft(EMISSION, fin); ALBEDO = grain_sun(ALBEDO, fin) * sun_seen(wp + vec3(0.0, 2.6 * smoothstep(600.0, 820.0, length(wp - CAMERA_POSITION_WORLD)) * step(0.8, n.y) * smoothstep(1.5, 2.5, high), 0.0), n); // far away the small things on roofs are no longer drawn, so their shade must go too
- FOG = air; FOG.rgb = grain_soft(FOG.rgb, fin);
+	vec2 fin = finish(SCREEN_UV, TIME, VIEWPORT_SIZE.x / VIEWPORT_SIZE.y); EMISSION = grain_soft(EMISSION, fin); ALBEDO = grain_sun(ALBEDO, fin);
+#ifdef ULTRA
+	if (rt) ALBEDO *= sun_rt; else
+#endif
+	ALBEDO *= sun_seen(wp + vec3(0.0, 2.6 * smoothstep(600.0, 820.0, length(wp - CAMERA_POSITION_WORLD)) * step(0.8, n.y) * smoothstep(1.5, 2.5, high), 0.0), n); // far away the small things on roofs are no longer drawn, so their shade must go too
+ FOG = in_air(air, wp); FOG.rgb = grain_soft(FOG.rgb, fin);
 }

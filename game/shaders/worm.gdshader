@@ -20,5 +20,8 @@ void fragment(){
 	else { c = mix(vec3(0.24, 0.17, 0.115), vec3(0.66, 0.565, 0.445), vc.g) * mix(0.8, 1.1, m2.r) * (1.0 - 0.75 * smoothstep(0.1, 0.8, vc.b)); vis *= 1.0 - 0.7 * vc.b; }
 	vec3 T = normalize(vec3(-n.z, 0.0, n.x) + vec3(0.0001, 0.0, 0.0)); vec3 B = cross(n, T); vec2 rel = (s.gb - 0.5) * 3.4 + (s2.gb - 0.5) * 2.4; vec3 N = normalize(n + (T * rel.x + B * rel.y + (m2.rgb - 0.5) * 0.35) * step(vc.r, 0.2)); NORMAL = normalize((VIEW_MATRIX * vec4(N, 0.0)).xyz); ROUGHNESS = 1.0;
 	ALBEDO = c * (vc.r > 0.2 ? 1.0 - 0.8 * smoothstep(0.15, 0.6, vc.b) : 1.0); EMISSION = c * ambient(N, vis);
-	vec2 fin = finish(SCREEN_UV, TIME, VIEWPORT_SIZE.x / VIEWPORT_SIZE.y); EMISSION = grain_soft(EMISSION, fin); ALBEDO = grain_sun(ALBEDO, fin); FOG = air; FOG.rgb = grain_soft(FOG.rgb, fin);
+#ifdef ULTRA
+	{ vec3 more = vec3(0.0); float o1 = 1.0; float o2 = 1.0; if (haze_k.w > 0.0){ traced(vec2(-9.0), wp, vec3(0.0, 0.3, 0.0), more, o1, o2); EMISSION += c * more; } }
+#endif
+	vec2 fin = finish(SCREEN_UV, TIME, VIEWPORT_SIZE.x / VIEWPORT_SIZE.y); EMISSION = grain_soft(EMISSION, fin); ALBEDO = grain_sun(ALBEDO, fin); FOG = in_air(air, wp); FOG.rgb = grain_soft(FOG.rgb, fin);
 }

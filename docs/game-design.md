@@ -10,6 +10,8 @@ Read this before building any game mechanics.
 - **The order of work** (agreed 27 December 2026), each step playable: 1 bare rock and a camp, 2 roads and districts, 3 water and people, 4 spice and the worm, 5 co-op, 6 planet map. All six have a first version.
 - **All architecture follows the Dune films**, including small things like tents and stores: sloped heavy walls, blunt single masses, deep slots, little ornament.
 
+- **Two graphics settings** (asked for by voice, 29 December 2026): Standard, the default, made for a small laptop, and Ultra for strong graphics cards, with traced light, beams in the dust and city lights that can be seen from any distance, even from space. It changes only the picture, so players with different settings can share a world. See `docs/art-direction.md`, section 13.
+
 ## How the city grows (built)
 
 - The land is a grid of 4 m cells. Buildings need fairly level rock; cliffs and open desert are refused.
@@ -54,16 +56,17 @@ Everything is in one table, `game/scripts/stages.gd`.
 | Stage | People | Spice brought home | Must be built | Opens |
 |---|---|---|---|---|
 | Camp | | | | Streets, housing, industry, air wells, one spice works with one harvester |
-| Outpost | 60 | 150 | Spice works | Stone houses, trade, cisterns, thumpers, a second harvester |
-| Settlement | 250 | 1,000 | Cistern | **Crews follow a scouted vein by themselves**, large houses, great wells, avenues, a third harvester |
-| Town | 900 | 4,000 | Great well | **Watch towers**, a second spice works |
-| City | 2,200 | 14,000 | Watch tower | **Ship halls**, grand blocks, a third spice works |
-| Capital | 4,000 | 36,000 | Ship hall | **The Citadel**, all land, any number of spice works |
+| Outpost | 100 | 105 | Spice works | Stone houses, trade, cisterns, thumpers, a second harvester |
+| Settlement | 2,000 | 700 | Cistern | **Crews follow a scouted vein by themselves**, large houses, great wells, avenues, a third harvester |
+| Town | 10,000 | 2,700 | Great well | **Watch towers**, a second spice works |
+| City | 20,000 | 9,700 | Watch tower | **Ship halls**, grand blocks, a third spice works |
+| Capital | 30,000 | 25,000 | Ship hall | **The Citadel**, all land, any number of spice works |
 
 - **Each stage** also gives money and widens the city's land, shown as a bright line while a building tool is held. Locked tools are not on the toolbar; their key says when they open. Nothing already built is ever taken away.
 - **The four steps of help with spice.** Crews that follow a vein gather about 80% of what a steering player does (a wandering crew about half). The spotters of a **watch tower** (6,000) call the ship 3.5 seconds after the worm stirs; "Stay out here" overrules them. A **ship hall** (20,000) gives the nearest spice works a second ship. The **Citadel** (80,000) gives standing orders to each works: wait, near the rock, or every field, two harvesters at a time.
 - **Standing orders in simulation** (3 works, 9 harvesters, 60 days): "every field" brought about 300 spice a day and lost 9 to 11 harvesters; "near the rock" 49 a day and lost none; a careful player with two machines out 130 a day and lost 1 or 2.
-- **Pace** of a patient simulated player at normal speed, one day being one minute: Outpost day 4, Settlement day 11 to 13, Town day 38, City day 115 to 118, Capital about day 280. Real players will be slower. One of three did not reach Capital in 300 days.
+- **Pace** of a patient simulated player at normal speed, one day being one minute: Outpost day 5, Settlement day 17 to 19, Town day 43 to 48, City day 84 to 97 (measured 29 December 2026 on three seeds). Two of the three reached Capital, on day 232 and 296; the third stood at 25,700 people on day 330, short of water because it placed its wells badly. Up to City the people decide the pace, after that spice and good wells do.
+- **Why these numbers** (asked for by voice, 29 December 2026): a real player had 35,000 people without much trouble, so Capital asks for 30,000 and City for 20,000, with less spice at every stage. Settlement stays at 2,000, because great wells only open there and more would mean dozens of small air wells placed by hand. A Town's land reaches 860 m from the landing pad instead of 740, or it would be full before 20,000 people.
 - **Fields half emptied** and left alone are covered by the wind when a new one is due. Before, leftovers slowly filled all six places and spice dried up around day 100.
 - **Older cities** get the stage their people and buildings have earned, and the spice that asks for.
 
@@ -106,7 +109,7 @@ Agreed by voice: one to four players on one planet, a camp each, one player host
 - **Cargo (Enter):** choose where, and how much spice, water and money. A freighter holds 800 of spice and water together; money weighs nothing. "Keep sending it" repeats the load whenever the city can spare it. Spice works can keep half or all of their spice instead of selling it. You can also ask a friend for goods; they get a message with a button that sends them.
 - **Water that arrives** waits in barrels and tops up the city's store, so it counts when the city is short. Spice counts for a milestone once, for the first city it is sent to, not again when it is passed on.
 - **A friend's city** can be visited and watched live, not built in.
-- **Time is shared.** Anyone may pause or change speed, and everyone reads who did it.
+- **Time is shared.** Anyone may pause or change speed, and everyone reads who did it. A worm, a storm or a milestone brings the game back to normal speed, unless the player whose city it is has chosen "Keep the speed" in Settings ("When danger comes").
 - **A city rests while its player is away.** Nothing goes wrong in it, and freighters that arrive wait to be unloaded. Friends can come and go, and find their city as they left it.
 - **The world is saved on the host's computer**, a file for each world, apart from the city played alone, which is never touched.
 
@@ -131,8 +134,8 @@ Agreed by voice: one to four players on one planet, a camp each, one player host
 - **Dry wind.** Bleached air, sand streaming over the ground, bending palms. The store in the top bar shows in orange what this wind will still take, and each cluster of cisterns has a small, quiet level gauge (the user asked for it to be subtle: no numbers). A storm and a dry wind never come together.
 - **Shadows and speed.** Stored sunlight now comes in pairs: the next is worked out in strips over about three seconds, for where the sun will be, and the picture fades to it. Measured at 4K: almost nothing for that and for the dry wind, 1.8 ms a frame while a storm is near.
 
-## The deep desert (stage one of four, built 28 December 2026, not yet judged)
-Asked for by voice: something to do after the last milestone that looks and plays differently from the cities in the north, is more dangerous and more rewarding, and needs the player's hand. Agreed stages: **1 founding and the refuge itself (built)**, 2 gathering and storage, 3 convoys and dangers, 4 the desert people and new resources. Names in the game are our own, none from the books or films.
+## The deep desert (stages one and two of four, built 28 and 29 December 2026, not yet judged)
+Asked for by voice: something to do after the last milestone that looks and plays differently from the cities in the north, is more dangerous and more rewarding, and needs the player's hand. Agreed stages: **1 founding and the refuge itself (built)**, **2 gathering and storage (built)**, 3 convoys and dangers, 4 the desert people and new resources. Names in the game are our own, none from the books or films.
 
 - **Founding.** A Capital with a Citadel can send 24 people, 200 water and 12,000 money to one of four places (the button is on the Citadel, on the planet and in a message). They walk for 3 to 5 days and can be watched on the planet. One refuge for each player, one player on each place. Ships and freighters never fly there.
 - **Four places** (`Planet.SITES`, 4 to 7): the Broken Crown (a bowl with one gate), the Long Shadow (a cleft: much dew, but the sand carries noise), the Hidden Rooms (closed hollows: quiet and dry), the Quiet Teeth (towers in open sand: good for crafts, open to the worm).
@@ -142,8 +145,13 @@ Asked for by voice: something to do after the last milestone that looks and play
 - **Milestones:** Hiding place, Refuge (50 people, a craft hall), Stronghold (120, a still house), Hidden city (280, a rock hall). Rock halls need a cliff: blue marks show where one fits while a hearth or a rock hall is held.
 - **Never a dead end:** six people always stay, so a refuge can be saved from any state.
 - **Look:** darker, redder rock and stone, cloth and low walls, thicker air, people on foot. The same lighting as everywhere.
-- **Not there yet:** nothing goes between a refuge and the city. That is stages 2 and 3.
-- **Checked by** `game/tests/refuge.gd` (rules on all four places), `tests/coop.gd` (founding and visiting with four players) and `bench=refuge` (the whole way in the real game, with pictures). At 4K a frame takes about as long as in a city, 8.5 to 9.6 ms.
+- **Gathering (stage 2).** Things turn up in the land round a refuge every day or two, at most a few minutes' walk away: **spice in the sand** (45 to 110), **wrecks** (90 to 220 supplies) and **dew hollows** (90 to 200 water). Six people walk there, gather and carry it home. One party at first, a second at Refuge, a third at Stronghold, a fourth in the Hidden city. Until Stronghold a full party waits to be called home by hand; after that it comes by itself.
+- **The risk.** People at work on open sand can be heard, and so can their steps. If the worm comes for a party there is time to act: call them home (Z), lie still (L), or lose them. **Stepping softly** is silent and takes twice as long. Things on rock are safe from it. A storm kills people caught outside, covers some finds and uncovers others.
+- **Storage (stage 2).** The hearth holds 400 supplies and 40 spice. A **cellar** (from Refuge on) adds 400 and 150. What doesn't fit is lost, and the game says so; nothing already stored is ever taken away.
+- **What spice is for.** It can be shared out at the hearth or a cellar: people get a quarter more done while it lasts, for 0.05 spice a head each day. The rest is kept for stage 3, when convoys can take it to the city.
+- **These rules had no written plan**, only the name of the stage. They were chosen on 29 December 2026 while building it, so everything here is open to change.
+- **Not there yet:** nothing goes between a refuge and the city. That is stage 3.
+- **Checked by** `game/tests/refuge.gd` and `game/tests/gather.gd` (rules on all four places), `tests/coop.gd` (founding and visiting with four players) and `bench=refuge` (the whole way in the real game, with pictures). At 4K a frame takes about as long as in a city, 8.5 to 9.6 ms.
 
 ## Long-term roadmap (agreed by voice, 28 December 2026)
 The order the game grows in. Each step is planned and ordered on its own; only the first two are under way. Names in the game stay our own, none from the books or films.

@@ -9,7 +9,7 @@ const SINK := 1.5
 var main: Node; var kit: Array; var index := {}; var meshes := {}; var stamps: PackedByteArray; var cell: float; var stone: ShaderMaterial; var stones: Array[ShaderMaterial] = []; var bare: ShaderMaterial; var roofs := RoofMap.new(); var shots := {}
 var items := {}             # id -> {k, t, rnd, sq, lift, patch}
 var groups := {}            # Vector3i(square, kind) -> {ids, mid, nodes, mms, casts}
-var stale := {}; var moving: Array[Dictionary] = []; var slots := {}; var puffs: MultiMesh; var puff_at := 0; var puff := []
+var stale := {}; var moving: Array[Dictionary] = []; var slots := {}; var puffs: MultiMesh; var puff_at := 0; var puff := []; var turns := 0 # goes up with every building that comes or goes, for whoever keeps its own list of them (ultra.gd)
 
 func _init(m: Node) -> void:
 	main = m; var info: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/kit.json")); kit = info.kit; cell = info.cell; stamps = FileAccess.get_file_as_bytes("res://assets/kit_stamps.bin")
@@ -19,14 +19,15 @@ func _init(m: Node) -> void:
 
 # ---- changes ----
 func add(id: int, k: int, t: Transform3D, rnd: float, now := true) -> void:
-	var sq := Vector3i(floori(t.origin.x / SQ), floori(t.origin.z / SQ), k); var deep: float = kit[k].get("h", 30.0) * t.basis.y.length() + 1.0
+	if items.has(id): remove(id, true) # it grew while a visited city was still being laid out, and is already here
+	turns += 1; var sq := Vector3i(floori(t.origin.x / SQ), floori(t.origin.z / SQ), k); var deep: float = kit[k].get("h", 30.0) * t.basis.y.length() + 1.0
 	items[id] = {k = k, t = t, rnd = rnd, sq = sq, lift = 0.0 if now else -deep, patch = roofs.stamp(_seat(_heights(k, t), t.origin), t.origin.x, t.origin.z)}
 	if not groups.has(sq): groups[sq] = {ids = [], mid = Vector3((sq.x + 0.5) * SQ, 0, (sq.y + 0.5) * SQ), nodes = [], mms = [], casts = {}}
 	groups[sq].ids.append(id); stale[sq] = 1
 	if not now: moving.append({id = id, t = 0.0, long = RISE, deep = deep, up = true}); _puff(t.origin, maxf(kit[k].w, kit[k].d), RISE + 1.6)
 func remove(id: int, now := false) -> void:
 	if not items.has(id): return
-	var it: Dictionary = items[id]; roofs.erase(it.patch); moving = moving.filter(func(q): return q.id != id)
+	turns += 1; var it: Dictionary = items[id]; roofs.erase(it.patch); moving = moving.filter(func(q): return q.id != id)
 	if now: _drop(id); return
 	var ghost := -id - 1000000; items.erase(id); items[ghost] = it; var g: Dictionary = groups[it.sq]; g.ids[g.ids.find(id)] = ghost # it keeps its place in the group while it sinks
 	for c in g.casts.values(): var n: int = c.ids.find(id); if n >= 0: c.ids[n] = ghost
@@ -79,6 +80,7 @@ func _build(sq: Vector3i) -> void:
 	for id in g.ids: var w: AABB = items[id].t * whole; half.x = maxf(half.x, maxf(absf(w.position.x - mid.x), absf(w.end.x - mid.x))); half.y = maxf(half.y, maxf(absf(w.position.z - mid.z), absf(w.end.z - mid.z)))
 	g.bufs = []
 	for l in 4: g.bufs.append(_fill(g.mms[l], g.ids, mid, ENDS[l] * far)); g.nodes[l].visible = not g.ids.is_empty(); g.nodes[l].custom_aabb = AABB(Vector3(-half.x, -60, -half.y), Vector3(half.x * 2, 160, half.y * 2)) # always centred on the same point, 20 m up, so every version switches at the same distance
+	if main.fine: main.fine.lights(sq)
 	# Shadows come from a lighter model, in small blocks, so a shadow layer draws little beyond what it needs.
 	var parts := {}
 	for id in g.ids: var at: Vector3 = items[id].t.origin; parts.get_or_add(Vector2i(floori(at.x / CAST), floori(at.z / CAST)), []).append(id)
@@ -100,7 +102,7 @@ func animate(dt: float) -> void:
 			q.t += dt; var f := clampf(q.t / q.long, 0.0, 1.0); var it: Dictionary = items[q.id]; it.lift = -q.deep * pow(1.0 - f, 2.2) if q.up else lerpf(q.from, -q.deep, f * f)
 			if f >= 1.0 and not q.up: _drop(q.id); continue
 			if f < 1.0: keep.append(q)
-			else: it.lift = 0.0
+			else: it.lift = 0.0; turns += 1
 			var g: Dictionary = groups[it.sq]; if stale.has(it.sq): continue # it is about to be rebuilt anyway
 			var n: int = g.ids.find(q.id) * 16 + 7; var y: float = it.t.origin.y + it.lift; send[it.sq] = 1
 			for l in 4: g.bufs[l][n] = y
@@ -108,6 +110,7 @@ func animate(dt: float) -> void:
 		for sq in send:
 			var g: Dictionary = groups[sq]; if stale.has(sq): continue
 			for l in 4: g.mms[l].buffer = g.bufs[l]
+			if main.fine: main.fine.lights(sq)
 			for c in g.casts.values(): if c.get("moved", false): c.mm.buffer = c.buf; c.moved = false
 		moving = keep
 	if puffs:

@@ -20,5 +20,8 @@ void fragment(){
 	}
 	c *= (0.35 + 0.95 * mix(vc.g, 0.62, step(vc.b, 0.3))) * bark; ALBEDO = c; ROUGHNESS = 1.0; EMISSION = c * ambient(n, 0.5 + 0.4 * vc.g);
 	float lit = sun_seen(wp + vec3(0.0, 0.5, 0.0), vec3(0.0)); ALBEDO *= lit; if (vc.b > 0.3) BACKLIGHT = c * 0.9 * lit;
-	vec2 fin = finish(SCREEN_UV, TIME, VIEWPORT_SIZE.x / VIEWPORT_SIZE.y); EMISSION = grain_soft(EMISSION, fin); ALBEDO = grain_sun(ALBEDO, fin); FOG = air; FOG.rgb = grain_soft(FOG.rgb, fin);
+#ifdef ULTRA
+	{ vec3 more = vec3(0.0); float o1 = 1.0; float o2 = 1.0; if (haze_k.w > 0.0){ traced(vec2(-9.0), wp, vec3(0.0, 0.3, 0.0), more, o1, o2); EMISSION += c * more; } }
+#endif
+	vec2 fin = finish(SCREEN_UV, TIME, VIEWPORT_SIZE.x / VIEWPORT_SIZE.y); EMISSION = grain_soft(EMISSION, fin); ALBEDO = grain_sun(ALBEDO, fin); FOG = in_air(air, wp); FOG.rgb = grain_soft(FOG.rgb, fin);
 }

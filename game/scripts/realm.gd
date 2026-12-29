@@ -36,6 +36,7 @@ var sky_off := 0.0 # how far this computer's sky is from the host's, made up for
 func take_sky(at: float, minutes: float) -> void:
 	long = clampf(minutes, 1.0, 60.0); var d := wrapf(at - sky, -0.5, 0.5); if absf(d) > 0.01: sky = fposmod(at, 1.0); sky_off = 0.0
 	else: sky_off = d
+var keep_pace := false # the player's own choice: nothing that happens in their cities slows the game down (Settings, "When danger comes")
 func set_pace(i: int) -> void:
 	i = clampi(i, 0, Sim.SPEEDS.size() - 1)
 	if decides(): pace_is(i, me)
@@ -46,7 +47,7 @@ func pace_is(i: int, who: int) -> void:
 	if link and link.host: link.all({do = "pace", to = i, who = who})
 	if shared and who != me: tell("%s %s." % [player(who), "paused the game" if i == 0 else "started the game again" if was == 0 else "set the speed to %s" % ["", "normal", "three times", "eight times"][i]])
 func run(dt: float) -> void:
-	for j in sims: if mine(j) and sims[j].speed != pace and (j == cur or shared): set_pace(sims[j].speed); break
+	if not keep_pace: for j in sims: if mine(j) and sims[j].speed != pace and (j == cur or shared): set_pace(sims[j].speed); break
 	left = minf(left + dt * Sim.RATE * Sim.SPEEDS[pace] + (drift * dt if pace else 0.0), 6.0); rules.waits = not decides()
 	if pace: sky = fposmod(sky + dt / (long * 60.0) + sky_off * minf(dt, 1.0), 1.0); sky_off *= 1.0 - minf(dt, 1.0)
 	if decides():
@@ -62,7 +63,7 @@ func run(dt: float) -> void:
 		if j != cur: s.added.clear(); s.removed.clear()
 	for j in sims: # a refuge calls out, wherever you are
 		if mine(j) and sims[j] is Refuge and not sims[j].cry.is_empty():
-			for c in sims[j].cry: if j != cur or c.level < 2: tell(c.text, c.level, [["Show me", _look.bind(c.text, j)]] if j != cur and c.level else [], 25.0 if c.level else 14.0); if c.level == 2 and pace > 1: set_pace(1)
+			for c in sims[j].cry: if j != cur or c.level < 2: tell(c.text, c.level, [["Show me", _look.bind(c.text, j)]] if j != cur and c.level else [], 25.0 if c.level else 14.0); if c.level == 2 and pace > 1 and not keep_pace: set_pace(1)
 			sims[j].cry.clear()
 	if not hinted and Expedition.ready_for(self) and sims[home()].can_found() == "": hinted = true; var t := "Your Citadel can now send people into the deep desert."; tell(t, 0, [["Choose a place", func() -> void: hush(t); plan.call()], ["Later", func() -> void: hush(t)]], 90.0)
 	_unload(); _again()

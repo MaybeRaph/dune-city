@@ -10,7 +10,7 @@ const HIGH := 78.0      # how high a flyer circles
 const PUFFS := 190
 const ENDS := [330.0, 900.0, 0.0]
 const BIG := 1.4        # the worm model's size
-var main: Node; var kinds := {}; var skin: ShaderMaterial; var units := {}; var hide: ShaderMaterial; var worm: MeshInstance3D; var trail: Array[Vector4] = []; var step_from := Vector2.ZERO
+var gather: GatherView; var main: Node; var kinds := {}; var skin: ShaderMaterial; var units := {}; var hide: ShaderMaterial; var worm: MeshInstance3D; var trail: Array[Vector4] = []; var step_from := Vector2.ZERO
 var mm: MultiMesh; var cloud: MultiMeshInstance3D; var puff: Array[Dictionary] = []; var at := 0; var buf := PackedFloat32Array(); var tick := -1; var shake := 0.0; var pit := Vector4.ZERO; var quiet := 0.0; var seen_blow := {}; var last_worm := {}; var pit_hold := 0.0; var alive := 0
 func _init(m: Node) -> void:
 	main = m; skin = m.shader("machine"); skin.set_shader_parameter("wall_tex", m.tex_array(["stone", "cast"])); skin.set_shader_parameter("noise_tex", m.tex("noise")); var mesh: Dictionary = m._models("machines")
@@ -19,6 +19,7 @@ func _init(m: Node) -> void:
 	mm = MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true; mm.mesh = QuadMesh.new(); mm.instance_count = PUFFS; mm.visible_instance_count = 0; buf.resize(PUFFS * 16)
 	cloud = MultiMeshInstance3D.new(); cloud.multimesh = mm; cloud.material_override = m.plume_mat; cloud.custom_aabb = AABB(Vector3(-1100, -80, -900), Vector3(2200, 420, 2600)); cloud.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; m.land.add_child(cloud)
 	for i in PUFFS: puff.append({t = 1.0, long = 0.0})
+	gather = GatherView.new(self)
 	for k in 2: var im := Image.create_empty(Sands.GW, Sands.GH, false, Image.FORMAT_RH); lies.append(ImageTexture.create_from_image(im))
 	for s in m.soil: s.set_shader_parameter("loose_tex", lies[0]); s.set_shader_parameter("seam_tex", lies[1])
 ## What lies in the sand, as two pictures the ground reads. Sent again when it has changed, a few times a second at most.
@@ -36,11 +37,12 @@ func _spice(dt: float, s: Sim, d: Sands) -> void:
 		if age < 0.7 and not seen_blow.has(f.id):
 			seen_blow[f.id] = 1
 			for i in 16: var a := randf() * TAU; var q: float = randf() * f.r * 0.6; _puff(Vector3(f.x + cos(a) * q, main.land_y(f.x, f.z), f.z + sin(a) * q), 26.0, 95.0, randf_range(7.0, 13.0), Vector3(cos(a) * 3.0 + 2.0, randf_range(6.0, 16.0), sin(a) * 3.0), 1.0)
+	if s is Refuge: live = gather.patches(s, dt)
 	glow = move_toward(glow, 1.0 if main.bar and (main.bar.tool == "harvest" or main.bar.chosen_rig) else 0.0, dt * 3.0)
 	for m in main.soil: m.set_shader_parameter("spice_n", mini(live.size(), 8)); m.set_shader_parameter("spice", _fill(live, 8)); m.set_shader_parameter("spice_show", glow)
 func reset() -> void:
 	for id in units.keys(): _free(id)
-	trail.clear(); rev = -1; tick = -1; worm.visible = false; pit = Vector4.ZERO; seen_blow.clear(); for p in puff: p.long = 0.0
+	gather.reset(); trail.clear(); rev = -1; tick = -1; worm.visible = false; pit = Vector4.ZERO; seen_blow.clear(); for p in puff: p.long = 0.0
 	for s in main.soil: s.set_shader_parameter("worm_n", 0); s.set_shader_parameter("pit", Vector4.ZERO)
 func _free(id: int) -> void:
 	for part in units[id].parts: for n in part: n.queue_free()
@@ -90,6 +92,7 @@ func frame(real: float) -> void: # in a pause everything holds still, but the ve
 	for w in d.flyers: if s.houses.has(w.yard): live[w.id] = 1; _flyer(w, s, d, dt, fresh, part, pace, casts)
 	for q in d.thumpers: live[q.id] = 1; _thumper(q, s, dt, part, pace)
 	for id in units.keys(): if not live.has(id) and not _swallow(id, dt, d): _free(id)
+	gather.frame(dt, s as Refuge, fresh, part, pace)
 	_worm(dt, s, d, part, pace); _clouds(dt * pace); _spice(real, s, d)
 	for m in main.soil: m.set_shader_parameter("cast_n", mini(casts.size(), 12)); m.set_shader_parameter("cast", _fill(casts.map(func(q): return q[0]), 12)); m.set_shader_parameter("cast_way", _fill(casts.map(func(q): return q[1]), 12))
 func _ship(p: Dictionary, s: Sim, d: Sands, dt: float, fresh: bool, part: float, pace: float, casts: Array) -> void:

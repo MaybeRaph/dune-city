@@ -58,6 +58,8 @@ vec3 ambient(vec3 n, float vis){
 	float facing = 0.75 + 0.25 * dot(n, normalize(vec3(sun_dir.x, 0.0, sun_dir.z)));
 	return sky_fill * mix(0.35, 1.0, up) * vis * facing + bounce * (1.15 - 0.75 * up) * mix(0.35, 1.0, vis);
 }
+// What ambient() guesses of the light that walls and sand throw back. Where rays have found the real thing, most of the guess goes.
+vec3 guessed(vec3 n, float vis){ return bounce * (1.15 - 0.75 * (n.y * 0.5 + 0.5)) * mix(0.35, 1.0, vis) * 0.8; }
 // Wind and sandstorm. A storm is a real body of dust, a wall that comes in from the open desert: everything between its front and its back, below its top.
 const vec2 WIND = vec2(0.4200, -0.9075); // the way it blows: in from the sand sea
 global uniform vec4 storm;   // x where its front is, metres along the wind from the middle of the city; y how thick; z how high; w where its back is
@@ -84,6 +86,28 @@ vec4 haze(vec3 p, vec3 cam){
 	if (storm.y > 0.0){ vec4 g = storm_air(p); float all = 1.0 - (1.0 - f) * (1.0 - g.a); air_ = vec4((air_.rgb * f * (1.0 - g.a) + g.rgb) / max(all, 0.0001), all); }
 	return air_;
 }
+
+#ifdef ULTRA
+// The Ultra setting (scripts/ultra.gd). Light traced for this very picture, light in the air, and the lamplight of the city.
+global uniform sampler2D rt_soft : filter_nearest, repeat_disable; global uniform sampler2D rt_sun : filter_nearest, repeat_disable; global uniform sampler2D rt_geo : filter_nearest, repeat_disable; global uniform vec4 rt_k; // x: 1 while rays are traced; y: strength of the lamps
+global uniform sampler3D ray_tex : filter_linear, repeat_disable; global uniform mat4 ray_map; global uniform vec4 ray_k; global uniform sampler2D lamp_tex : filter_linear, repeat_disable;
+const vec3 LAMPLIGHT = vec3(1.0, 0.50, 0.17);
+// What the rays found for this spot: light that came by way of a wall or from a window, how much sky it sees, how much sun. False if they saw something else there.
+bool traced(vec2 suv, vec3 p, vec3 n, inout vec3 more, inout float open_, inout float sun){
+	if (haze_k.w > 0.0){ vec2 u = p.xz / CITY + 0.5; if (all(greaterThan(u, vec2(0.0))) && all(lessThan(u, vec2(1.0)))){ vec2 g = textureLod(lamp_tex, u, 0.0).rg; float h = max(p.y - textureLod(near_h, p.xz / NEAR + 0.5, 0.0).r, 0.0); more = LAMPLIGHT * haze_k.w * rt_k.y * mix(g.g * 0.5, g.r, clamp(n.y, 0.0, 1.0)) * exp(-h / 9.0); } }
+	if (rt_k.x <= 0.0) return false;
+	ivec2 res = textureSize(rt_geo, 0); vec2 t = suv * vec2(res) - 0.5; ivec2 b = ivec2(floor(t)); vec2 f = t - vec2(b); vec3 d = p - eye.xyz; float L = length(d); float tol = (0.0035 * L + 0.12) / max(abs(dot(n, d)) / L, 0.10); vec4 S = vec4(0.0); float U = 0.0; float W = 0.0;
+	for (int i = 0; i < 4; i++){ ivec2 k = ivec2(i & 1, i >> 1); ivec2 c = clamp(b + k, ivec2(0), res - 1); vec4 g = texelFetch(rt_geo, c, 0); if (g.w < 0.0) continue; float w = ((k.x == 0 ? 1.0 - f.x : f.x) * (k.y == 0 ? 1.0 - f.y : f.y) + 0.015) * smoothstep(tol, tol * 0.4, abs(g.w - L)) * (0.02 + pow(max(dot(g.xyz, n), 0.0), 6.0)); S += texelFetch(rt_soft, c, 0) * w; U += texelFetch(rt_sun, c, 0).r * w; W += w; }
+	if (W < 0.0008) return false;
+	more = S.rgb / W; open_ = S.a / W; sun = U / W; return true;
+}
+vec4 in_air(vec4 a, vec3 p){
+	if (ray_k.x <= 0.0) return a; vec3 q = (ray_map * vec4(p, 1.0)).xyz; if (q.z < 0.5) return a; float t = log(max(q.z / ray_k.y, 0.02)) / log(ray_k.z / ray_k.y); vec4 g = textureLod(ray_tex, vec3(q.xy / q.z * 0.5 + 0.5, clamp((t * ray_k.w - 0.5) / ray_k.w, 0.5 / ray_k.w, 1.0)), 0.0) * clamp(q.z / ray_k.y, 0.0, 1.0);
+	float f = max(1.0 - (1.0 - a.a) * (1.0 - g.a), 0.004); return vec4(max(a.rgb * a.a * (1.0 - g.a) + g.rgb, vec3(0.0)) / f, f);
+}
+#else
+#define in_air(a, p) (a)
+#endif
 
 // Film finish, inside the surface shaders so it needs no full-screen pass: darker corners, a trace of flicker, and grain. In both films grain sits in the
 // shadows and mid tones and is nearly gone in bright sunlit stone and sky, so it goes on the soft light and the haze, and barely on direct sun.
