@@ -33,6 +33,13 @@ func _dress(b: Button, on: bool, pad := Vector2(14, 7), plain := false) -> void:
 	for c in ["font_hover_color", "font_pressed_color", "icon_hover_color", "icon_pressed_color"]: b.add_theme_color_override(c, GLOW)
 func _button(t: String, size: float, act: Callable) -> Button:
 	var b := Button.new(); b.text = t; b.focus_mode = Control.FOCUS_NONE; b.add_theme_font_override("font", _font(500, 0)); b.add_theme_font_size_override("font_size", roundi(size * k)); b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND; b.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS; b.pressed.connect(act); return b
+## Turns a button into a choice that stays: a small square cut into it before the words, lit and ticked while it is on.
+func _tick(b: Button, on: bool) -> void:
+	var kk := k; var wide := {}; for n in ["normal", "hover", "pressed", "disabled"]: wide[b.get_theme_stylebox(n)] = 1 # some of them are the same one
+	for q in wide: q.content_margin_left += 25 * k
+	b.draw.connect(func() -> void:
+		var w := roundf(16 * kk); var o := Vector2(13 * kk, (b.size.y - w) / 2).round(); var lip := maxf(1, roundf(1.4 * kk)); b.draw_rect(Rect2(o, Vector2(w, w)), Color(0.012, 0.008, 0.006, 0.80)); b.draw_rect(Rect2(o + Vector2(0, w), Vector2(w, lip)), Color(SAND, 0.45)); b.draw_rect(Rect2(o + Vector2(w, 0), Vector2(lip, w + lip)), Color(SAND, 0.25))
+		if on: b.draw_rect(Rect2(o, Vector2(w, w)).grow(-2 * kk), Color(SPICE, 0.45)); b.draw_polyline(PackedVector2Array([o + Vector2(0.20, 0.52) * w, o + Vector2(0.42, 0.76) * w, o + Vector2(0.84, 0.20) * w]), GLOW, maxf(1.5, 2.4 * kk), true))
 ## A row of deep slots, the films' signature detail, as a divider.
 func _slots(tall := 9.0, faint := 1.0) -> Control:
 	var c := Control.new(); c.custom_minimum_size.y = tall * k; c.mouse_filter = Control.MOUSE_FILTER_IGNORE; var kk := k

@@ -54,7 +54,8 @@ var loose := PackedFloat32Array()           # spice in each cell, scattered
 var seam := PackedFloat32Array()            # and in veins
 var rev := 0                                # goes up when the spice changes, so the picture knows
 var rigs: Array[Dictionary] = []            # {id, yard, who, state, field, x, z, dir, path, load, worth (the same, counted in plain spice), rich, dry, out, tx, tz, called, turn, still}
-var ships: Array[Dictionary] = []           # {id, yard, who, state, t, x, z, rig (on the hook), near (the harvester it stays beside)}
+var ships: Array[Dictionary] = []           # {id, yard, who, state, t, x, z, rig (on the hook), goal (the harvester it flies to), near (the harvester it stays beside, -1: none, and it stays home), own (the player chose that one)}
+var beside := false                         # the player's wish that a ship stays out beside whatever it sets down
 var flyers: Array[Dictionary] = []          # {id, yard, who, state, t, x, z, job, field, tx, tz}
 var thumpers: Array[Dictionary] = []        # {id, who, x, z, t, heard}
 var worm := {}                              # empty, or {x, z, dir, speed, top, state "hunt" "leave" "strike", t, kind "rig" "thumper", rig, tx, tz, shy, seen, deep}
@@ -155,7 +156,7 @@ func say(s: Sim, key: String, level: int, text: String, x := 0.0, z := 0.0, long
 
 # ---- commands ----
 func new_yard(s: Sim, yard: int, who: int) -> void:
-	var at := s.middle(s.houses[yard]); ships.append({id = next_id, yard = yard, home = yard, who = who, state = DOCKED, t = 0, x = at.x, z = at.y, rig = 0, near = 0, goal = 0}); flyers.append({id = next_id + 1, yard = yard, who = who, state = IN, t = 0, x = at.x, z = at.y, job = "", field = 0, tx = at.x, tz = at.y}); next_id += 2
+	var at := s.middle(s.houses[yard]); ships.append({id = next_id, yard = yard, home = yard, who = who, state = DOCKED, t = 0, x = at.x, z = at.y, rig = 0, near = 0, goal = 0, own = false}); flyers.append({id = next_id + 1, yard = yard, who = who, state = IN, t = 0, x = at.x, z = at.y, job = "", field = 0, tx = at.x, tz = at.y}); next_id += 2
 func new_rig(s: Sim, yard: int, who: int) -> void:
 	var at := s.middle(s.houses[yard]); rigs.append({id = next_id, yard = yard, who = who, state = HOME, field = 0, x = at.x, z = at.y, dir = 0.0, path = PackedVector2Array(), load = 0.0, worth = 0.0, rich = 0.0, dry = 0, out = false, tx = 0.0, tz = 0.0, called = false, turn = 0, still = false}); next_id += 1
 ## Every ship hall gives a second ship to the nearest spice works that has only one.
@@ -166,18 +167,18 @@ func match_halls(s: Sim) -> void:
 		for y in s.yards:
 			var d := s.middle(s.houses[y]).distance_to(at)
 			if d < near and ships.filter(func(q): return q.yard == y).size() == 1: near = d; best = y
-		if best: ships.append({id = next_id, yard = best, home = id, who = h.who, state = DOCKED, t = 0, x = at.x, z = at.y, rig = 0, near = 0, goal = 0}); next_id += 1
+		if best: ships.append({id = next_id, yard = best, home = id, who = h.who, state = DOCKED, t = 0, x = at.x, z = at.y, rig = 0, near = 0, goal = 0, own = false}); next_id += 1
 func drop_hall(id: int) -> void:
 	for p in ships: if p.home == id: var r := rig(p.rig); if not r.is_empty() and r.state == RIDE: r.state = HOME; r.out = false; r.load = 0.0; r.worth = 0.0; r.field = 0
 	ships = ships.filter(func(q): return q.home != id)
 func drop_yard(yard: int) -> void:
 	rigs = rigs.filter(func(q): return q.yard != yard); ships = ships.filter(func(q): return q.yard != yard); flyers = flyers.filter(func(q): return q.yard != yard)
-## The harvester a "send" would use: one that waits at home, best where the ship is free.
+## The harvester a "send" would use: one that waits at home, best where a ship is free.
 func free_rig(s: Sim, who: int) -> Dictionary:
 	var best := {}; var least := 99
 	for r in rigs:
 		if r.who != who or r.state != HOME or r.out or not s.houses[r.yard].on: continue
-		var busy := rigs.filter(func(q): return q.yard == r.yard and (q.out or q.state == RIDE)).size()
+		var busy := rigs.filter(func(q): return q.yard == r.yard and (q.out or q.state != HOME)).size() - ships.filter(func(q): return q.yard == r.yard).size()
 		if busy < least: least = busy; best = r
 	return best
 ## Every command returns 1 when it was carried out.
@@ -201,13 +202,16 @@ func act(s: Sim, c: Dictionary) -> int:
 		"near": # the ship stays beside this harvester while it has nothing else to do
 			if not mine: return 0
 			var p := minder(r)
-			if not c.on: if not p.is_empty(): p.near = 0
+			if not c.on: if not p.is_empty(): p.near = -1 if beside else 0; p.own = false
 			if not c.on: return 1
-			if p.is_empty(): # one that waits for nobody yet, if there is one
-				p = ship_of(r.yard)
-				for q in ships: if q.yard == r.yard and q.near == 0: p = q; break
+			if p.is_empty(): # the one that is easiest to spare, any works' or ship hall's
+				for q in ships: if q.who == who and (p.is_empty() or _tied(q, r) < _tied(p, r)): p = q
 			if p.is_empty(): return 0
-			p.near = r.id; return 1
+			p.near = r.id; p.own = true; return 1
+		"beside": # {on}: from now on ships stay out beside what they set down
+			beside = bool(c.on)
+			for p in ships: if p.who == who and (p.near < 0 or not beside and not p.own): p.near = 0
+			return 1
 		"scout": # {field}
 			if s.storm(): return 0
 			var f := field(int(c.field)); var w := {} if f.is_empty() else _flyer(who, Vector2(f.x, f.z))
@@ -275,21 +279,38 @@ static func _go(q: Dictionary, x: float, z: float, fast: float) -> bool: # true 
 	var d := Vector2(x - q.x, z - q.z); var l := d.length()
 	if l <= fast: q.x = x; q.z = z; return true
 	d *= fast / l; q.x += d.x; q.z += d.y; return false
-## The harvester a ship should fetch next: the first that called.
-func _calls(p: Dictionary) -> Dictionary:
+## The harvester a ship should fetch next: the first that called, unless another ship has it already or can be there sooner. It fetches for its own works, and whatever it waits beside.
+func _calls(s: Sim, p: Dictionary) -> Dictionary:
 	var best := {}
-	for r in rigs: if r.yard == p.yard and r.state == WORK and r.called and (best.is_empty() or r.turn < best.turn) and not ships.any(func(q): return q.id != p.id and q.goal == r.id): best = r # the works' other ship may have it already
+	for r in rigs: if r.state == WORK and r.called and _serves(p, r) and (best.is_empty() or r.turn < best.turn) and not ships.any(func(q): return q.id != p.id and (q.goal == r.id or q.goal == 0 and q.rig == 0 and _serves(q, r) and _sooner(s, r, q, p))): best = r
 	return best
+static func _serves(p: Dictionary, r: Dictionary) -> bool: return p.yard == r.yard or p.near == r.id
+func _sooner(s: Sim, r: Dictionary, q: Dictionary, p: Dictionary) -> bool: # the one that waits beside it goes first, unless the other is there well before
+	var a := _lift_by(s, r, q) - 3.0 * int(q.near == r.id); var b := _lift_by(s, r, p) - 3.0 * int(p.near == r.id); return a < b or a == b and q.id < p.id
+## How hard it is to spare a ship for this harvester: 0 its works' own with nobody to wait beside, then another works', then those that would leave one alone, last those the player has placed.
+func _tied(p: Dictionary, r: Dictionary) -> int:
+	var on := rig(p.near); var tied := 0 if on.is_empty() or on.state == HOME and not on.out else 2 if p.own else 1; return tied * 2 + int(p.yard != r.yard)
+## With the wish set, a ship that has nobody to wait beside looks for a harvester that stands alone: first one of its own works, then the deepest.
+func _settle(p: Dictionary) -> void:
+	if not beside or p.near < 0 or not _beside(p).is_empty(): return
+	var best := {}
+	for r in rigs: if r.who == p.who and r.state == WORK and minder(r).is_empty() and (best.is_empty() or int(r.yard == p.yard) * 1e6 + r.z > int(best.yard == p.yard) * 1e6 + best.z): best = r
+	if not best.is_empty(): p.near = best.id; p.own = false
+## Whether a ship that waits beside a harvester has to go in for one that waits in the works: not while the works' other ship is free and nearer.
+func _fetches(s: Sim, p: Dictionary) -> bool:
+	var n := rigs.filter(func(q): return q.yard == p.yard and q.state == HOME and q.out).size(); if n == 0 or not s.houses[p.yard].on or s.crew <= 0.05: return false
+	var far := func(q: Dictionary) -> float: return s.middle(s.houses[q.home]).distance_to(Vector2(q.x, q.z)) + q.id * 0.001
+	return ships.filter(func(q): return q.id != p.id and q.yard == p.yard and q.goal == 0 and (q.rig == 0 or q.state == LANDING) and far.call(q) < far.call(p)).size() < n
 func _beside(p: Dictionary) -> Dictionary:
 	var r := rig(p.near); return r if not r.is_empty() and r.state == WORK else {}
 func _now(p: Dictionary, state: int) -> void: p.state = state; p.t = 0
 ## One step of a ship. It makes a little noise of its own when it waits over the sand.
 func _ship(s: Sim, p: Dictionary) -> float:
-	var yard: Dictionary = s.houses[p.yard]; var base := s.middle(s.houses[p.home]); var r := rig(p.rig); p.t += 1; p.goal = p.rig if p.state == HOOK else _calls(p).get("id", 0) if r.is_empty() else 0
+	var yard: Dictionary = s.houses[p.yard]; var base := s.middle(s.houses[p.home]); var r := rig(p.rig); p.t += 1; p.goal = p.rig if p.state == HOOK else _calls(s, p).get("id", 0) if r.is_empty() else 0; if r.is_empty(): _settle(p)
 	match p.state:
 		DOCKED:
 			if gale: return 0.0
-			var next := _calls(p); var go := not next.is_empty() or not _beside(p).is_empty()
+			var next := rig(p.goal); var go := not next.is_empty() or not _beside(p).is_empty()
 			if next.is_empty() and yard.on and s.crew > 0.05: # nobody waits out there: take the next one out
 				for q in rigs: if q.yard == p.yard and q.state == HOME and q.out and (next.is_empty() or q.turn < next.turn): next = q
 				if not next.is_empty(): next.state = RIDE; p.rig = next.id; go = true
@@ -305,21 +326,26 @@ func _ship(s: Sim, p: Dictionary) -> float:
 				if r.out and _go(p, r.tx, r.tz, FLY): _now(p, SET)
 				elif not r.out and _go(p, base.x, base.y, FLY * (0.6 if gale else 1.0)): _now(p, LANDING)
 				r.x = p.x; r.z = p.z; return 0.0
-			var call := _calls(p); var wait := _beside(p)
+			var call := rig(p.goal); var wait := _beside(p)
 			if not call.is_empty():
 				if _go(p, call.x, call.z, FLY): p.rig = call.id; _now(p, HOOK)
-			elif not wait.is_empty() and not rigs.any(func(q): return q.yard == p.yard and q.state == HOME and q.out):
+			elif not wait.is_empty() and not _fetches(s, p):
 				if _go(p, wait.x + 45.0, wait.z, FLY): return 0.25
 			elif _go(p, base.x, base.y, FLY): _now(p, LANDING)
 		SET:
-			if p.t > LOAD: r.state = WORK; r.out = false; r.called = false; r.still = false; r.path = PackedVector2Array(); r.dry = 0; r.rich = 0.0; r.dir = atan2(r.tz - base.y, r.tx - base.x); p.rig = 0; _now(p, AIR)
+			if p.t > LOAD: r.state = WORK; r.out = false; r.called = false; r.still = false; r.path = PackedVector2Array(); r.dry = 0; r.rich = 0.0; r.dir = atan2(r.tz - base.y, r.tx - base.x); p.rig = 0; _now(p, AIR); _attend(p, r)
 		HOOK:
 			if p.t > lift(r): r.state = RIDE; r.out = false; r.called = false; r.still = false; r.path = PackedVector2Array(); _now(p, AIR)
 		LANDING:
 			if p.t > DOCK:
-				if not r.is_empty(): yard.spice += r.worth; hauled += r.load * s.gift.spice; r.load = 0.0; r.worth = 0.0; r.state = HOME; r.field = 0; r.out = false
+				if not r.is_empty(): s.houses[r.yard].spice += r.worth; hauled += r.load * s.gift.spice; r.load = 0.0; r.worth = 0.0; r.state = HOME; r.field = 0; r.out = false
 				p.rig = 0; _now(p, DOCKED)
 	return 0.0
+## With the wish set, a ship stays with what it has just set down, unless the player gave it another to look after.
+func _attend(p: Dictionary, r: Dictionary) -> void:
+	if not beside or p.own and not _beside(p).is_empty(): return
+	for q in ships: if q.near == r.id: q.near = 0; q.own = false
+	p.near = r.id
 ## One step of a harvester on the sand. Returns how loud it is.
 func _work(s: Sim, r: Dictionary) -> float:
 	if gale: r.rich = 0.0; r.load *= 1.0 - BLOWN; r.worth *= 1.0 - BLOWN; return 0.0 # shut tight, while the wind takes what lies loose on board
@@ -402,7 +428,7 @@ func worm_in(r: Dictionary) -> float: return maxf(Vector2(worm.x - r.x, worm.z -
 func lift_in(s: Sim, r: Dictionary) -> float:
 	var low := 1e9
 	for p in ships:
-		if p.yard != r.yard: continue
+		if not _serves(p, r): continue
 		if p.goal == r.id or p.rig == r.id: return _lift_by(s, r, p)
 		low = minf(low, _lift_by(s, r, p))
 	return low
@@ -535,11 +561,11 @@ func news(s: Sim, who := 0) -> Array:
 	return out
 
 func save() -> Dictionary:
-	return {fields = fields.duplicate(true), loose = loose.duplicate(), seam = seam.duplicate(), rigs = rigs.duplicate(true), ships = ships.duplicate(true), flyers = flyers.duplicate(true), thumpers = thumpers.duplicate(true), worm = worm.duplicate(), noise = noise, wake = wake, wary = wary, rest = rest, next_field = next_field, next_id = next_id, order_no = order_no, events = events.duplicate(true), lost = lost, hauled = hauled}
+	return {fields = fields.duplicate(true), loose = loose.duplicate(), seam = seam.duplicate(), rigs = rigs.duplicate(true), ships = ships.duplicate(true), flyers = flyers.duplicate(true), thumpers = thumpers.duplicate(true), worm = worm.duplicate(), noise = noise, wake = wake, wary = wary, rest = rest, next_field = next_field, next_id = next_id, order_no = order_no, events = events.duplicate(true), lost = lost, hauled = hauled, beside = beside}
 func restore(s: Sim, d: Dictionary) -> void:
-	fields.assign(d.fields.duplicate(true)); noise = d.noise; wake = d.wake; rest = d.rest; next_field = d.next_field; next_id = d.next_id; events.assign(d.events.duplicate(true)); lost = d.lost; rev += 1
+	fields.assign(d.fields.duplicate(true)); noise = d.noise; wake = d.wake; rest = d.rest; next_field = d.next_field; next_id = d.next_id; events.assign(d.events.duplicate(true)); lost = d.lost; beside = d.get("beside", false); rev += 1
 	if d.has("ships"):
-		loose = d.loose.duplicate(); seam = d.seam.duplicate(); rigs.assign(d.rigs.duplicate(true)); ships.assign(d.ships.duplicate(true)); for p in ships: p.home = p.get("home", p.yard); p.goal = p.get("goal", 0)
+		loose = d.loose.duplicate(); seam = d.seam.duplicate(); rigs.assign(d.rigs.duplicate(true)); ships.assign(d.ships.duplicate(true)); for p in ships: p.home = p.get("home", p.yard); p.goal = p.get("goal", 0); p.own = p.get("own", p.near > 0)
 		flyers.assign(d.flyers.duplicate(true)); thumpers.assign(d.thumpers.duplicate(true)); worm = d.worm.duplicate(); wary = d.wary; order_no = d.order_no; hauled = d.hauled; return
 	# from before harvesters were steered by hand: everybody is home, with what they had on board
 	events.clear()

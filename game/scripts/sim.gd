@@ -177,7 +177,7 @@ func _order(c: Dictionary) -> int:
 		"supply": # {supplies, water, people}: for a convoy from the deep desert, as can_supply says. All of it or nothing
 			var g := can_supply(c); if g.supplies < c.supplies or g.water < c.water or g.people < c.people: return 0
 			money -= c.supplies * Convoy.COSTS; var pour_ := minf(c.water, barrels); barrels -= pour_; water -= c.water - pour_; lose(c.people); return 1
-		"send", "back", "stay", "drive", "still", "near", "scout", "thump": return sands.act(self, c)
+		"send", "back", "stay", "drive", "still", "near", "beside", "scout", "thump": return sands.act(self, c)
 		"speed": speed = clampi(int(c.to), 0, SPEEDS.size() - 1); return 1
 	return 0
 ## What this kind of place grows through, what can be placed in it, and what its stage allows.

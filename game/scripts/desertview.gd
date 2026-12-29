@@ -108,7 +108,7 @@ func _ship(p: Dictionary, s: Sim, d: Sands, dt: float, fresh: bool, part: float,
 		Sands.SET: want = lerpf(sand + 14.0, sand, _ease(t / Sands.LOAD))
 		Sands.HOOK: var grab := Sands.LOAD * 0.65; along = -on.dir if not on.is_empty() else u.yaw; want = lerpf(sand + 14.0, sand, _ease(t / grab)) if t < grab else sand + 8.0 * _ease((t - grab) / maxf(Sands.lift(on) - grab, 1.0)) if not on.is_empty() else sand
 		Sands.AIR:
-			var call := d._calls(p); var wait := d._beside(p)
+			var call := d.rig(p.goal); var wait := d._beside(p)
 			if not on.is_empty() and on.out: goal = Vector2(on.tx, on.tz)
 			elif on.is_empty() and not call.is_empty(): goal = Vector2(call.x, call.z); along = -call.dir
 			elif on.is_empty() and not wait.is_empty(): goal = Vector2(wait.x + 45.0, wait.z)
@@ -133,8 +133,8 @@ func _rig(r: Dictionary, s: Sim, d: Sands, dt: float, fresh: bool, part: float, 
 	if not units.has(r.id): var n := _make("harvester", fmod(r.id * 0.37, 1.0)); units[r.id] = {kind = "rig", parts = [n], rig = n, ryaw = axis, walk = 0.0, due = 0.0, down = 0.0, held = 0.0}
 	var u: Dictionary = units[r.id]; var g := _slide(u, r.x, r.z, fresh, part)
 	var at_works: bool = r.state == Sands.HOME
-	if u.get("at_works", at_works) != at_works and p.home != r.yard: u.down = 1.0 # the ship of a ship hall lands at its own building: the harvester goes down there and comes up in the works, or the other way round
-	u.at_works = at_works
+	if u.get("at_works", at_works) != at_works and (p.home != r.yard or u.get("by", r.yard) != r.yard): u.down = 1.0 # the ship of a ship hall lands at its own building: the harvester goes down there and comes up in the works, or the other way round
+	u.at_works = at_works; u.by = p.home if p.rig == r.id else r.yard
 	if r.state == Sands.HOME: # one stands in the pit; the others wait below it, and it opens for them when the ship brings nothing
 		var first := d.rig(p.rig)
 		var two: bool = d.ships.any(func(q): return q.yard == r.yard and q.home != r.yard) and p.state != Sands.DOCKED # with a second ship they wait below until their own ship is home, since either may be called for

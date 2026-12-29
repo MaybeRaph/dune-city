@@ -29,7 +29,7 @@ Then:
 | G B C | Place an air well, a great well, a cistern |
 | P | Place a spice works (comes with a harvester, a ship and a scout flyer) |
 | O | Scout: click a spice field to find its veins and keep watch there |
-| N | Harvest: click the exact spot where a harvester should be set down |
+| N | Harvest: click the exact spot where a harvester should be set down. The tick beside the line keeps ships out beside their harvesters |
 | K | Thumper: click the open sand to draw the worm there |
 | 1 to 9 | Go to that harvester |
 | Click the sand, or drag from a harvester | Steer the chosen harvester. Shift + click adds to its route |

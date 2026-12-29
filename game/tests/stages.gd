@@ -18,6 +18,44 @@ func big(stage := 5) -> Sim: # a city with roads and a spice works
 	for d in 7: Town.grow(s, Sim.DAY)
 	s.money = 300000.0; if s.yards.is_empty(): put(s, "spiceworks")
 	s.sands.wake = -999.0; s.sands.rest = 99999999; s.stage = stage; return s
+## Ships that wait outside beside the harvesters: told to one by one, or by the wish that they always do.
+func _outside() -> void:
+	print("SHIPS THAT WAIT OUTSIDE"); var s := big(5); var d := s.sands; var y: int = s.yards[0]; put(s, "shiphall"); for i in 2: s.order({do = "rig", yard = y})
+	d.next_field = 1 << 40; var f: Dictionary = d.fields[0]; s.order({do = "scout", field = f.id}); until(s, 2, func(): return f.seen); ok("one works, two ships, three harvesters", d.ships.size() == 2 and d.rigs.size() == 3)
+	var own: Dictionary = d.ships[0]; var hall: Dictionary = d.ships[1]
+	var working := func() -> Array: return d.rigs.filter(func(r): return r.state == Sands.WORK)
+	var beside := func(r: Dictionary) -> bool:
+		var p := d.minder(r); return not p.is_empty() and p.state == Sands.AIR and p.rig == 0 and Vector2(p.x - r.x, p.z - r.z).length() < 60.0
+	var wait := func(days: float, yes: Callable) -> bool: # they never fill up meanwhile, so nobody calls by itself
+		return until(s, days, func() -> bool:
+			for r in d.rigs: r.load = 0.0; r.worth = 0.0; r.dry = 0
+			f.left = f.full; return yes.call())
+	var send := func(n: int) -> bool:
+		for i in n: s.order({do = "send", field = f.id})
+		return wait.call(3, func(): return d.rigs.all(func(r): return not r.out and r.state != Sands.RIDE))
+	var docked := func() -> bool: return d.ships.all(func(p): return p.state == Sands.DOCKED)
+	var home := func() -> bool: s.order({do = "back"}); return wait.call(4, func(): return working.call().is_empty() and docked.call())
+	home.call(); send.call(2); var two: Array = working.call(); for r in two: s.order({do = "near", rig = r.id, on = true})
+	ok("each of two can have a ship beside it", own.near != hall.near and wait.call(1, func(): return two.all(beside)))
+	var with_hall := d.rig(hall.near); s.order({do = "back", rig = with_hall.id}); s.step(); s.step(); ok("when it calls, the ship beside it takes it and the other stays", hall.goal == with_hall.id and own.goal == 0); ok("it gets home", wait.call(2, func(): return with_hall.state == Sands.HOME)); ok("and all others too", home.call())
+	var third: Dictionary = d.rigs.filter(func(r): return not r in two)[0]; for r in d.rigs: r.out = false
+	for r in [third, two[0]]: r.field = f.id; r.tx = f.x + (40.0 if r == third else -40.0); r.tz = f.z; r.out = true; d.order_no += 1; r.turn = d.order_no
+	for p in d.ships: p.near = 0
+	own.near = two[1].id; own.own = true; hall.near = 999999; hall.own = true; wait.call(3, func(): return working.call().size() == 2); for r in working.call(): s.order({do = "near", rig = r.id, on = true})
+	ok("a ship is free again once its harvester is home or lost", own.near != hall.near and working.call().all(func(r): return not d.minder(r).is_empty())); home.call()
+	print("  the wish that they always do"); s.order({do = "beside", on = false}); for p in d.ships: p.near = 0; p.own = false
+	send.call(1); ok("without it they go home", not d.beside and wait.call(2, docked)); ok("it can be set", s.order({do = "beside", on = true}) == 1 and d.beside)
+	ok("a ship goes out to the one that is there already, the other stays home", wait.call(1, func(): return working.call().all(beside)) and d.ships.filter(func(p): return p.state == Sands.DOCKED).size() == 1); home.call()
+	send.call(2); ok("two set down, a ship beside each, without another order", wait.call(1, func(): return working.call().all(beside)) and own.near != hall.near); ok("a saved city keeps it", copy(s).sands.beside)
+	s.order({do = "send", field = f.id}); var alone := [0]; ok("one ship fetches the third, the other stays out", wait.call(3, func(): alone[0] = maxi(alone[0], d.ships.filter(func(p): return p.state != Sands.AIR or p.rig > 0 or not beside.call(d.rig(p.near)) if p.near > 0 else true).size()); return working.call().size() == 3) and alone[0] == 1)
+	ok("then both are beside one again", wait.call(1, func(): return working.call().filter(beside).size() == 2)); var one := d.rig(own.near); s.order({do = "near", rig = one.id, on = false}); ok("one ship can still be sent home", wait.call(2, func(): return own.state == Sands.DOCKED) and hall.state == Sands.AIR)
+	s.order({do = "beside", on = false}); ok("switched off, they all go home", wait.call(2, docked)); home.call()
+	print("  another works' ship"); var y2 := put(s, "spiceworks"); ok("a second works", y2 > 0 and d.ships.size() == 3); var other: Dictionary = d.ship_of(y2); var guest: Dictionary = d.rigs.filter(func(r): return r.yard == y2)[0]
+	for r in d.rigs: if r != guest: r.field = f.id; r.tx = f.x + (r.id % 3 - 1) * 60.0; r.tz = f.z + (r.id % 2) * 60.0; r.out = true; d.order_no += 1; r.turn = d.order_no
+	s.order({do = "beside", on = true}); wait.call(3, func(): return working.call().size() == 3); ok("three out, all three ships beside one", wait.call(1, func(): return working.call().all(beside)))
+	var far := d.rig(other.near); s.order({do = "back", rig = far.id}); s.step(); s.step(); ok("the other works' ship lifts it too", other.goal == far.id); var had: float = s.houses[y].spice; until(s, 0.05, func(): return other.state == Sands.HOOK); far.load = 100.0; far.worth = 100.0
+	ok("and its spice goes to its own works", until(s, 2, func(): return far.state == Sands.HOME) and s.houses[y].spice > had + 50.0 and s.houses[y2].spice < 1.0)
+	s.order({do = "send", field = f.id}); guest.field = f.id; guest.tx = f.x; guest.tz = f.z - 50.0; guest.out = true; ok("its own harvester still gets out", wait.call(3, func(): return guest.state == Sands.WORK)); s.order({do = "clear", area = Rect2i(s.houses[y2].x, s.houses[y2].z, s.houses[y2].w, s.houses[y2].d)}); ok("a works torn down leaves nothing behind", home.call() and d.ships.size() == 2)
 func _init() -> void:
 	var a := {}; for x in OS.get_cmdline_user_args(): var q := x.split("="); a[q[0]] = q[1]
 	print("LOCKS"); var s := world(); s.money = 200000.0
@@ -47,6 +85,7 @@ func _init() -> void:
 	for r in out: s.order({do = "back", rig = r.id})
 	s.step(); s.step(); ok("called together, each ship goes for its own", d.ships[0].goal != d.ships[1].goal); ok("all come home", until(s, 3, func(): return d.rigs.all(func(r): return r.state != Sands.WORK)))
 	var hall: Dictionary = s.houses[d.ships[1].home]; s.order({do = "clear", area = Rect2i(hall.x, hall.z, hall.w, hall.d)}); ok("no hall, no second ship", d.ships.size() == 1); ok("nothing hangs in the air", until(s, 2, func(): return d.rigs.all(func(r): return r.state == Sands.HOME)))
+	_outside()
 	print("SPOTTERS"); for told in [true, false]:
 		s = big(5); d = s.sands; if told: put(s, "watchtower")
 		f = d.fields[0]; for q in d.fields: if Sands.deep(q.z) > Sands.deep(f.z): f = q

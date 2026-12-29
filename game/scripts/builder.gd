@@ -225,6 +225,7 @@ func about_rig(r: Dictionary) -> String:
 	if r.state == Sands.RIDE: return head + ("The ship is taking it out." if r.out else "The ship is bringing it home, %d spice on board." % r.load)
 	var doing := "Lying still" if r.still else "Waiting for the ship" if r.called else "Rich sand" if r.rich > 0.7 else "Good sand" if r.rich > 0.35 else "Thin sand"
 	return head + "%s. %d of %d spice, worth %s. The ship needs %d seconds to lift it.%s" % [doing, r.load, Sands.HOLD, _big(r.worth * Sands.PRICE), ceili(d.lift_in(main.sim, r)), "" if r.called or r.still or r.path.size() else " Click the sand to steer it."]
+const TELLS := {beside = "Ticked, every ship stays out beside a harvester, ready to lift it. Each one makes a little noise."}
 ## Buttons beside the line at the bottom: what can be done with the thing that was clicked.
 func _acts() -> void:
 	var s: Sim = main.sim; var want := []; var h: Dictionary = s.houses.get(chosen, {}) if not guest else {}
@@ -241,6 +242,7 @@ func _acts() -> void:
 	elif not r.is_empty() and r.out: want.append(["Don't go", "back", true])
 	var f: Dictionary = s.sands.field(chosen_field) if tool == "" and not guest else {}
 	if not f.is_empty(): want.append(["Send the scout", "scout", s.sands.flyers.size() > 0]); want.append(["Send a harvester", "send", not s.sands.free_rig(s, me).is_empty()])
+	if tool == "harvest" and not guest and s.sands.ships.size(): want.append(["Ships stay beside them", "beside", true, s.sands.beside])
 	if den and tool == "" and not guest:
 		var q := den.party(chosen_party); var g := den.find(chosen_find)
 		if not g.is_empty(): want.append(["Send a party", "gather", den.can_gather(chosen_find) == ""])
@@ -248,7 +250,9 @@ func _acts() -> void:
 		if not h.is_empty() and h.piece in ["hearth", "cellar"]: want.append(["Keep the spice" if den.sharing else "Share out the spice", "share", den.sharing or den.stock >= 1.0])
 	if str(want) == acts_now: return
 	acts_now = str(want); for c in acts.get_children(): acts.remove_child(c); c.queue_free()
-	for w in want: if w[0] != "": var b := _small(w[0], _act.bind(w[1]), false); b.disabled = not w[2]; b.modulate.a = 1.0 if w[2] else 0.4; acts.add_child(b)
+	for w in want: if w[0] != "":
+		var b := _small(w[0], _act.bind(w[1]), w.size() > 3 and w[3]); b.disabled = not w[2]; b.modulate.a = 1.0 if w[2] else 0.4; acts.add_child(b)
+		if w.size() > 3: _tick(b, w[3]); b.set_meta("tells", TELLS[w[1]])
 func _act(what: String) -> void:
 	match what:
 		"deep": main.expedition.open()
@@ -260,6 +264,7 @@ func _act(what: String) -> void:
 		"stay": main.order({do = "stay", who = me, rig = chosen_rig})
 		"still": lie_still(chosen_rig, not main.sim.sands.rig(chosen_rig).get("still", false))
 		"near": var r: Dictionary = main.sim.sands.rig(chosen_rig); main.order({do = "near", who = me, rig = chosen_rig, on = main.sim.sands.minder(r).is_empty()})
+		"beside": main.order({do = "beside", who = me, on = not main.sim.sands.beside})
 		"send": hold("harvest")
 		"gather": var id: int = main.order({do = "gather", who = me, find = chosen_find}); if id: chosen_find = 0; chosen_party = id
 		"party home": call_home(chosen_party)
@@ -335,6 +340,7 @@ func _paint() -> void:
 	if den and chosen_find and den.find(chosen_find).is_empty(): chosen_find = 0
 	if den and tool == "" and chosen_find: var g := den.find(chosen_find); tip.text = about_find(g) if not g.is_empty() else ""
 	if den and tool == "" and chosen_party: var q := den.party(chosen_party); tip.text = about_party(q) if not q.is_empty() else ""
+	tip.custom_minimum_size.x = [tip.text, TELLS.beside, "Nobody has seen the veins here, some risk. Scouting first pays off. Click to set a harvester down."].map(func(t): return tip.get_theme_font("font").get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, tip.get_theme_font_size("font_size")).x).max() + 4.0 if tool == "harvest" else 0.0 # so that the tick beside it stays put while the words change
 	_acts()
 	tip.get_parent().get_parent().visible = tip.text != ""
 func _process(dt: float) -> void:
@@ -402,6 +408,7 @@ func _preview() -> void:
 	if tool in DESERT:
 		var d: Sands = main.sim.sands; var words: String = tools().filter(func(t): return t[0] == tool)[0][3] + price(tool); var m := get_viewport().get_mouse_position(); var cam: Camera3D = main.cam
 		aim = pick_land(cam.project_ray_origin(m), cam.project_ray_normal(m)) if get_viewport().gui_get_hovered_control() == null else Vector3.INF; var f: Dictionary = d.field_at(aim.x, aim.z) if aim != Vector3.INF else {}; marks.over = f.get("id", 0)
+		var on := get_viewport().gui_get_hovered_control(); if on and on.has_meta("tells"): words = on.get_meta("tells")
 		if d.flyers.is_empty(): words = "Build a spice works first. It comes with a harvester, a ship and a scout flyer."
 		elif tool == "harvest" and not f.is_empty():
 			var v := d.under(aim.x, aim.z); words = "%s here, %s. " % ["A rich vein" if v > 17.0 else "Some spice" if v > 7.0 else "Hardly any spice", danger(f)] if f.seen else "Nobody has seen the veins here, %s. Scouting first pays off. " % danger(f)
