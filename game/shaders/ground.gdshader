@@ -103,7 +103,11 @@ void fragment(){
 	float open_ = smoothstep(470.0, 700.0, wp.z); if (open_ > 0.0){ // out on the sand sea: deeper colour, no hard pans, fine wind ripples and paler crests
 		vec3 dune = sand * vec3(0.80, 0.755, 0.70) * mix(0.93, 1.06, m.b) * mix(0.96, 1.04, m2.b) * mix(1.0, mix(0.74, 1.26, s.r), 0.2 + 0.6 * fine); dune *= 1.0 + 0.10 * smoothstep(-14.0, 4.0, wp.y); sc2 = mix(sc2, dune, open_);
 	}
-	vec2 cs = city_shade(wp + vec3(0.0, 0.05, 0.0), n); sc2 *= mix(1.0, 0.6, is_far ? 0.0 : 1.0 - cs.x);
+	vec2 cs = city_shade(wp + vec3(0.0, 0.05, 0.0), n);
+#ifdef ULTRA
+	vec3 more = vec3(0.0); float sun_rt = 1.0; float sees = cs.x; bool rt = traced(SCREEN_UV, wp, n, more, sees, sun_rt);
+#endif
+	 sc2 *= mix(1.0, 0.6, is_far ? 0.0 : 1.0 - cs.x);
 	float glint = 0.0; float lode = 0.0; float dark = 1.0;
 	if ((wp.z > 380.0 || deep_land > 0.5) && live > 0.5){
 		vec4 st4 = texture(noise_tex, wp.xz * vec2(1.0, 2.7) / 310.0);
@@ -161,7 +165,19 @@ void fragment(){
 	vec3 N = normalize(n + push * rock + vec3(d2.x, 0.0, d2.y) * (1.0 - rock) * (1.0 - 0.7 * paved));
 	NORMAL = normalize((VIEW_MATRIX * vec4(N, 0.0)).xyz);
 	float vis = mix(0.55, 1.0, nn.z * 1.4 > 1.0 ? 1.0 : nn.z * 1.4) * (is_far ? 1.0 : cs.x);
-	ROUGHNESS = 1.0; EMISSION = ALBEDO * ambient(N, vis) + glow; vec2 fin = finish(SCREEN_UV, TIME, VIEWPORT_SIZE.x / VIEWPORT_SIZE.y); EMISSION = grain_soft(EMISSION, fin); 
+	ROUGHNESS = 1.0; 
+#ifdef ULTRA
+	if (rt) vis *= sees / max(cs.x, 0.05); EMISSION = ALBEDO * (ambient(N, min(vis, 1.0)) + more - (rt ? guessed(N, min(vis, 1.0)) : vec3(0.0))) + glow;
+#else
+	EMISSION = ALBEDO * ambient(N, vis) + glow;
+#endif
+	 vec2 fin = finish(SCREEN_UV, TIME, VIEWPORT_SIZE.x / VIEWPORT_SIZE.y); EMISSION = grain_soft(EMISSION, fin); 
 	if (glint > 0.05 && dist < 900.0){ vec2 c = wp.xz * 2.2; float r = fract(sin(dot(floor(c), vec2(12.99, 78.23))) * 43758.5); vec3 v = normalize(CAMERA_POSITION_WORLD - wp); float tw = fract(r * 91.0 + dot(v, vec3(9.0, 7.0, 11.0))); EMISSION += vec3(1.0, 0.62, 0.30) * glint * step(0.955, r) * smoothstep(0.90, 1.0, tw) * smoothstep(0.5, 0.15, length(fract(c) - 0.5)) * smoothstep(900.0, 250.0, dist) * 0.55 * (1.0 - 0.8 * haze_k.w); }
-	ALBEDO = grain_sun(ALBEDO, fin) * sun_seen(wp, n) * dark; FOG = haze(wb, CAMERA_POSITION_WORLD); FOG.rgb = grain_soft(FOG.rgb, fin);
+	
+#ifdef ULTRA
+	ALBEDO = grain_sun(ALBEDO, fin) * (rt ? sun_rt : sun_seen(wp, n)) * dark;
+#else
+	ALBEDO = grain_sun(ALBEDO, fin) * sun_seen(wp, n) * dark;
+#endif
+	FOG = in_air(haze(wb, CAMERA_POSITION_WORLD), wb); FOG.rgb = grain_soft(FOG.rgb, fin);
 }

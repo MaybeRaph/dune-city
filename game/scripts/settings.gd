@@ -12,6 +12,7 @@ const ROWS := [
 	["window", "Display", ["Fullscreen", "Window"], [true, false], 1, ["Fills the screen.", "Runs in a window."]],
 	["res", "Resolution", ["Auto", "2160p", "1620p", "1440p", "1080p"], [0, 2160, 1620, 1440, 1080], 0, ["As sharp as your Mac can hold. Eases off when it gets hot, then recovers.", "Full 4K. The heaviest choice.", "Three quarters of 4K. What Auto starts from.", "Softer, and cooler.", "The softest and the coolest."]],
 	["fps", "FPS cap", ["30", "60", "120", "144", "240", "Unlimited"], [30, 60, 120, 144, 240, 0], 5, ["The coolest and quietest.", "Smooth and steady. Best for long sessions.", "Smoother, but runs hotter.", "Matches a 144 Hz screen. Runs hot.", "More than most screens can show. Runs hot.", "As fast as the Mac allows. Runs the hottest."]],
+	["look", "Graphics", ["Standard", "Ultra"], [false, true], 0, ["Made to run smoothly on a small laptop.", "Traced light and shade, beams in the dust, and city lights you can see from any distance. Needs a strong graphics card."]],
 	["grain", "Film grain", ["Off", "Light", "Film"], [0.0, 0.5, 1.0], 2, ["A clean picture.", "Half strength, close to Part Two.", "Measured from the films."]],
 	["counter", "FPS counter", ["Off", "On"], [false, true], 1, ["Hides the numbers in the corner.", "Shows frame rate and 3D sharpness."]],
 	["size", "Interface size", ["80%", "90%", "100%", "115%", "130%"], [0.8, 0.9, 1.0, 1.15, 1.3], 2, ["The smallest bars and text.", "A little smaller.", "The size it was drawn for.", "A little larger.", "The largest. Long bars stop growing where the screen ends."]],
@@ -37,7 +38,7 @@ func save() -> void:
 func _ready() -> void: visible = false; _build(); get_viewport().size_changed.connect(_build)
 func _build() -> void:
 	for c in get_children(): remove_child(c); c.queue_free()
-	cells.clear(); names.clear(); var size := get_viewport().get_visible_rect().size; k = maxf(0.2, minf(minf(size.y / 1080.0, size.x / 1100.0) * grow, minf(size.y / 880.0, size.x / 1000.0)))
+	cells.clear(); names.clear(); var size := get_viewport().get_visible_rect().size; k = maxf(0.2, minf(minf(size.y / 1080.0, size.x / 1100.0) * grow, minf(size.y / 1000.0, size.x / 1000.0)))
 	shade = ColorRect.new(); shade.color = Color(0.03, 0.02, 0.015, 0.22); shade.set_anchors_preset(Control.PRESET_FULL_RECT); add_child(shade)
 	var mid := CenterContainer.new(); mid.set_anchors_preset(Control.PRESET_FULL_RECT); add_child(mid)
 	panel = Slab.new(k, Vector4(64, 38, 64, 34), 22.0).with("groove", 9.0); panel.mouse_filter = Control.MOUSE_FILTER_STOP; mid.add_child(panel)
@@ -49,7 +50,7 @@ func _build() -> void:
 		if r[0] == "day": # a slider. In a shared world the host sets it when the world is opened
 			h.visible = not together; var say := _label(r[2][pick.day], 19, GLOW, 500); say.custom_minimum_size.x = 76 * k; var s := _slide(420, r[2].size(), pick.day, func(j: int) -> void: say.text = r[2][j]; choose(i, j)); s.mouse_entered.connect(func() -> void: help.text = r[5][0]); s.mouse_exited.connect(_paint); h.add_child(s); h.add_child(say); slider = s; slid = say; continue
 		for j in r[2].size():
-			var b := _button(r[2][j], 19, choose.bind(i, j)); b.mouse_entered.connect(func() -> void: help.text = r[5][j]); b.mouse_exited.connect(_paint); h.add_child(b); cells[r[0]].append(b)
+			var b := _button(r[2][j], 19, choose.bind(i, j)); b.mouse_entered.connect(func() -> void: help.text = _say(i, j)); b.mouse_exited.connect(_paint); h.add_child(b); cells[r[0]].append(b)
 	help = _label("", 17, DIM); help.custom_minimum_size = Vector2(780 * k, 26 * k); v.add_child(help); v.add_child(_line())
 	var keys := GridContainer.new(); keys.columns = 4; keys.add_theme_constant_override("h_separation", roundi(20 * k)); keys.add_theme_constant_override("v_separation", roundi(5 * k)); v.add_child(keys)
 	for q in KEYS: var a := _label(q[0], 15, SAND, 500); keys.add_child(a); var b := _label(q[1], 15, DIM); b.custom_minimum_size.x = 230 * k; keys.add_child(b)
@@ -64,8 +65,11 @@ func _paint() -> void:
 	for i in ROWS.size():
 		var r: Array = ROWS[i]; names[r[0]].add_theme_color_override("font_color", SPICE if i == row else SAND)
 		for j in cells[r[0]].size(): _dress(cells[r[0]][j], pick[r[0]] == j)
-	help.text = ROWS[row][5][mini(pick[ROWS[row][0]], ROWS[row][5].size() - 1)]
+	help.text = _say(row, pick[ROWS[row][0]])
 	if slider: slider.set_meta("at", pick.day); slider.queue_redraw(); slid.text = ROWS.filter(func(r): return r[0] == "day")[0][2][pick.day]
+func _say(i: int, j: int) -> String:
+	if ROWS[i][0] == "look" and j == 1 and not Rays.can(): return "Beams in the dust, and city lights you can see from any distance. This graphics card can't trace light, so that part stays off."
+	return ROWS[i][5][mini(j, ROWS[i][5].size() - 1)]
 func choose(i: int, j: int) -> void:
 	row = i; pick[ROWS[i][0]] = j; _paint(); save(); changed.emit()
 	if ROWS[i][0] == "window": window_asked.emit(ROWS[i][3][j])

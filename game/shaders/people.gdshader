@@ -35,5 +35,8 @@ void fragment(){
 		c *= 1.0 + 0.30 * fold; n = normalize(n + vec3(-n.z, 0.0, n.x) * cos(a * 7.0 + sin(lp.y * 3.1 + cu.x * 40.0) * 1.3 + cu.x * 30.0) * 0.55 * deep); NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	}
 	ALBEDO = c; ROUGHNESS = 1.0; EMISSION = c * ambient(n, city_shade(wp, n).x * mix(1.0, 0.6, dusty));
-	vec2 fin = finish(SCREEN_UV, TIME, VIEWPORT_SIZE.x / VIEWPORT_SIZE.y); EMISSION = grain_soft(EMISSION, fin); ALBEDO = grain_sun(ALBEDO, fin) * sun_seen(wp + vec3(0.0, 0.3, 0.0), vec3(0.0)); FOG = air; FOG.rgb = grain_soft(FOG.rgb, fin);
+#ifdef ULTRA
+	{ vec3 more = vec3(0.0); float o1 = 1.0; float o2 = 1.0; if (haze_k.w > 0.0){ traced(vec2(-9.0), wp, vec3(0.0, 0.3, 0.0), more, o1, o2); EMISSION += c * more; } }
+#endif
+	vec2 fin = finish(SCREEN_UV, TIME, VIEWPORT_SIZE.x / VIEWPORT_SIZE.y); EMISSION = grain_soft(EMISSION, fin); ALBEDO = grain_sun(ALBEDO, fin) * sun_seen(wp + vec3(0.0, 0.3, 0.0), vec3(0.0)); FOG = in_air(air, wp); FOG.rgb = grain_soft(FOG.rgb, fin);
 }

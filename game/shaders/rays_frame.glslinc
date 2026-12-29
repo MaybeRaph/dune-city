@@ -1,0 +1,13 @@
+// What every pass of the traced light knows about this frame (scripts/rays.gd fills it).
+layout(set = 0, binding = 0, std140) uniform Frame {
+	vec4 eye;    // w: number of this frame
+	vec4 right; vec4 up; vec4 fwd; // the picture, as wide and high as it is at one metre. right.w how strong lamplight is, up.w how strong bounced light is, fwd.w how far rays go
+	vec4 p_eye;  // the frame before. w: 1 when there is none
+	vec4 p_x; vec4 p_y; vec4 p_z; // from the world to that picture
+	vec4 sun;    // w: how wide the sun is
+	vec4 sun_col; // w: how far the shade maps have faded from the first pair to the second
+	vec4 sky; vec4 sand; // light from above and from the ground. sky.w lamps lit, 0 to 1; sand.w 1 when there are lamps
+} f;
+const float CITY = 1792.0; const float NEAR = 3072.0; const float CELL = 24.0; const int CELLS = 75; const int ROOM = 63;
+const vec3 LAMP = vec3(1.0, 0.50, 0.17);
+vec3 look(ivec2 c, ivec2 n){ vec2 v = (vec2(c) + 0.5) / vec2(n) * 2.0 - 1.0; return f.fwd.xyz + f.right.xyz * v.x - f.up.xyz * v.y; }

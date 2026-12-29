@@ -10,6 +10,8 @@ Read this before building any game mechanics.
 - **The order of work** (agreed 27 December 2026), each step playable: 1 bare rock and a camp, 2 roads and districts, 3 water and people, 4 spice and the worm, 5 co-op, 6 planet map. All six have a first version.
 - **All architecture follows the Dune films**, including small things like tents and stores: sloped heavy walls, blunt single masses, deep slots, little ornament.
 
+- **Two graphics settings** (asked for by voice, 29 December 2026): Standard, the default, made for a small laptop, and Ultra for strong graphics cards, with traced light, beams in the dust and city lights that can be seen from any distance, even from space. It changes only the picture, so players with different settings can share a world. See `docs/art-direction.md`, section 13.
+
 ## How the city grows (built)
 
 - The land is a grid of 4 m cells. Buildings need fairly level rock; cliffs and open desert are refused.

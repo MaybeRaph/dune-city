@@ -85,6 +85,9 @@ Start menu, Play together. One player opens a world, the others join from their 
 | `art/godot.sh -- bench=refuge game=empty res=1600x900 save=copy.save out=DIR land=d1` | Founds a refuge and plays it, with pictures. `land=d1..d4` chooses the place. `gather` stops after sending parties out. The rules alone are in `tests/refuge.gd` and `tests/gather.gd`, part of `art/rules.sh` |
 | `art/godot.sh -- bench=ui game=1 ticks=5200` | What the interface costs at 4K |
 | `art/godot.sh -- bench=play game=empty res=1280x720` | Uses the toolbar with real key and mouse events |
+| `art/godot.sh -- bench=ultra check=1 game=1 ticks=9000 res=1280x720 [rt=0]` | Checks the Ultra graphics setting: switching, memory, city lights at every distance. `rt=0` plays a card that cannot trace light |
+| `art/godot.sh -- bench=ultra ultra=1 game=1 ticks=9000 res=2560x1440 mode=native out=DIR [u.lamp=20] > DIR/log`, then `python3 art/ultra_score.py DIR [DIR_BEFORE]` | One round of tuning Ultra: fixed views, frame times, and numbers to compare. `u.NAME=` tries another value (`knobs` in `ultra.gd`). `game=empty save=copy.save` uses a real city |
+| `ultra=1` on any test | Plays it with the Ultra setting on |
 | `art/godot.sh -- bench=desert game=empty` | Plays spice and the worm the same way: scout, set down, steer, flee, get eaten |
 | `art/godot.sh -- bench=walk game=empty res=1600x900 [save=copy.save]` | Checks that everyone has room to walk and that a pause stops them |
 | `art/godot.sh -- bench=attack game=1 ticks=3000 people=0 [dist=150] [parts=1]` | Frame times during a worm attack; `parts=1` says what each part costs |

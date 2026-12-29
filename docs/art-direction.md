@@ -7,6 +7,7 @@ Working title: `dune-city`. Written 26 December 2026.
 - Frostpunk 2, Cities: Skylines 2 and Dune: Spice Wars only set the bar for detail and sharpness. Frostpunk 2 is the main one.
 - Semi-photoreal, not photoreal. 4K at 60 fps on an M2 MacBook Air (8-core GPU, 8 GB) driving a 4K screen.
 - No light bakes when something changes, and no ray tracing. A new building must look right as soon as it is imported.
+- The two lines above hold for the **Standard** setting, which is the default and which every change is judged by. The **Ultra** setting (section 13) is for strong graphics cards and is free of them.
 - Built from scratch. No code or assets from earlier projects.
 
 Labels: **[film]** comes from an interview or article, **[measured]** was sampled from film frames, **[ours]** is a decision or estimate for this game.
@@ -184,7 +185,7 @@ Rebuilt on 26 December from 29 frames of both films, as numbers only (compressed
 
 ### Settings menu
 
-Esc opens it (`scripts/settings.gd`, saved in `user://settings.cfg`): display, resolution, FPS cap, film grain, FPS counter, interface size. Defaults, chosen by the user: Auto resolution, unlimited FPS. Auto aims for the FPS cap; with no cap it only steps down below 60 fps or when macOS reports heat. `bench=menu` tests every choice. No long run has been done with unlimited FPS, which uses more power than the 60 fps runs below.
+Esc opens it (`scripts/settings.gd`, saved in `user://settings.cfg`): display, resolution, FPS cap, graphics (Standard or Ultra), film grain, FPS counter, interface size, and whether danger slows the game down. Defaults, chosen by the user: Auto resolution, unlimited FPS, Standard graphics. Auto aims for the FPS cap; with no cap it only steps down below 60 fps or when macOS reports heat. `bench=menu` tests every choice. No long run has been done with unlimited FPS, which uses more power than the 60 fps runs below.
 
 ### How detail stays cheap
 
@@ -363,3 +364,30 @@ All from cut stone like the rest, no metal, seen from far away as one shape each
 - **Cities from afar:** drawn in full up to 42 km, then as a relief of their roofs and rocks.
 - **Hills throw no live shadows.** The stored sunlight already holds their shade. Turning live ones on put dark smudges on the sand at dusk and night.
 - **Measured at 4K, short runs:** 7.3 to 9.6 ms a frame at every height from 300 m to 420 km. The growing town took 8.4 and 8.3 ms, against 8.2 for v0.5.1, turn about.
+
+## 13. The Ultra setting (asked for by voice, built 29 December 2026, not yet seen by the owner)
+Settings, "Graphics". Asked for: heavy ray tracing, light rays like in Red Dead Redemption 2, and city lights that never go out when you zoom out at night. The 4K 60 on an M2 rule does not apply to it. Off by default. The style is the same as in Standard: the same colors, sun, sky and models.
+
+**How it works**
+- **Standard is not touched.** Ultra's shaders are the same files with `ULTRA` defined at run time (`Ultra._more`). Nothing of it runs or takes memory until it is switched on, and switching it off gives everything back.
+- **Traced light** (`rays.gd`, `rays.glsl`, `raysoft.glsl`): one ray for every four pixels finds the wall or sand, then asks three things: is the sun's disc in sight, what does one random direction see, and which window lights this spot. Earlier frames and neighbours on the same face take the noise out. It brings shadows that are sharp at the foot and soft far away, light thrown back by sunlit walls, and lamplight that is really blocked by walls. People and machines keep their live shadows.
+- **Beams** (`shafts.gd`, `shafts.glsl`): the air in front of the camera is cut into 256 x 144 x 88 boxes. Each asks the stored sunlight whether it is in the shade. Lamps make the air glow at night.
+- **City lights** (`lamps.gd`, `glint.gdshader`, `beacon.gdshader`): every lit window is a lamp, read from the models themselves, so new buildings need no extra work. Each is also a point of light that is never drawn smaller than about two pixels. Beyond 42 km, where the houses are no longer drawn, every city of the planet is a cluster of up to 220 lights.
+- Fine shapes are drawn twice as far away, edges are smoothed with four samples, and Auto resolution starts at every pixel of the screen and never goes below two thirds.
+- **Without a card that can trace light** everything but the traced light still works, and the menu says so.
+
+**How it was tuned** (`bench=ultra` makes the pictures and times, `art/ultra_score.py` gives the numbers; one change at a time, judged by eye next to Standard)
+
+| Round | Changed | Result |
+|---|---|---|
+| 0 | First picture | Beams burnt out a third of the picture when looking at the sun |
+| 1 | Beams level off towards the sun, lamps up, shade in the air darker | Beams can be seen, nothing burnt out. Lamplight on the ground four times as wide |
+| 2 | Wider halo, brighter window points | City lights hold at every distance. 16 to 18 ms, too slow |
+| 3 | A quarter of the pixels traced instead of 44%, fine shapes at 2x instead of 3x | No visible loss, 12 to 13 ms |
+| 3b | The noise filter leaves hard shadow edges alone, sun a little wider | Shadows were smeared, now crisp at the foot |
+| 4 | The guessed bounce light goes where the real one was found | Walls in the shade had been washed out. Contrast is back |
+| 5 | Lamps up again, a little more glow in the air | Warm streets at night. The strongest glow looked muddy from close by and was turned down by a third |
+
+**Measured** on an RTX 2060 (6 GB) at 2560 x 1440, every pixel drawn, in ms a frame (Standard in brackets): small town 12 to 14 (3 to 5), a capital 12.6 to 18 (3 to 8). Graphics memory in the capital 1.3 GB (0.8 GB). Not measured on a Mac, and not at 4K.
+
+**Checked:** Standard's pictures differ from those before the change by as much as two runs of the same version do. `bench=ultra check=1`, with and without `rt=0`: on and off eight times leaves nothing behind, windows seen from 460 m to 2,400 m, a still view holds still, lamps come and go with their houses, no hour is black or burnt out.

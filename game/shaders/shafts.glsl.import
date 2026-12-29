@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://c2hcvg47ql5gy"
+path="res://.godot/imported/shafts.glsl-75377d4698f6463ca27cdfdd6493fbce.res"
+
+[deps]
+
+source_file="res://shaders/shafts.glsl"
+dest_files=["res://.godot/imported/shafts.glsl-75377d4698f6463ca27cdfdd6493fbce.res"]
+
+[params]
+
