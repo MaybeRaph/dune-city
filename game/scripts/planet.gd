@@ -28,6 +28,8 @@ var cities := []               # {name, pre, f, who}: who holds it, -1 for bare 
 var ships := []                # {id, who, home, a, b, t, busy, back, load, again}: a goes to b; t counts steps since it came down at a; again: the load it keeps running
 var players := []              # {name}, in the order they came. The host is the first
 var treks := []                # {id, who, from, to, t}: people on their way to found a refuge
+var convoys := []             # people hauling goods between a refuge and its city (Convoy)
+var resting := {}             # players who are not in the game: their convoys wait for them
 var mail := {}                 # city -> goods that have arrived for it: {n, from, load}. Kept until that city is known to have them
 var sent := {}                 # city -> how many deliveries it has had in all
 var tick := 0; var rev := 0    # rev goes up with every change another copy could not work out by itself
@@ -85,6 +87,12 @@ func order(c: Dictionary) -> int:
 		var from: int = c.from if c.get("from") is int else -1; var to: int = c.to if c.get("to") is int else -1; var who := int(c.get("who", 0))
 		if from < 0 or from >= cities.size() or cities[from].who != who or deep(from) or not deep(to) or cities[to].who >= 0 or refuge(who) >= 0 or not trek_of(who).is_empty() or treks.any(func(t): return t.to == to): return 0
 		treks.append({id = who + 1, who = who, from = from, to = to, t = 0.0}); rev += 1; return 1
+	match c.get("do", ""):
+		"convoy": return Convoy.start(self, c)
+		"answer": # {id, how}: what a convoy should do
+			var q := Convoy.of(self, int(c.get("who", 0)), int(c.get("id", 0))); return 0 if q.is_empty() else Convoy.answer(self, q, str(c.get("how", "")))
+		"turn": # {id, got}: the city has loaded it
+			var q := Convoy.of(self, int(c.get("who", 0)), int(c.get("id", 0))); return 0 if q.is_empty() or not c.get("got") is Dictionary else Convoy.turn(self, q, c.got)
 	var s := ship(int(c.get("ship", 0))); if s.is_empty() or s.who != int(c.get("who", 0)): return 0
 	match c.get("do", ""):
 		"fly": # {ship, to, load, again}
@@ -102,6 +110,7 @@ func step() -> void:
 		t.t += 1.0; var long := trek_long(t.from, t.to); if t.t < long: continue
 		if waits: t.t = long; continue # the host says when they are there
 		treks.erase(t); claim(t.to, t.who, SITES[t.to].land); rev += 1
+	for c in convoys.duplicate(): Convoy.step(self, c)
 	for s in ships:
 		if not s.busy: continue
 		if not waits: var stop := held_up(s); if stop != s.get("wait", false): s.wait = stop; rev += 1
@@ -127,9 +136,9 @@ func gone(s: Dictionary, part := 0.0) -> float:
 static func along(t: float, all: float, long: float) -> float:
 	var q := t if t < long * 0.5 else long - t; var g := SPEED * q * q / (2.0 * START) if q < START else SPEED * (q - START * 0.5); return g if t < long * 0.5 else all - g
 func eta(s: Dictionary) -> float: return maxf(whole(s) - maxf(s.t, 0.0), 0.0) / Sim.RATE
-func save() -> Dictionary: return {version = 2, tick = tick, ships = ships.duplicate(true), cities = cities.map(func(c): return {name = c.name, who = c.who}), players = players.duplicate(true), mail = mail.duplicate(true), sent = sent.duplicate(), treks = treks.duplicate(true)}
+func save() -> Dictionary: return {version = 2, tick = tick, ships = ships.duplicate(true), cities = cities.map(func(c): return {name = c.name, who = c.who}), players = players.duplicate(true), mail = mail.duplicate(true), sent = sent.duplicate(), treks = treks.duplicate(true), convoys = convoys.duplicate(true)}
 func restore(s: Dictionary) -> bool:
 	if s.get("version", 0) != 2: return false # version 1 had one ship that carried nothing: everyone starts with a ship at home
-	tick = s.tick; ships = s.ships.duplicate(true); players = s.players.duplicate(true); mail = s.mail.duplicate(true); sent = s.sent.duplicate(); treks = s.get("treks", []).duplicate(true)
+	tick = s.tick; ships = s.ships.duplicate(true); players = s.players.duplicate(true); mail = s.mail.duplicate(true); sent = s.sent.duplicate(); treks = s.get("treks", []).duplicate(true); convoys = s.get("convoys", []).duplicate(true)
 	for j in mini(s.cities.size(), cities.size()): cities[j].name = s.cities[j].name; cities[j].who = s.cities[j].who
 	return true

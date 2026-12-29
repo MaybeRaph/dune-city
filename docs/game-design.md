@@ -134,8 +134,8 @@ Agreed by voice: one to four players on one planet, a camp each, one player host
 - **Dry wind.** Bleached air, sand streaming over the ground, bending palms. The store in the top bar shows in orange what this wind will still take, and each cluster of cisterns has a small, quiet level gauge (the user asked for it to be subtle: no numbers). A storm and a dry wind never come together.
 - **Shadows and speed.** Stored sunlight now comes in pairs: the next is worked out in strips over about three seconds, for where the sun will be, and the picture fades to it. Measured at 4K: almost nothing for that and for the dry wind, 1.8 ms a frame while a storm is near.
 
-## The deep desert (stages one and two of four, built 28 and 29 December 2026, not yet judged)
-Asked for by voice: something to do after the last milestone that looks and plays differently from the cities in the north, is more dangerous and more rewarding, and needs the player's hand. Agreed stages: **1 founding and the refuge itself (built)**, **2 gathering and storage (built)**, 3 convoys and dangers, 4 the desert people and new resources. Names in the game are our own, none from the books or films.
+## The deep desert (stages one to three of four, built 28 and 29 December 2026, not yet judged)
+Asked for by voice: something to do after the last milestone that looks and plays differently from the cities in the north, is more dangerous and more rewarding, and needs the player's hand. Agreed stages: **1 founding and the refuge itself (built)**, **2 gathering and storage (built)**, **3 convoys and dangers (built)**, 4 the desert people and new resources. Names in the game are our own, none from the books or films.
 
 - **Founding.** A Capital with a Citadel can send 24 people, 200 water and 12,000 money to one of four places (the button is on the Citadel, on the planet and in a message). They walk for 3 to 5 days and can be watched on the planet. One refuge for each player, one player on each place. Ships and freighters never fly there.
 - **Four places** (`Planet.SITES`, 4 to 7): the Broken Crown (a bowl with one gate), the Long Shadow (a cleft: much dew, but the sand carries noise), the Hidden Rooms (closed hollows: quiet and dry), the Quiet Teeth (towers in open sand: good for crafts, open to the worm).
@@ -148,16 +148,28 @@ Asked for by voice: something to do after the last milestone that looks and play
 - **Gathering (stage 2).** Things turn up in the land round a refuge every day or two, at most a few minutes' walk away: **spice in the sand** (45 to 110), **wrecks** (90 to 220 supplies) and **dew hollows** (90 to 200 water). Six people walk there, gather and carry it home. One party at first, a second at Refuge, a third at Stronghold, a fourth in the Hidden city. Until Stronghold a full party waits to be called home by hand; after that it comes by itself.
 - **The risk.** People at work on open sand can be heard, and so can their steps. If the worm comes for a party there is time to act: call them home (Z), lie still (L), or lose them. **Stepping softly** is silent and takes twice as long. Things on rock are safe from it. A storm kills people caught outside, covers some finds and uncovers others.
 - **Storage (stage 2).** The hearth holds 400 supplies and 40 spice. A **cellar** (from Refuge on) adds 400 and 150. What doesn't fit is lost, and the game says so; nothing already stored is ever taken away.
-- **What spice is for.** It can be shared out at the hearth or a cellar: people get a quarter more done while it lasts, for 0.05 spice a head each day. The rest is kept for stage 3, when convoys can take it to the city.
-- **These rules had no written plan**, only the name of the stage. They were chosen on 29 December 2026 while building it, so everything here is open to change.
-- **Not there yet:** nothing goes between a refuge and the city. That is stage 3.
-- **Checked by** `game/tests/refuge.gd` and `game/tests/gather.gd` (rules on all four places), `tests/coop.gd` (founding and visiting with four players) and `bench=refuge` (the whole way in the real game, with pictures). At 4K a frame takes about as long as in a city, 8.5 to 9.6 ms.
+- **What spice is for.** It can be shared out at the hearth or a cellar: people get a quarter more done while it lasts, for 0.05 spice a head each day. The rest goes to the city by convoy.
+- **Convoys (stage 3).** From the milestone Refuge on, 6 to 20 people can walk to their own city and back (**U**). Each hauls 15 of anything. The city buys their spice at 40 money each, and sells them supplies at 15; it gives water it can spare, and newcomers who want to come along. One convoy at a time, a second at Stronghold, a third in the Hidden city. While they are away they neither work nor eat at home. It can be called home (Z) only while it is still in the refuge's own land.
+- **Two ways.** Over the open sand takes three to four days, along the rock half as long again and is much safer. More people haul more and are heard more easily.
+- **What happens on the way** is asked, not decided for the player. The game slows down, a card shows the choices with their chances in plain words, and there is a minute to answer. After that they do the careful thing, a little too late.
+	- **A worm has their trail:** lie still (85 of 100 on sand, 95 along the rock), set a thumper (96, and it is used up), or run for the rock (55 and 80, less with heavy sledges).
+	- **A storm:** dig in (92 and 97, takes half a day or more) or race it to the rock (45 and 65).
+	- **Something in the sand:** 25 to 70 spice or supplies, but in one of four cases a worm hears them dig.
+	- When it goes badly, a quarter to two thirds of the people die, and what they hauled is lost with them. Water of those a storm took goes home with the others; a worm leaves nothing.
+- **Earned help.** From Stronghold a convoy can be told to go again and again. Those from the Hidden city dig in for a storm without asking.
+- **What it costs, measured over 60 journeys there and back:** careful answers lose 13 people in 100 over open sand and 5 along the rock, always running and racing 73, never answering 28.
+- **Close to the desert of the films**, as asked by voice: rhythm calls the worm, so people walk in file with an uneven step, lie still, or leave it a thumper to go to. Nobody lives through a great storm in the open. No water is left behind. No ship flies in the deep, so everything goes on foot with sledges.
+- **On screen** a convoy is a marker while it walks, and people and sledges whenever it stands still. It then stands on the nearest open sand beside its way, and a storm that comes for it is the same body of dust as over a city.
+- **In a shared world** the host decides what happens on the way, only the owner of a convoy is asked, and a convoy waits while its player is away.
+- **These rules had no written plan**, only the names of the stages. Those of stages 2 and 3 were chosen on 29 December 2026 while building them, so everything here is open to change.
+- **Not there yet:** the desert people and new resources. That is stage 4. A convoy can't be robbed, sent to another player's city, or met on its way by someone else.
+- **Checked by** `game/tests/refuge.gd`, `game/tests/gather.gd` and `game/tests/convoy.gd` (rules on all four places), `tests/coop.gd` (founding, visiting and convoys with four players), `bench=refuge` and `bench=convoy` (the whole way in the real game, with pictures). At 4K a frame takes about as long as in a city, 8.5 to 9.6 ms.
 
 ## Long-term roadmap (agreed by voice, 28 December 2026)
 The order the game grows in. Each step is planned and ordered on its own; only the first two are under way. Names in the game stay our own, none from the books or films.
 
 1. **Home city**, from camp to Capital and its Citadel. Built.
-2. **Deep desert refuge**, in four stages (see above). Stage one is built.
+2. **Deep desert refuge**, in four stages (see above). Stages one to three are built.
 3. **Research stations at the poles**, small outposts rather than cities. They bring in a new, rare resource that makes space travel possible.
 4. **The fleet city**, a second full city, bigger than the first and built around the new resource. The first city grows towards its Citadel; this one grows towards a fleet: many small ships, carried together inside one huge carrier ship.
 5. **The navigator.** The carrier needs someone who can guide it through space. The player gathers enough spice to fill a tank in which a person becomes one, so spice is worth more than money.

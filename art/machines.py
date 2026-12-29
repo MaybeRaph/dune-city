@@ -1,4 +1,4 @@
-"""The desert's machines. Run: Blender -b -P art/machines.py   Writes game/assets/machines.glb (harvester, carrier; lod0-2) and worm.glb.
+"""The desert's machines. Run: Blender -b -P art/machines.py   Writes game/assets/machines.glb (harvester, carrier; lod0-2), sledge.glb and worm.glb. With "-- sledge" only that one.
 The harvester and its carrier use the building kit's tools and vertex data, so they share its shader (shaders/machine.gdshader). Forward is +x, metres.
 Worm vertex color: r zone (0 hide, .5 throat, 1 teeth), g shade, b how far down the throat."""
 import os, sys
@@ -128,17 +128,39 @@ def hammer(m,r,w,d):
     if full:
         for i in range(9 if fine else 5): t=i/(9 if fine else 5)*math.tau; m.tone=.17; X,Y=math.cos(t)*1.82,math.sin(t)*1.82; m.block(X-.17,X+.17,Y-.17,Y+.17,.55,1.95,(.08,)*4)
     m.mat=1.
+def sledge(m,r,w,d):
+    """What a convoy hauls its load on: two long runners that curl up in front, a flat bed, jars and wrapped bales lashed down on it, and two poles for whoever pulls."""
+    m.mat=.75; full=m.lod<2; fine=full and not m.plain
+    for sg in(-1,1):
+        m.tone=.13; P=[(-1.75,.02),(1.05,.0),(1.62,.16),(1.95,.52)] if full else [(-1.75,.02),(1.2,.0),(1.95,.52)]
+        for (x0,z0),(x1,z1) in zip(P,P[1:]): beam(m,(x0,sg*.52,z0+.05),(x1,sg*.52,z1+.05),.15,.15,.10,.10)
+        if full:
+            for x in(-1.35,-.3,.8): m.tone=.10; m.block(x-.06,x+.06,*sorted((sg*.45,sg*.59)),.08,.30,(0,)*4)
+        m.tone=.18; beam(m,(1.72,sg*.40,.36),(3.5,sg*.24,.98),.07,.06)
+    m.tone=.16; m.block(-1.62,1.25,-.62,.62,.28,.37,(0,)*4)
+    if full: m.tone=.12; beam(m,(3.42,-.42,.96),(3.42,.42,.96),.06,.06)
+    m.mat=1.
+    for x0,x1,h,t in((-1.55,-.62,.62,.52),(-.55,.28,.80,.44)): m.tone=t; m.block(x0,x1,-.54,.54,.37,.37+h,(.22,.22,.30,.30))
+    if fine:
+        m.mat=.75; m.tone=.08
+        for x,h in((-1.09,.62),(-.14,.80)): m.block(x-.035,x+.035,-.56,.56,.36,.385+h,(0,0,.29,.29)) # straps
+        m.mat=1.
+    for y in(-.29,.29): m.tone=.36 if y<0 else .30; lathe(m,.80,y,[(.20,.37),(.27,.52),(.27,.78),(.15,.95),(.17,1.02)],9 if fine else 7 if full else 5)
 def put(name,m):
     me=bpy.data.meshes.new(name); me.from_pydata(m.v,[],m.f); me.update(); smooth(me,m); ca=me.color_attributes.new("Color","FLOAT_COLOR","CORNER"); ca.data.foreach_set("color",np.repeat(np.array(m.c,np.float32),4,axis=0).ravel())
     for nm,s in(("UVMap",m.u),("UV2",m.z),("UV3",[(q.x,1-q.z) for q in m.o]),("UV4",[(-q.y,1-m.w[i//4]) for i,q in enumerate(m.o)])): me.uv_layers.new(name=nm).data.foreach_set("uv",np.array(s,np.float32).ravel())
     me.color_attributes.active_color=ca; me.color_attributes.render_color_index=0; me.materials.append(bpy.data.materials.get("stone") or bpy.data.materials.new("stone")); o=bpy.data.objects.new(name,me); bpy.context.collection.objects.link(o); return len(m.f)*2
 def save(name): bpy.ops.export_scene.gltf(filepath=os.path.join(OUT,name),export_yup=True,export_vertex_color="ACTIVE",export_all_vertex_colors=False,export_texcoords=True,export_materials="EXPORT")
-bpy.ops.wm.read_factory_settings(use_empty=True)
-for name,fn in(("harvester",harvester),("carrier",carrier),("flyer",flyer),("wing",wing),("thumper",thumper),("hammer",hammer)):
-    t=[]
-    for i,lod in enumerate((0,1,3)): m=M(lod); m.next=9; fn(m,random.Random(5),40,30); tidy(m,below=True); t.append(put(f"{name}_lod{i}",m))
-    print("KIT",name,t)
-save("machines.glb")
+def models(file,all_):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    for name,fn in all_:
+        t=[]
+        for i,lod in enumerate((0,1,3)): m=M(lod); m.next=9; fn(m,random.Random(5),40,30); tidy(m,below=True); t.append(put(f"{name}_lod{i}",m))
+        print("KIT",name,t)
+    save(file)
+models("sledge.glb",(("sledge",sledge),))
+if "sledge" in sys.argv: sys.exit()
+models("machines.glb",(("harvester",harvester),("carrier",carrier),("flyer",flyer),("wing",wing),("thumper",thumper),("hammer",hammer)))
 # ---- the worm ----
 bpy.ops.wm.read_factory_settings(use_empty=True); rng=np.random.default_rng(4); N=60; R0=21.; TOP=118.; v=[];f=[];c=[]
 def noise(n,k): # smooth, closed round

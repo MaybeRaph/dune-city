@@ -3,7 +3,7 @@ Run: python3 art/icons.py   Order must match ICONS in game/scripts/ui.gd."""
 from PIL import Image, ImageDraw
 import math, os
 C,SS,COLS=160,4,8; Z=C*SS/64
-NAMES="street avenue homes industry trade airwell greatwell cistern spiceworks scout harvest thumper watchtower shiphall citadel clear money people house work water store worm pause play fast fastest day look back still ship hearth veil burrow rockhall dewsnare stillhouse deepcistern crafthall shadenet noise shelter storm walk cellar gather spice wreck hollow".split()
+NAMES="street avenue homes industry trade airwell greatwell cistern spiceworks scout harvest thumper watchtower shiphall citadel clear money people house work water store worm pause play fast fastest day look back still ship hearth veil burrow rockhall dewsnare stillhouse deepcistern crafthall shadenet noise shelter storm walk cellar gather spice wreck hollow convoy".split()
 class G:
     def __init__(s): s.im=Image.new("L",(C*SS,C*SS),0); s.d=ImageDraw.Draw(s.im)
     def poly(s,pts,on=1): s.d.polygon([(x*Z,y*Z) for x,y in pts],fill=255*on)
@@ -74,6 +74,7 @@ def storm(g):
 def walk(g): g.poly([(3,54),(20,38),(38,46),(61,34),(61,54)]); [(g.disc(x,y,3.4),g.poly([(x-3.6,y+5),(x+3.6,y+5),(x+5,y+20),(x-5,y+20)])) for x,y in((18,18),(32,24),(46,14))]
 def cellar(g): g.box(4,24,60,28.4); g.trap(32,13,22,9,12); g.poly([(9,31),(55,31),(50,57),(14,57)]); [g.poly([(x-5,37),(x+5,37),(x+4.2,53),(x-4.2,53)],0) for x in(21,32,43)]
 def gather(g): g.disc(36,12,6.6); g.poly([(28,21),(43,21),(48,40),(50,57),(42,57),(37,43),(31,57),(22,57),(28,40)]); g.poly([(11,20),(25,17),(25,42),(13,40)]); g.line([(50,24),(53,57)],2.6)
+def convoy(g): g.poly([(4,49),(9,40),(47,40),(60,33),(61,37),(50,49)]); g.trap(19,20,37,7,10); g.trap(38,25,37,5,7); g.box(6,53,58,56.6)
 def spice(g): g.poly([(4,54),(18,38),(32,32),(47,39),(60,54)]); [g.poly([(x,y-q),(x+q*.8,y),(x,y+q),(x-q*.8,y)]) for x,y,q in((32,17,9),(16,25,5.4),(48,26,5.4))]; [g.poly([(x,y-3),(x+2.4,y),(x,y+3),(x-2.4,y)],0) for x,y in((24,46),(33,41),(43,47))]
 def wreck(g): g.poly([(4,55),(12,33),(28,20),(34,26),(24,55)]); [g.d.arc([(x-14)*Z,(y)*Z,(x+14)*Z,(y+60)*Z],182,300,fill=255,width=int(4*Z)) for x,y in((44,17),(55,27))]; g.poly([(13,40),(23,32),(22,38),(14,46)],0); g.box(3,55,61,58.4)
 def hollow(g): g.poly([(3,34),(17,34),(26,50),(38,50),(47,34),(61,34),(61,58),(3,58)]); g.poly([(32,8),(39.4,23),(24.6,23)]); g.disc(32,27.6,8.6)

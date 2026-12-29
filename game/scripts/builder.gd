@@ -29,6 +29,7 @@ const DEN := [
 	["crafthall", "Craft hall", KEY_I, "Click near the refuge. Ten people make 45 supplies a day here. It is the loudest thing you can build, so keep it off the red sand."],
 	["cellar", "Cellar", KEY_P, "Click near the refuge. Room for 400 more supplies and 150 spice, in jars under the sand."],
 	["shadenet", "Shade net", KEY_N, "Click near the refuge. Halves the noise of everything within the ring, and keeps tents standing in a storm."],
+	["convoy", "Convoy", KEY_U, "Send people to your city with spice, and have them bring home what you need."],
 	["gather", "Send a party", KEY_O, "Click one of the marked places. Six people walk there and bring back what they can carry. On open sand the worm can come for them."],
 	["clear", "Clear", KEY_X, "Drag to take things down. Half of their supplies come back. The hearth stays."]]
 var den: Refuge # the place on screen, if it is a refuge
@@ -162,6 +163,7 @@ func _facts() -> void:
 	var falls := s.used > s.made + 0.5; facts.store_head.text = "Falling %s a day" % _big(s.used - s.made) if falls else "Water in store"; facts.store_head.add_theme_color_override("font_color", SPICE if falls else DIM); ebb.visible = false; if dial: dial.queue_redraw()
 	facts.worm_head.text = "The worm" if w != "" or s.circling else "Noise"; facts.worm.text = "Coming, %d s" % ceili(s.worm_due()) if w == "hunt" else "Here" if w == "strike" else "Circling the rock" if s.circling else "Turning away" if w == "leave" else "Lying still" if s.hushed else "%.1f of %.1f" % [s.loud, s.bears()]; facts.worm.add_theme_color_override("font_color", RED if w in ["hunt", "strike"] else SPICE if s.loud > s.bears() else SAND)
 	var out := s.away(); facts.people_head.text = "People, %d of them out" % out if out else "People"; facts.money_head.text = "Supplies, room for %s" % _big(maxf(s.room, 400.0)); facts.spice.text = "%d of %d" % [int(s.stock), int(s.jars)]; facts.spice.add_theme_color_override("font_color", SPICE if s.sharing else SAND); facts.spice_head.text = "Spice, shared" if s.sharing else "Spice"
+	if cells.has("convoy"): cells.convoy.modulate.a = 1.0 if s.can_convoy(Convoy.LEAST) == "" or s.convoys() > 0 else 0.45
 	if cells.has("gather"): cells.gather.modulate.a = 1.0 if s.finds.any(func(f): return s.can_gather(f.id) == "") else 0.45
 	threat.anchor_right = 1.0 if w != "" else s.stir; threat.color = RED if s.stir > 0.65 or w != "" else SPICE; facts.worm_mark.modulate = Color(SAND, 0.72).lerp(threat.color, smoothstep(0.25, 0.7, s.stir)); for t in cells: if Refuge.PIECES.has(t): cells[t].modulate.a = 1.0 if s.money >= Refuge.PIECES[t].cost else 0.45
 	if hush_ and (not hush_.has_meta("on") or hush_.get_meta("on") != s.hushed): hush_.set_meta("on", s.hushed); hush_.text = "Back to work" if s.hushed else "Lie still"; _dress(hush_, s.hushed, Vector2(4, 5))
@@ -272,6 +274,7 @@ func about_find(f: Dictionary) -> String:
 	var can: float = minf(kind.each * Refuge.CREW, f.left); var days: float = long / Refuge.WALK * (2.0 + Refuge.LADEN * 0.5) / Sim.DAY + can / (kind.fast * Refuge.CREW); var why := den.can_gather(f.id)
 	return "%s, about %d %s. A party brings back %d and is gone for about %s. %s%s" % [{spice = "Spice in the sand", wreck = "A wreck", hollow = "A dew hollow"}[f.kind], roundi(f.left), {spice = "of it", wreck = "supplies", hollow = "water"}[f.kind], roundi(can), Sim.spell(roundi(days * Sim.DAY)), "It lies on open sand, where the worm can come." if den.on_sand(f) else "The rock keeps the worm away.", "" if why == "" or guest else "  " + why]
 func about_party(p: Dictionary) -> String:
+	if p.kind == "convoy": return "A convoy of %d%s. %s%s.%s" % [p.n, " and %d newcomers" % p.guests if p.guests else "", "Lying still" if den.hushed else "Bound for %s" % main.realm.rules.cities[main.realm.home()].name if p.state == Refuge.OUT else "Coming home", ", hauling %d" % roundi(p.load) if p.load >= 1.0 else "", "  The worm can hear them." if den.tread(p) > 0.0 else "  The worm can't hear them."]
 	var what: String = {spice = "spice", wreck = "supplies", hollow = "water"}[p.kind]; var doing: String = "Lying still" if den.hushed else "On the way to %s" % Refuge.FINDS[p.kind].called if p.state == Refuge.OUT else "On the way home" if p.state == Refuge.BACK else "They have all they can carry and wait for your word" if den.full(p) else "At work"
 	return "%d people. %s%s. They carry %d of %d %s.%s" % [p.n, doing, ", stepping softly" if p.soft and p.state != Refuge.AT_IT else "", roundi(p.load), roundi(den.bears_away(p)), what, "  The worm can hear them." if den.tread(p) > 0.0 else "  The worm can't hear them."]
 ## The find or the party under a point on the screen, 0 for none.
@@ -352,6 +355,7 @@ func hold(t: String) -> void:
 	if guest and t != "": return
 	if t != "" and den and (not den.opened(t) or not cells.has(t)): var n := range(Refuge.STEPS.size()).filter(func(i): return t in Refuge.STEPS[i].opens); tip.text = "Light the hearth first." if not den.lit() else "There is only one hearth." if t == "hearth" else "%s opens when your refuge is a %s.  (M shows your milestones)" % [Refuge.called(t), Refuge.STEPS[n[0]].name.to_lower()]; _tips(true); return
 	if t != "" and not den and not Stages.opened(main.sim.stage, t): tip.text = "%s opens when your city is a%s %s.  (M shows your milestones)" % [tools().filter(func(q): return q[0] == t)[0][1], "n" if Stages.LIST[Stages.opens_at(t)].name[0] in "AO" else "", Stages.LIST[Stages.opens_at(t)].name]; _tips(true); return
+	if t == "convoy": put_down(); main.trail.toggle(); return
 	if miles.how != "": miles.shut()
 	tool = "" if t == tool else t; chosen = 0; chosen_rig = 0; chosen_field = 0; chosen_find = 0; chosen_party = 0; over_find = 0; spot_at.x = -1; from = Vector2i(-1, -1); _show([], Color.TRANSPARENT); _paint(); said = ""; if tool in DESERT: _to_desert()
 	if tool == "gather": _to_finds()

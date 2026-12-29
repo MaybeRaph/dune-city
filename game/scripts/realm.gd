@@ -48,7 +48,7 @@ func pace_is(i: int, who: int) -> void:
 	if shared and who != me: tell("%s %s." % [player(who), "paused the game" if i == 0 else "started the game again" if was == 0 else "set the speed to %s" % ["", "normal", "three times", "eight times"][i]])
 func run(dt: float) -> void:
 	if not keep_pace: for j in sims: if mine(j) and sims[j].speed != pace and (j == cur or shared): set_pace(sims[j].speed); break
-	left = minf(left + dt * Sim.RATE * Sim.SPEEDS[pace] + (drift * dt if pace else 0.0), 6.0); rules.waits = not decides()
+	left = minf(left + dt * Sim.RATE * Sim.SPEEDS[pace] + (drift * dt if pace else 0.0), 6.0); rules.waits = not decides(); rules.resting.clear(); for p in rules.players.size(): if not online(p): rules.resting[p] = true
 	if pace: sky = fposmod(sky + dt / (long * 60.0) + sky_off * minf(dt, 1.0), 1.0); sky_off *= 1.0 - minf(dt, 1.0)
 	if decides():
 		rules.closed.clear(); for j in rules.cities.size(): if rules.cities[j].who >= 0 and (sims[j].storm() if sims.has(j) else online(rules.cities[j].who) and sums.get(j, {}).get("storm", false)): rules.closed[j] = true
@@ -66,7 +66,7 @@ func run(dt: float) -> void:
 			for c in sims[j].cry: if j != cur or c.level < 2: tell(c.text, c.level, [["Show me", _look.bind(c.text, j)]] if j != cur and c.level else [], 25.0 if c.level else 14.0); if c.level == 2 and pace > 1 and not keep_pace: set_pace(1)
 			sims[j].cry.clear()
 	if not hinted and Expedition.ready_for(self) and sims[home()].can_found() == "": hinted = true; var t := "Your Citadel can now send people into the deep desert."; tell(t, 0, [["Choose a place", func() -> void: hush(t); plan.call()], ["Later", func() -> void: hush(t)]], 90.0)
-	_unload(); _again()
+	_unload(); _again(); _convoys(dt)
 func _look(text: String, j: int) -> void: hush(text); show.call(j)
 ## Which of a friend's cities this computer looks at.
 func follow(j: int, on: bool) -> void:
@@ -160,13 +160,50 @@ func _unload() -> void:
 		if not mine(j) or not sims.has(j): continue
 		for m in rules.mail[j].duplicate():
 			if m.n <= sims[j].got: continue
-			sims[j].order({do = "unload", who = 0, n = m.n, spice = m.load.spice, water = m.load.water, money = m.load.money, fresh = m.load.fresh}); tell("%s brought %s to %s." % ["A freighter from " + rules.cities[m.from].name, goods(m.load), rules.cities[j].name]); if link: link.soon[j] = true
+			if sims[j] is Refuge:
+				var l: Dictionary = m.load; sims[j].order({do = "arrive", who = 0, n = m.n, id = l.get("convoy", 0), crew = l.get("n", 0), guests = l.get("guests", 0), spice = l.get("spice", 0.0), supplies = l.get("supplies", 0.0), water = l.get("water", 0.0)}); if link: link.soon[j] = true
+				if l.get("n", 0) == 0: tell(l.get("last", "Nobody came back from your convoy."), 2, [], 40.0)
+				else: tell("Your convoy is back at the edge of %s." % rules.cities[j].land, 0, [["Show me", show.bind(j)]] if j != cur else [])
+				continue
+			sims[j].order({do = "unload", who = 0, n = m.n, spice = m.load.spice, water = m.load.water, money = m.load.money, fresh = m.load.fresh}); tell("Your convoy has reached %s. Its %d spice sold for %s money." % [rules.cities[j].name, m.load.sold, Builder._big(m.load.money)] if m.load.has("sold") else "%s brought %s to %s." % ["A freighter from " + rules.cities[m.from].name, goods(m.load), rules.cities[j].name]); if link: link.soon[j] = true
 		if decides(): rules.got(j, sims[j].got)
 ## Freighters that keep running the same load leave again once the city can spare it: water only while a day's worth stays behind.
 func _again() -> void:
 	for s in rules.ships:
 		if s.who != me or s.busy or s.again.is_empty() or waiting.has(s.id) or not sims.has(s.home): continue
 		var c: Sim = sims[s.home]; var a: Dictionary = s.again; if not c.storm() and c.stock >= a.spice and (a.water == 0 or c.water + c.barrels - a.water >= c.used) and c.money >= a.money: send(s.home, a.to, a, true)
+## Convoys between a refuge and its city: hand them to the planet when they leave, load them in the city, and pass on what they call out.
+var heard := {}; var loaded := {}; var t_convoy := 0.0
+func _convoys(dt: float) -> void:
+	t_convoy -= dt; var again := t_convoy <= 0.0; if again: t_convoy = 3.0 # a guest asks once more if the host has not taken it on
+	for j in sims:
+		if not mine(j) or not sims[j] is Refuge: continue
+		for a: Dictionary in sims[j].abroad:
+			if Convoy.known(rules, j, a.id) or not (decides() or again or not heard.has(a.id)): continue
+			var o: Dictionary = a.duplicate(true); o.merge({do = "convoy", who = me, from = j, to = home()}); heard[a.id] = heard.get(a.id, 0)
+			if decides(): rules.order(o)
+			else: link.tell(o); link.soon[j] = true
+	for c: Dictionary in rules.convoys:
+		if c.who != me: continue
+		if not heard.has(c.id): heard[c.id] = c.said.n # an opened world: what they said last time is old
+		if c.said.n > heard[c.id]: heard[c.id] = c.said.n; _calls(c)
+		if c.state != "there" or not sims.has(c.to) or sims[c.to].got < c.paid or loaded.has(c.id) and not (again and not decides()): continue
+		if not loaded.has(c.id): var g: Dictionary = sims[c.to].can_supply(c.want); var o := g.duplicate(); o.merge({do = "supply", who = 0}); loaded[c.id] = g if sims[c.to].order(o) else {}; if link: link.soon[c.to] = true
+		var back := {do = "turn", who = me, id = c.id, got = loaded[c.id]}
+		if decides(): rules.order(back)
+		else: link.tell(back)
+	if rules.convoys.is_empty() and loaded.size(): loaded.clear()
+func _calls(c: Dictionary) -> void:
+	if c.state != "ask": tell(c.said.text, c.said.level, [], 25.0 if c.said.level else 14.0)
+	elif pace > 1 and not keep_pace: set_pace(1) # the question itself stands on the screen (Trail)
+## The first of this player's convoys that waits for a word, or an empty one.
+func asking() -> Dictionary:
+	for c in rules.convoys: if c.who == me and c.state == "ask": return c
+	return {}
+func answer(id: int, how: String) -> void:
+	var o := {do = "answer", who = me, id = id, how = how}
+	if decides(): rules.order(o)
+	else: link.tell(o)
 ## Ask the player of another city for something. They get a message with a button that sends it.
 func ask(to: int, j: int, l: Dictionary) -> void:
 	if link: link.tell({do = "ask", to = to, from = j, load = l}); tell("You asked %s for %s." % [player(rules.cities[to].who), goods(l)])
@@ -184,5 +221,5 @@ func take_rules(d: Dictionary) -> void:
 	if leaving >= 0 and not rules.trek_of(me).is_empty(): leaving = -1
 func take_tick(t: int, p: int) -> void:
 	var d := t - rules.tick; if p != pace: pace = p; for j in sims: sims[j].speed = p
-	if absi(d) > 40: rules.tick = t; for s in rules.ships + rules.treks: if s.get("busy", true): s.t += d
+	if absi(d) > 40: rules.tick = t; for s in rules.ships + rules.treks + rules.convoys.filter(func(c): return c.state == "go"): if s.get("busy", true): s.t += d
 	drift = clampf(d * 0.4, -3.0, 3.0) if absi(d) <= 40 else 0.0

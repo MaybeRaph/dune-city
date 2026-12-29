@@ -2,16 +2,18 @@ class_name GatherView
 ## Draws what lies in the land round a refuge, and the people who go out for it on foot. It only reads the rules (Refuge): spice and dew are part of the ground
 ## (ground.gdshader), wrecks are the machines' own models half under the sand, and a party walks in file.
 const ACROSS := 2.3 # metres between two people in file
+const ROOM := 48   # people of one kind that can be out at once
 const STRIDE := 1.9 # metres for two steps
-var view: DesertView; var main: Node; var mms: Array[MultiMesh] = []; var folk: Array[MultiMeshInstance3D] = []; var seen := {}; var wrecks := {}; var there := {}; var was_n := 0
+var view: DesertView; var main: Node; var mms: Array[MultiMesh] = []; var folk: Array[MultiMeshInstance3D] = []; var seen := {}; var wrecks := {}; var sleds := {}; var there := {}; var was_n := 0
 func _init(v: DesertView) -> void: view = v; main = v.main
 func _make() -> void:
 	var mesh: Dictionary = main._models("people"); var mat: ShaderMaterial = main.shader("people"); mat.set_shader_parameter("party", true)
 	for k in 2:
-		var mm: MultiMesh = main._crowd_mm(mesh["%s_lod0" % ["cloak", "robe"][k]], 24); var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; mi.material_override = mat; mi.custom_aabb = AABB(Vector3(-900, -30, -900), Vector3(1800, 220, 1800)); mi.visibility_range_end = 1500.0; main.land.add_child(mi); mms.append(mm); folk.append(mi)
+		var mm: MultiMesh = main._crowd_mm(mesh["%s_lod0" % ["cloak", "robe"][k]], ROOM); var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; mi.material_override = mat; mi.custom_aabb = AABB(Vector3(-900, -30, -900), Vector3(1800, 220, 1800)); mi.visibility_range_end = 1500.0; main.land.add_child(mi); mms.append(mm); folk.append(mi)
 func reset() -> void:
 	for id in wrecks: _free(id)
-	wrecks.clear(); seen.clear(); there.clear(); for mm in mms: mm.visible_instance_count = 0
+	for id in sleds: for l in sleds[id]: for n in l: n.queue_free()
+	sleds.clear(); wrecks.clear(); seen.clear(); there.clear(); for mm in mms: mm.visible_instance_count = 0
 	for m in main.soil: m.set_shader_parameter("damp_n", 0)
 	was_n = 0
 func _free(id: int) -> void: for part in wrecks[id]: for n in part: n.queue_free()
@@ -43,7 +45,7 @@ func frame(dt: float, s: Refuge, fresh: bool, part: float, pace: float) -> void:
 		live[p.id] = 1; if not seen.has(p.id): seen[p.id] = {trail = [], dir = p.dir, gone = 0.0, n = p.n, walk = 0.0}
 		var u: Dictionary = seen[p.id]; var q := view._slide(u, p.x, p.z, fresh, part); var old: Vector2 = u.get("at", q); var go := q.distance_to(old); u.at = q; u.gone += go; var walks := clampf(go / maxf(dt, 0.0001) / 2.0, 0.0, 1.0) if dt > 0.0 else 0.0
 		if p.state != Refuge.AT_IT and go > 0.01: u.dir = view._aim(u.dir, (q - old).angle(), 1.0 - exp(-dt * 3.0 * maxf(pace, 0.4)))
-		if u.trail.is_empty() or u.trail[0].distance_to(q) > 1.2: u.trail.push_front(q); if u.trail.size() > 16: u.trail.pop_back()
+		if u.trail.is_empty() or u.trail[0].distance_to(q) > 1.2: u.trail.push_front(q); if u.trail.size() > (64 if p.kind == "convoy" else 16): u.trail.pop_back()
 		u.pos = Vector3(q.x, main.land_y(q.x, q.y), q.y); u.walk = move_toward(u.walk, walks, dt * 3.0)
 		if p.state != Refuge.OUT and p.state != Refuge.BACK or s.hushed: u.walk = 0.0
 		if p.state == Refuge.AT_IT and not s.hushed and dt > 0.0 and p.kind != "hollow" and not s.full(p) and randf() < dt * pace * 1.6: var a := randf() * TAU; view._puff(u.pos + Vector3(cos(a) * 6.0, 0.4, sin(a) * 6.0), 1.4, 6.0, 3.0, Vector3(1.0, 0.7, -1.6), 0.5)
@@ -52,16 +54,33 @@ func frame(dt: float, s: Refuge, fresh: bool, part: float, pace: float) -> void:
 			if p.state == Refuge.AT_IT: # round what they found, bent over it
 				var a: float = i * TAU / Refuge.CREW + side + 0.12 * sin(main.film_clock * 0.21 + i * 1.7); var r := 3.4 + 3.4 * side; c = q + Vector2(cos(a), sin(a)) * r; face = a + PI; low = 0.80 + 0.14 * sin(main.film_clock * (1.1 + side) + i * 2.1) if not s.hushed else 0.45
 			else:
-				var want: float = i * ACROSS * (0.85 + 0.3 * side); var from: Vector2 = q
+				var want: float = (ConvoyView.person(i) if p.kind == "convoy" else i * ACROSS) + ACROSS * (0.3 * side - 0.15) * minf(i, 1.0); var from: Vector2 = q
 				for w: Vector2 in u.trail:
 					var d := from.distance_to(w); if d >= want: c = from.move_toward(w, want); want = -1.0; break
 					want -= d; from = w; c = w
 				if want > 0.0: c = from - Vector2(cos(u.dir), sin(u.dir)) * want
 				c += Vector2(-sin(u.dir), cos(u.dir)) * (side - 0.5) * 1.5; if s.hushed: low = 0.35
-			var k: int = (i + p.id) % 2; var b := Basis(Vector3.UP, PI / 2 - face) * Basis.from_scale(Vector3(1.0, low, 1.0)); var t := Transform3D(b, Vector3(c.x, 0, c.y)); if at[k] >= 24: continue
+			var k: int = (i + p.id) % 2; var b := Basis(Vector3.UP, PI / 2 - face) * Basis.from_scale(Vector3(1.0, low, 1.0)); var t := Transform3D(b, Vector3(c.x, 0, c.y)); if at[k] >= ROOM: continue
 			mms[k].set_instance_transform(at[k], t); mms[k].set_instance_custom_data(at[k], Color(side, fposmod(u.gone / STRIDE + side, 1.0), step, 0.15 + 0.3 * side)); at[k] += 1
+		if p.kind == "convoy": _haul(p, u, q)
+	for id in sleds.keys(): if not live.has(id): for l in sleds[id]: for n in l: n.queue_free()
+	for id in sleds.keys(): if not live.has(id): sleds.erase(id)
 	for k in 2: mms[k].visible_instance_count = at[k]
 	for id in seen.keys(): if not live.has(id): seen.erase(id)
+## A point so many metres back along the way a party has come.
+static func _behind(u: Dictionary, q: Vector2, want: float) -> Vector2:
+	var from := q
+	for w: Vector2 in u.trail:
+		var d := from.distance_to(w); if d >= want: return from.move_toward(w, want)
+		want -= d; from = w
+	return from - Vector2(cos(u.dir), sin(u.dir)) * want
+## The sledges of a convoy, between those who pull them.
+func _haul(p: Dictionary, u: Dictionary, q: Vector2) -> void:
+	var l: Array = sleds.get_or_add(p.id, []); var n := ConvoyView.teams(p.n); while l.size() < n: l.append(view._make("sledge", 0.35 + 0.1 * (l.size() % 3)))
+	for j in l.size():
+		if j >= n: view._show(l[j], false); continue
+		var far := ConvoyView.sledge(j); var a := _behind(u, q, far - 1.5); var b := _behind(u, q, far + 1.5); var m := _behind(u, q, far); var f := Vector3(a.x, main.land_y(a.x, a.y), a.y) - Vector3(b.x, main.land_y(b.x, b.y), b.y); f = f.normalized() if f.length() > 0.1 else Vector3(cos(u.dir), 0, sin(u.dir)); var side := f.cross(Vector3.UP).normalized()
+		view._show(l[j], true, Transform3D(Basis(f, side.cross(f), side), Vector3(m.x, main.land_y(m.x, m.y), m.y)))
 ## An old machine that came down here long ago, or a ship that should never have tried.
 func _wreck(f: Dictionary) -> void:
 	var look := fmod(f.id * 0.377, 1.0); var big: bool = look > 0.45; var n: Array = view._make("carrier" if big else "flyer", 0.12 + 0.2 * look); var turn := Basis(Vector3.UP, look * 37.0) * Basis(Vector3.RIGHT, 0.34 if big else 0.42) * Basis(Vector3.BACK, 0.22 - 0.5 * fmod(look * 5.0, 1.0)); var y: float = main.land_y(f.x, f.z) - (1.5 if big else 0.6)

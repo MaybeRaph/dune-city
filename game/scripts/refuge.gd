@@ -21,9 +21,9 @@ const CALLED := {hearth = "hearth", veil = "veil tent", burrow = "burrow", rockh
 ## How a hiding place grows. Read in the same way as Stages.LIST.
 const STEPS := [
 	{name = "Hiding place", people = 0, piece = "", land = 560.0, opens = ["hearth", "veil", "burrow", "dewsnare", "deepcistern", "crafthall", "shadenet"], news = []},
-	{name = "Refuge", people = 50, piece = "crafthall", land = 560.0, opens = ["stillhouse", "cellar"], news = ["Still houses: water used twice", "Cellars, and a second party in the sand"]},
-	{name = "Stronghold", people = 120, piece = "stillhouse", land = 560.0, opens = ["rockhall"], news = ["Rock halls, cut deep into the cliffs", "A third party. They come home by themselves"]},
-	{name = "Hidden city", people = 280, piece = "rockhall", land = 560.0, opens = [], news = ["The deep desert knows your name", "A fourth party"]}]
+	{name = "Refuge", people = 50, piece = "crafthall", land = 560.0, opens = ["stillhouse", "cellar", "convoy"], news = ["Still houses: water used twice", "Cellars, and a second party in the sand", "Convoys to your city, on foot"]},
+	{name = "Stronghold", people = 120, piece = "stillhouse", land = 560.0, opens = ["rockhall"], news = ["Rock halls, cut deep into the cliffs", "A third party. They come home by themselves", "A second convoy, and convoys that go again and again"]},
+	{name = "Hidden city", people = 280, piece = "rockhall", land = 560.0, opens = [], news = ["The deep desert knows your name", "A fourth party and a third convoy", "Convoys dig in for storms by themselves"]}]
 const PARTY := 24                # people who set out
 const PRICE := {money = 12000, water = 200} # and what they take from the city
 const LOADED := 320.0            # the supplies that buys
@@ -59,6 +59,7 @@ const STIRS := 0.25              # how much of a day's noise out there wakes the
 const SWEPT := 1.6               # share of a party that a day of storm takes in the open
 const SHARED := 0.05             # spice one person gets a day when it is shared out
 const ZEST := 1.25               # and how much more they then get done
+const GATE := 300.0              # metres from the hearth where a convoy leaves this land, or comes into it
 const SN := N / 4                # squares of 16 m, on which the ways through the land are found
 enum {OUT, AT_IT, BACK}
 
@@ -77,6 +78,8 @@ var taken := 0                   # people the last storm took
 var cry: Array[Dictionary] = []  # {level, text}: what the player should hear wherever they are
 var finds: Array[Dictionary] = []   # {id, kind, x, z, left, full, born, ends}: what lies out there. The spice in store is `stock`, as in a city
 var parties: Array[Dictionary] = [] # {id, who, n, find, kind, load, x, z, dir, path, state, soft}: people out on foot. They keep their beds, so they count in `people`
+var abroad: Array[Dictionary] = []  # {id, n, spice, thumpers, way, want, wise, seed}: convoys beyond this land (Convoy). Their people keep their beds too
+var standing := {}               # the convoy that sets out again by itself, as it was ordered, empty for none
 var find_at := 0                 # when the next thing turns up
 var sharing := false             # spice goes into the food
 var prey := 0                    # the party the worm goes for, 0 when it wants a piece or nothing
@@ -86,7 +89,7 @@ var jars := 0.0                  # and spice
 func bare() -> Sim: var s := Refuge.new(PackedFloat32Array(), 0, 0.0); s.open_sand = open_sand; s.back = back; s.cliff = cliff; return s
 func steps() -> Array: return STEPS
 func pieces() -> Dictionary: return PIECES
-func opened(tool: String) -> bool: return tool in ["clear", "gather"] or range(stage + 1).any(func(i): return tool in STEPS[i].opens)
+func opened(tool: String) -> bool: return tool in ["clear", "gather"] or lit() and tool == "convoy" and not abroad.is_empty() or range(stage + 1).any(func(i): return tool in STEPS[i].opens)
 func _init(heights: PackedFloat32Array, hn: int, hsize: float) -> void:
 	super(heights, hn, hsize); sands.wake = 1.0; dry_at = 1 << 40; storm_at = 1 << 40; money = LOADED; water = PRICE.water
 	if hn: _survey(heights, hn, hsize)
@@ -128,6 +131,9 @@ func _order(c: Dictionary) -> int:
 		"clear": return _clear(c)
 		"hush": hushed = bool(c.on); map_changed = true; _count_noise(); return 1
 		"gather": return _gather(c)
+		"convoy": return _convoy(c)
+		"arrive": return _arrive(c)
+		"standing": standing = {}; return 1
 		"home": return _call_home(int(c.get("party", 0)))
 		"soft":
 			var p := party(int(c.get("party", 0))); if p.is_empty(): return 0
@@ -243,7 +249,10 @@ func outside() -> bool: return not (hushed or circling > 0 or storm() or sands.w
 
 # ---- gathering ----
 func away() -> int:
-	var n := 0; for p in parties: n += p.n
+	var n := travelling(); for p in parties: n += p.n
+	return n
+func travelling() -> int:
+	var n := 0; for a in abroad: n += a.n
 	return n
 func party(id: int) -> Dictionary:
 	for p in parties: if p.id == id: return p
@@ -256,13 +265,13 @@ func hearth() -> Dictionary:
 	return {}
 func cellar() -> float: return jars
 func most_parties() -> int: return stage + 1
-func bears_away(p: Dictionary) -> float: return FINDS[p.kind].each * p.n # what a party can carry
+func bears_away(p: Dictionary) -> float: return Convoy.CARRY * p.n if p.kind == "convoy" else FINDS[p.kind].each * p.n # what a party can carry
 ## Why nobody can be sent there now, "" if they can.
 func can_gather(id: int) -> String:
 	if not lit(): return "Light the hearth first."
 	if find(id).is_empty(): return "The sand has covered it."
 	if parties.any(func(p): return p.find == id and p.state != BACK): return "A party is there already."
-	if parties.size() >= most_parties(): return "All your parties are out. " + ("The next milestone allows another." if stage < STEPS.size() - 1 else "Wait until one is back.")
+	if parties.filter(func(p): return p.kind != "convoy").size() >= most_parties(): return "All your parties are out. " + ("The next milestone allows another." if stage < STEPS.size() - 1 else "Wait until one is back.")
 	if people - away() < CREW + STAY: return "It takes %d people, and too few would be left here." % CREW
 	if storm(): return "Nobody can go out in this storm."
 	if hushed: return "Everyone lies still."
@@ -272,11 +281,55 @@ func _gather(c: Dictionary) -> int:
 	var way := trail(Vector2(f.x, f.z)); if way.is_empty(): return 0
 	way.reverse(); way.append(Vector2(f.x, f.z)); var a := way[0]; way.remove_at(0); var id := next_id; next_id += 1
 	parties.append({id = id, who = c.get("who", 0), n = CREW, find = f.id, kind = f.kind, load = 0.0, x = a.x, z = a.y, dir = (way[0] - a).angle(), path = way, state = OUT, soft = false}); return id
+func most_convoys() -> int: return stage
+func convoys() -> int: return abroad.size() + parties.filter(func(p): return p.kind == "convoy" and p.state == OUT).size()
+## Why no convoy of n people with this much spice can leave now, "" if it can.
+func can_convoy(n: int, spice := 0, thumpers := 0) -> String:
+	if not lit(): return "Light the hearth first."
+	if stage < 1: return "Convoys come with the next milestone."
+	if convoys() >= most_convoys(): return "Your convoy is still on its way." if stage == 1 else "All your convoys are on their way."
+	if people - away() < n + STAY: return "It takes %d people, and too few would be left here." % n
+	if spice > stock: return "There is not that much spice in store."
+	if thumpers * Convoy.DRUM > money: return "A thumper takes %d supplies. You have %d." % [Convoy.DRUM, int(money)]
+	if storm(): return "Nobody can go out in this storm."
+	if hushed: return "Everyone lies still."
+	return ""
+## {n, spice, thumpers, way, want: {supplies, water, people}, again}: people set out for the city.
+func _convoy(c: Dictionary) -> int:
+	if not c.get("want") is Dictionary: return 0
+	var n := clampi(int(c.get("n", 0)), Convoy.LEAST, Convoy.MOST); var spice := clampi(int(c.get("spice", 0)), 0, Convoy.hauls(n)); var drums := clampi(int(c.get("thumpers", 0)), 0, Convoy.DRUMS); if can_convoy(n, spice, drums) != "": return 0
+	_ways(); if gate < 0: return 0
+	var way := trail(_mid(gate)); way.reverse(); way.append(_mid(gate)); var a := way[0]; way.remove_at(0); var id := next_id; next_id += 1; stock -= spice; money -= drums * Convoy.DRUM
+	standing = {n = n, spice = spice, thumpers = drums, way = int(c.way), want = c.want.duplicate(), who = c.get("who", 0)} if c.get("again", false) and stage >= 2 else {} if c.has("again") else standing
+	parties.append({id = id, who = c.get("who", 0), n = n, find = 0, kind = "convoy", load = float(spice), goods = {spice = spice}, thumpers = drums, guests = 0, way = int(c.way), want = c.want.duplicate(), x = a.x, z = a.y, dir = (way[0] - a).angle(), path = way, state = OUT, soft = false}); return id
+## It has left this land. Whoever looks after the planet takes it from here.
+func _off(p: Dictionary) -> void:
+	parties.erase(p); if prey == p.id: _lost_prey("Your convoy is out of its reach, and the worm turns away.")
+	abroad.append({id = p.id, n = p.n, spice = roundi(p.load), thumpers = p.get("thumpers", 0), way = p.way, want = p.want, wise = stage, seed = chance.randi() & 0x7fffffff})
+## A convoy is back at the edge of this land, or word that nobody is left: {n, id, crew, guests, spice, supplies, water}. n: which delivery this is.
+func _arrive(c: Dictionary) -> int:
+	if c.n <= got: return 0
+	got = c.n; for a: Dictionary in abroad.duplicate():
+		if a.id != c.id: continue
+		abroad.erase(a); lose(mini(maxi(a.n - int(c.crew), 0), maxi(people - STAY, 0)))
+	if c.crew <= 0: return 1
+	_ways(); var goods := {spice = c.spice, supplies = c.supplies, water = c.water}; var p := {id = c.id, who = c.get("who", 0), n = int(c.crew), find = 0, kind = "convoy", load = float(c.spice + c.supplies + c.water), goods = goods, guests = int(c.guests), way = 0, want = {}, x = 0.0, z = 0.0, dir = 0.0, path = PackedVector2Array(), state = BACK, soft = false}
+	if gate >= 0: var g := _mid(gate); p.x = g.x; p.z = g.y; p.path = trail(g); if p.path.size(): p.dir = (p.path[0] - g).angle()
+	parties.append(p); return 1
+## What a convoy brings goes into store, as far as there is room, and whoever came along looks for a bed.
+func _unpack(p: Dictionary) -> void:
+	var all := 0.0; for q in p.goods: all += p.goods[q]
+	var part: float = p.load / all if all > 0.0 else 0.0; var in_ := {}; var lost := 0.0
+	for q in [["spice", jars - stock], ["supplies", room - money], ["water", holds - water]]: var had: float = p.goods.get(q[0], 0.0) * part; in_[q[0]] = clampf(q[1], 0.0, had); lost += had - in_[q[0]]
+	stock += in_.spice; money += in_.supplies; water += in_.water; if p.guests > 0: _move(p.guests)
+	var words := []; for q in [["spice", "%d spice"], ["supplies", "%d supplies"], ["water", "%d water"]]: if in_[q[0]] >= 0.5: words.append(q[1] % roundi(in_[q[0]]))
+	if p.guests > 0: words.append("%d newcomers" % p.guests if p.guests > 1 else "one newcomer")
+	_say(1 if lost >= 0.5 else 0, "Your convoy is home%s.%s" % [" with " + (words[0] if words.size() == 1 else ", ".join(words.slice(0, -1)) + " and " + words[-1]) if words.size() else ", with empty hands", " There was no room for %d of what it hauled." % roundi(lost) if lost >= 0.5 else ""])
 func _call_home(id: int) -> int:
 	var p := party(id); if p.is_empty() or p.state == BACK: return 0
 	p.path = trail(Vector2(p.x, p.z)); p.state = BACK; return 1
 ## Where a party can walk: squares without much steep rock, each with the next one on the way to the hearth. The same for every copy, as it depends only on the land and the hearth.
-var ways := PackedInt32Array(); var ways_to := -1; var shut := PackedByteArray()
+var ways := PackedInt32Array(); var gate := -1; var ways_to := -1; var shut := PackedByteArray()
 func _ways() -> void:
 	var h := hearth(); if h.is_empty() or ways_to == h.id and ways.size(): return
 	ways_to = h.id
@@ -286,9 +339,10 @@ func _ways() -> void:
 			for i in SN:
 				var n := 0; for q in 16: n += cliff[(j * 4 + (q >> 2)) * N + i * 4 + (q & 3)]
 				shut[j * SN + i] = 1 if n >= 3 or i < 2 or j < 2 or i >= SN - 2 or j >= SN - 2 else 0
-	ways = PackedInt32Array(); ways.resize(SN * SN); ways.fill(-2); var from: int = (h.z + h.d / 2) / 4 * SN + (h.x + h.w / 2) / 4; ways[from] = -1; var go := PackedInt32Array([from]); var at := 0
+	ways = PackedInt32Array(); ways.resize(SN * SN); ways.fill(-2); var from: int = (h.z + h.d / 2) / 4 * SN + (h.x + h.w / 2) / 4; ways[from] = -1; var go := PackedInt32Array([from]); var at := 0; gate = -1
 	while at < go.size():
 		var k := go[at]; at += 1
+		if gate < 0 and _mid(k).distance_to(_mid(from)) >= GATE: gate = k
 		for s in [1, -1, SN, -SN]: var m: int = k + s; if ways[m] == -2 and not shut[m]: ways[m] = k; go.append(m)
 		for s in [[1, SN], [1, -SN], [-1, SN], [-1, -SN]]: var m: int = k + s[0] + s[1]; if m >= 0 and m < SN * SN and ways[m] == -2 and not shut[m] and not shut[k + s[0]] and not shut[k + s[1]]: ways[m] = k; go.append(m)
 static func _square(p: Vector2) -> int: return clampi(int((p.y + HALF) / CELL / 4), 0, SN - 1) * SN + clampi(int((p.x + HALF) / CELL / 4), 0, SN - 1)
@@ -316,7 +370,7 @@ func full(p: Dictionary) -> bool: return p.load >= bears_away(p) - 0.01 or p.sta
 func tread(p: Dictionary) -> float:
 	if hushed or not on_sand(p): return 0.0
 	if p.state == AT_IT: return 0.0 if full(p) else FINDS[p.kind].noise
-	return 0.0 if p.soft else TREAD
+	return 0.0 if p.soft else TREAD * maxf(p.n / 12.0, 1.0)
 func _turns_up() -> void:
 	find_at = tick + chance.randi_range(DAY * 8 / 10, DAY * 22 / 10); if finds.size() >= 3 + stage: return
 	_uncover(["spice", "spice", "wreck", "hollow", "hollow"][chance.randi_range(0, 4)])
@@ -341,10 +395,12 @@ func _parties_step() -> void:
 			if d > pace: at = at.move_toward(p.path[0], pace); pace = 0.0
 			else: at = p.path[0]; pace -= d; p.path.remove_at(0)
 		p.x = at.x; p.z = at.y
-		if p.path.is_empty() and p.state == OUT: p.state = AT_IT
+		if p.path.is_empty() and p.state == OUT and p.kind == "convoy": _off(p)
+		elif p.path.is_empty() and p.state == OUT: p.state = AT_IT
 		elif p.path.is_empty(): _unload(p)
 func _unload(p: Dictionary) -> void:
 	parties.erase(p); if prey == p.id: _lost_prey("Your people have reached the refuge, and the worm turns away.")
+	if p.kind == "convoy": _unpack(p); return
 	if p.load < 0.5: return
 	var had: float = p.load; var kept := had
 	match p.kind:
@@ -370,12 +426,14 @@ func _parties_pulse(part: float) -> void:
 		var k := mini(over, p.n); p.n -= k; over -= k
 		if p.n <= 0: parties.erase(p) # whoever left the refuge for good or was lost at home may have been one of them
 	if finds.is_empty() or tick >= find_at: _turns_up()
-	if sharing: stock = maxf(stock - people * SHARED * part, 0.0)
+	if not standing.is_empty() and stage >= 2 and convoys() == 0 and stir < 0.5 and sands.worm.is_empty() and storm_at - tick > DAY and standing.spice <= stock and standing.thumpers * Convoy.DRUM <= money: var o := standing.duplicate(true); o.do = "convoy"; _convoy(o)
+	if sharing: stock = maxf(stock - (people - travelling()) * SHARED * part, 0.0)
 	if sharing and stock <= 0.0: sharing = false; _say(0, "There is no spice left to share out.")
 ## People of a party who don't come back.
 func _shrink(p: Dictionary, n: float, storm_ := false) -> void:
 	owed_out += n; var k := mini(int(owed_out), p.n); owed_out -= int(owed_out); if k == 0: return
-	k = mini(k, maxi(people - STAY, 0)); p.n -= k; lose(k)
+	k = mini(k, maxi(people - STAY, 0)); if p.get("guests", 0): p.guests = p.guests * (p.n - k) / p.n
+	p.n -= k; lose(k)
 	if storm_: taken_out += k
 	p.load = minf(p.load, bears_away(p)); if p.n <= 0: parties.erase(p)
 var owed_out := 0.0; var taken_out := 0
@@ -401,7 +459,7 @@ func _pulse() -> void:
 		if p.has("water"): caught += p.water * h.open * clampf(float(hands) / maxf(jobs, 1.0), 0.0, 1.0)
 		if p.has("saves"): saved += p.saves
 		if p.has("makes"): craft += p.makes
-	usual = caught * gift.air; made = 0.0 if hushed else usual * (0.4 if storm() else 1.0); used = maxf(people - minf(saved, people) * 0.5 * (0.0 if hushed else 1.0), 0.0); steady = craft * staff * gift.work * (ZEST if sharing else 1.0) - people * EATS
+	usual = caught * gift.air; made = 0.0 if hushed else usual * (0.4 if storm() else 1.0); var there := people - travelling(); used = maxf(there - minf(saved, there) * 0.5 * (0.0 if hushed else 1.0), 0.0); steady = craft * staff * gift.work * (ZEST if sharing else 1.0) - there * EATS
 	money = maxf(money + steady * part, 0.0) if steady < 0.0 else maxf(money, minf(money + steady * part, room)); water = minf(water + (made - used) * part, holds); short = 0.0
 	if water <= 0.0: water = 0.0; short = clampf(1.0 - made / maxf(used, 1.0), 0.0, 1.0)
 	thirsty = thirsty + PULSE if short > 0.02 else maxi(thirsty - PULSE * 3, 0)
@@ -413,7 +471,7 @@ func _pulse() -> void:
 	if thirsty > DAY / 4: going += people * short * 0.8 * part
 	elif money <= 0.0 and steady < 0.0: going += people * 0.10 * part
 	else: going = 0.0
-	_move(int(coming)); coming -= int(coming); _move(-mini(int(going), maxi(people - STAY, 0))); going -= int(going); _count_noise(); _rise()
+	_move(int(coming)); coming -= int(coming); _move(-mini(int(going), maxi(people - travelling() - STAY, 0))); going -= int(going); _count_noise(); _rise()
 	stir = clampf(stir + (((loud - bears()) / bears() * 0.55 if loud > bears() else -0.45) + afoot() * STIRS / gift.get("quiet", 1.0)) * part, 0.0, 1.0) if sands.worm.is_empty() else stir; sands.noise = stir
 	if stir >= 1.0 and sands.worm.is_empty() and tick >= sands.rest: _wakes()
 	past.append(people); if past.size() > DAY / PULSE: past.pop_front()
@@ -504,7 +562,8 @@ func _bite(at: Vector2) -> void:
 ## Of a party that is caught, one or two may get away, with nothing in their hands.
 func _bite_party(at: Vector2) -> void:
 	var p := party(prey); prey = 0; if p.is_empty() or Vector2(p.x, p.z).distance_to(at) > MAW: _say(0, "The worm broke through the sand and found nothing."); return
-	var got_away := chance.randi_range(0, 2); var n := mini(maxi(p.n - got_away, 1), maxi(people - STAY, 0)); p.n -= n; p.load = 0.0; lose(n); finds = finds.filter(func(f): return Vector2(f.x, f.z).distance_to(at) > MAW)
+	var got_away := chance.randi_range(0, 2); var n := mini(maxi(p.n - got_away, 1), maxi(people - STAY, 0)); if p.get("guests", 0): p.guests = p.guests * (p.n - n) / p.n
+	p.n -= n; p.load = 0.0; lose(n); finds = finds.filter(func(f): return Vector2(f.x, f.z).distance_to(at) > MAW)
 	if p.n <= 0: parties.erase(p)
 	else: _call_home(p.id)
 	_say(2, "The worm took %d of your people out in the sand, and all they carried." % n)
@@ -531,10 +590,11 @@ func news() -> Array:
 	if storm(): out.append([2 if exposed() else 1, "storm", "The storm is over the refuge, for %s more. %s" % [spell(wind_left()), "%d people have no shelter." % exposed() if exposed() else "Everyone is under cover."]])
 	elif storm_at - tick < DAY * 2: out.append([2 if exposed() and storm_at - tick < DAY else 1, "front", "A great storm comes in %s. %s" % [spell(storm_at - tick), "%d people have nowhere to shelter. Dig burrows." % exposed() if exposed() else "There is shelter for everyone."]] + ([{tool = "burrow"}] if exposed() else []))
 	var caught_out := parties.filter(func(p): return p.state != BACK)
-	if caught_out.size() and storm_at - tick < DAY * 3 / 2: out.append([2, "caught", "%d people are still out in the open%s." % [away(), ", in the storm" if storm() else " and the storm is near"], {home = caught_out[0].id, x = caught_out[0].x, z = caught_out[0].z}])
+	if caught_out.size() and storm_at - tick < DAY * 3 / 2: out.append([2, "caught", "%d people are still out in the open%s." % [away() - travelling(), ", in the storm" if storm() else " and the storm is near"], {home = caught_out[0].id, x = caught_out[0].x, z = caught_out[0].z}])
 	for p in parties: if p.state == AT_IT and full(p): out.append([1, "laden", "Your people have gathered all they can%s. They wait for your word." % ("" if p.load >= bears_away(p) - 0.01 else " there"), {home = p.id, x = p.x, z = p.z}]); break
 	if money >= room - 1.0 and steady > 0.0: out.append([0, "room", "There is no more room for supplies. %s" % ("Dig a cellar." if opened("cellar") else "Build something with them."), {tool = "cellar"} if opened("cellar") else {}])
 	if parties.is_empty() and finds.size() and can_gather(finds[0].id) == "": out.append([0, "finds", "%s near the refuge. Send a party for it." % ("Your people have seen %s" % FINDS[finds[-1].kind].called if finds.size() == 1 else "There are %d things to gather" % finds.size()), {tool = "gather"}])
+	if stage >= 1 and stock >= jars * 0.7 and can_convoy(Convoy.LEAST) == "": out.append([0, "haul", "The spice jars are filling up. A convoy could take spice to your city.", {tool = "convoy"}])
 	if hushed and w.is_empty(): out.append([1, "hush", "Everyone lies still. No water is caught and nothing is made.", {hush = false}])
 	elif stir > 0.55 and w.is_empty() and afoot() > 0.0 and loud <= bears(): out.append([1, "tremor", "The sand is stirring under your people out there. Let them step softly, or call them home.", {home = parties.filter(func(p): return tread(p) > 0.0)[0].id}])
 	elif stir > 0.55 and w.is_empty(): out.append([1, "tremor", "The sand is stirring. The refuge is too loud: put up shade nets, or hush it for a while.", {tool = "shadenet"}])
@@ -549,12 +609,12 @@ func news() -> Array:
 func start_camp() -> void: money = LOADED; water = PRICE.water; people = PARTY; map_changed = true
 func save() -> Dictionary:
 	var d := super(); d.refuge = {hushed = hushed, stir = stir, quiet = quiet, path = path, target = target, circling = circling, taken = taken, owed = owed, worm = sands.worm.duplicate(), rest = sands.rest,
-		finds = finds.duplicate(true), parties = parties.duplicate(true), find_at = find_at, sharing = sharing, prey = prey, owed_out = owed_out, taken_out = taken_out}; return d
+		finds = finds.duplicate(true), parties = parties.duplicate(true), find_at = find_at, sharing = sharing, prey = prey, owed_out = owed_out, taken_out = taken_out, abroad = abroad.duplicate(true), standing = standing.duplicate(true)}; return d
 ## The copy a friend looks at has gone wrong as soon as one of these differs.
-func mark() -> int: return hash([super(), roundi(stock), finds.size(), parties.map(func(p): return [p.id, p.n, p.state, roundi(p.load)]), sharing, prey])
+func mark() -> int: return hash([super(), roundi(stock), finds.size(), parties.map(func(p): return [p.id, p.n, p.state, roundi(p.load)]), sharing, prey, abroad.map(func(a): return [a.id, a.n])])
 func restore(s: Dictionary) -> bool:
 	people = 0; shelter = 0; if not s.has("refuge") or not super(s): return false
 	var r: Dictionary = s.refuge; hushed = r.hushed; stir = r.stir; quiet = r.quiet; path = r.path.duplicate(); target = r.target; circling = r.circling; taken = r.taken; owed = r.owed; sands.worm = r.worm.duplicate(); sands.rest = r.rest; sands.wake = 1.0; sands.noise = stir
-	finds.assign(r.get("finds", []).duplicate(true)); parties.assign(r.get("parties", []).duplicate(true)); find_at = r.get("find_at", tick + DAY / 3); sharing = r.get("sharing", false); prey = r.get("prey", 0); owed_out = r.get("owed_out", 0.0); taken_out = r.get("taken_out", 0); ways_to = -1; ways = PackedInt32Array()
+	finds.assign(r.get("finds", []).duplicate(true)); parties.assign(r.get("parties", []).duplicate(true)); find_at = r.get("find_at", tick + DAY / 3); sharing = r.get("sharing", false); prey = r.get("prey", 0); owed_out = r.get("owed_out", 0.0); taken_out = r.get("taken_out", 0); abroad.assign(r.get("abroad", []).duplicate(true)); standing = r.get("standing", {}).duplicate(true); ways_to = -1; ways = PackedInt32Array()
 	if not lit(): people = PARTY
 	water = s.water; _count_noise(); return true
