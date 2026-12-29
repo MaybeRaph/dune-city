@@ -56,16 +56,17 @@ Everything is in one table, `game/scripts/stages.gd`.
 | Stage | People | Spice brought home | Must be built | Opens |
 |---|---|---|---|---|
 | Camp | | | | Streets, housing, industry, air wells, one spice works with one harvester |
-| Outpost | 100 | 130 | Spice works | Stone houses, trade, cisterns, thumpers, a second harvester |
-| Settlement | 600 | 850 | Cistern | **Crews follow a scouted vein by themselves**, large houses, great wells, avenues, a third harvester |
-| Town | 2,000 | 3,400 | Great well | **Watch towers**, a second spice works |
-| City | 3,500 | 12,000 | Watch tower | **Ship halls**, grand blocks, a third spice works |
-| Capital | 5,000 | 31,000 | Ship hall | **The Citadel**, all land, any number of spice works |
+| Outpost | 100 | 105 | Spice works | Stone houses, trade, cisterns, thumpers, a second harvester |
+| Settlement | 2,000 | 700 | Cistern | **Crews follow a scouted vein by themselves**, large houses, great wells, avenues, a third harvester |
+| Town | 10,000 | 2,700 | Great well | **Watch towers**, a second spice works |
+| City | 20,000 | 9,700 | Watch tower | **Ship halls**, grand blocks, a third spice works |
+| Capital | 30,000 | 25,000 | Ship hall | **The Citadel**, all land, any number of spice works |
 
 - **Each stage** also gives money and widens the city's land, shown as a bright line while a building tool is held. Locked tools are not on the toolbar; their key says when they open. Nothing already built is ever taken away.
 - **The four steps of help with spice.** Crews that follow a vein gather about 80% of what a steering player does (a wandering crew about half). The spotters of a **watch tower** (6,000) call the ship 3.5 seconds after the worm stirs; "Stay out here" overrules them. A **ship hall** (20,000) gives the nearest spice works a second ship. The **Citadel** (80,000) gives standing orders to each works: wait, near the rock, or every field, two harvesters at a time.
 - **Standing orders in simulation** (3 works, 9 harvesters, 60 days): "every field" brought about 300 spice a day and lost 9 to 11 harvesters; "near the rock" 49 a day and lost none; a careful player with two machines out 130 a day and lost 1 or 2.
-- **Pace** of a patient simulated player at normal speed, one day being one minute: Outpost day 5, Settlement day 11 to 13, Town day 33 to 43, City day 105 to 123, Capital day 250 to 286 (measured 29 December 2026 on three seeds, after a request for more people and a little less spice at every milestone). Real players will be slower. All three reached Capital.
+- **Pace** of a patient simulated player at normal speed, one day being one minute: Outpost day 5, Settlement day 17 to 19, Town day 43 to 48, City day 84 to 97 (measured 29 December 2026 on three seeds). Two of the three reached Capital, on day 232 and 296; the third stood at 25,700 people on day 330, short of water because it placed its wells badly. Up to City the people decide the pace, after that spice and good wells do.
+- **Why these numbers** (asked for by voice, 29 December 2026): a real player had 35,000 people without much trouble, so Capital asks for 30,000 and City for 20,000, with less spice at every stage. Settlement stays at 2,000, because great wells only open there and more would mean dozens of small air wells placed by hand. A Town's land reaches 860 m from the landing pad instead of 740, or it would be full before 20,000 people.
 - **Fields half emptied** and left alone are covered by the wind when a new one is due. Before, leftovers slowly filled all six places and spice dried up around day 100.
 - **Older cities** get the stage their people and buildings have earned, and the spice that asks for.
 
