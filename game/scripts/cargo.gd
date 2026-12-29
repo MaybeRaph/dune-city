@@ -4,11 +4,11 @@ var main: Node; var load := {spice = 0, water = 0, money = 0}; var to := -1; var
 const GOODS := [["spice", "Spice", "spiceworks"], ["water", "Water", "water"], ["money", "Money", "money"]]
 func _init(m: Node) -> void: main = m; layer = 6; visible = false
 func _ready() -> void: get_viewport().size_changed.connect(func() -> void: if visible: _build())
-func from() -> int: var r: Realm = main.realm; return r.cur if r.mine(r.cur) else r.home()
+func from() -> int: var r: Realm = main.realm; return r.cur if r.mine(r.cur) and not Planet.deep(r.cur) else r.home()
 func open(where := -1) -> void:
 	var r: Realm = main.realm; var f := from(); said = ""; asking = false; visible = true; if where >= 0 and where != f: to = where
 	elif not r.mine(r.cur): to = r.cur
-	if to < 0 or to == f or r.rules.cities[to].who < 0: to = -1; for j in r.rules.cities.size(): if j != f and r.rules.cities[j].who >= 0 and to < 0: to = j
+	if to < 0 or to == f or r.rules.cities[to].who < 0 or Planet.deep(to): to = -1; for j in r.rules.cities.size(): if j != f and r.rules.cities[j].who >= 0 and not Planet.deep(j) and to < 0: to = j
 	_build()
 func shut() -> void: visible = false
 func toggle() -> void:
@@ -22,7 +22,7 @@ func _build() -> void:
 	if to < 0: var l := _label("There is no other city to trade with yet.", 18, SAND); l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; v.add_child(l); _foot(v, false); return
 	var where := HFlowContainer.new(); where.add_theme_constant_override("h_separation", roundi(8 * k)); where.add_theme_constant_override("v_separation", roundi(8 * k)); v.add_child(where); where.add_child(_wide("Ask for goods from" if asking else "Send from %s to" % r.rules.cities[f].name))
 	for j in r.rules.cities.size():
-		if j == f or r.rules.cities[j].who < 0: continue
+		if j == f or r.rules.cities[j].who < 0 or Planet.deep(j): continue
 		var b := _button(r.rules.cities[j].name, 18, func() -> void: to = j; said = ""; _build.call_deferred()); _dress(b, to == j, Vector2(14, 7)); where.add_child(b)
 	live.there = _label("", 16, DIM); v.add_child(live.there); v.add_child(_line())
 	for g in GOODS:

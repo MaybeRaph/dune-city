@@ -2,7 +2,7 @@ class_name Link extends RefCounted
 ## The line between the players of a shared world. One hosts; the others connect to the host and hear about each other through it. Small dictionaries go back and
 ## forth over UDP (ENet). Nothing runs on a server and no account is needed. The host trusts a guest only about that guest's own city.
 const PORT := 24545; const SHOUT := 24546     # the game, and the call that lets others on the same network find it
-const PROTO := 2                              # goes up whenever two versions can no longer play together
+const PROTO := 3                              # goes up whenever two versions can no longer play together
 static func version() -> String: return ProjectSettings.get_setting("application/config/version", "")
 const LIVE := 0.2; const SUM := 1.0; const FULL := 25.0 # seconds between: commands while someone visits, a city's numbers, a whole city
 const BIGGEST := 6 << 20
@@ -187,7 +187,7 @@ func _asked(p: int, m: Dictionary) -> void:
 	var r := realm; var j: int = m.j if m.get("j") is int else -1; var real := j >= 0 and j < r.rules.cities.size(); var own: bool = real and r.rules.cities[j].who == p
 	match m.do:
 		"claim": # {j, name}: a piece of bare land for a player who has none
-			if real and r.rules.held(p).is_empty() and r.rules.claim(j, p, neat(str(m.get("name", "")), 22)): r.tell("%s has settled on %s." % [r.player(p), Planet.SITES[j].land])
+			if real and not Planet.deep(j) and r.rules.held(p).is_empty() and r.rules.claim(j, p, neat(str(m.get("name", "")), 22)): r.tell("%s has settled on %s." % [r.player(p), Planet.SITES[j].land])
 			else: to_player(p, {do = "world", rules = r.rules.save()})
 		"sum": if own and m.get("sum") is Dictionary: r.sums[j] = m.sum; all(m, p)
 		"city":
@@ -207,6 +207,9 @@ func _asked(p: int, m: Dictionary) -> void:
 		"lost":
 			if real and r.rules.cities[j].who == 0: _full(j)
 			elif real: to_player(r.rules.cities[j].who, {do = "full", j = j})
+		"found": # {from, to}
+			m.who = p; if r.rules.order(m) == 0: to_player(p, {do = "nofound", from = m.get("from", -1)})
+			else: r.tell("%s has sent people into the deep desert." % r.player(p))
 		"fly", "again":
 			m.who = p; if m.get("load", {}) is Dictionary and r.rules.order(m) > 0: return
 			if m.do == "fly" and m.get("ship") is int: to_player(p, {do = "stay", ship = m.ship}); to_player(p, {do = "world", rules = r.rules.save()})
@@ -243,4 +246,5 @@ func _told(m: Dictionary) -> void:
 			if watched.get(m.j, []).is_empty(): return
 			if realm.sims[m.j].journal == null: realm.sims[m.j].journal = []
 		"stay": realm.refused(m.ship)
+		"nofound": realm.leaving = -1; realm.stayed_home(m.from); realm.tell("Your people could not leave: someone else is on the way there. Everything is back in your city.", 1)
 		"ask": realm.asked(m.from, m.to, m.load)

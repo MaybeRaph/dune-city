@@ -41,7 +41,7 @@ func _init() -> void:
 	s.storm_at = s.tick + 50; var a := Sim.like(s); a.restore(s.save()); run(s, 700); run(a, 700); ok("a saved city meets the same storm the same way", a.mark() == s.mark() and a.water == s.water and a.storm_at == s.storm_at)
 	var old: Dictionary = s.save(); old.erase("storm_at"); old.erase("storm_long"); var o := Sim.like(s); ok("a city from before storms still loads", o.restore(old) and o.storm_at >= o.tick + 3 * Sim.DAY)
 	# freighters wait
-	var p := Planet.alone(); var guest := Planet.alone(); guest.waits = true; ok("one leaves", p.order({do = "fly", who = 0, ship = 1, to = 1, load = {spice = 0, water = 0, money = 50}}) == 1); guest.restore(p.save())
+	var p := Planet.alone(); p.claim(1, 0, "Second"); var guest := Planet.alone(); guest.waits = true; ok("one leaves", p.order({do = "fly", who = 0, ship = 1, to = 1, load = {spice = 0, water = 0, money = 50}}) == 1); guest.restore(p.save())
 	var step := func(n: int) -> void: for i in n: var rev := p.rev; p.step(); if p.rev != rev: var t: float = guest.ship(1).t; guest.restore(p.save()); if absf(guest.ship(1).t - t) < 25.0: guest.ship(1).t = t
 	var both_ := func(n: int) -> void: for i in n: step.call(1); guest.step()
 	p.closed = {0: true}; both_.call(600); ok("a storm at home keeps it on the ground", p.ship(1).wait and p.ship(1).t < Planet.LOAD); p.closed = {}; both_.call(400); ok("then it goes", p.ship(1).t > Planet.LOAD); p.closed = {1: true}; both_.call(int(p.whole(p.ship(1))) + 900)

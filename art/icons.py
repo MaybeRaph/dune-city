@@ -3,7 +3,7 @@ Run: python3 art/icons.py   Order must match ICONS in game/scripts/ui.gd."""
 from PIL import Image, ImageDraw
 import math, os
 C,SS,COLS=160,4,8; Z=C*SS/64
-NAMES="street avenue homes industry trade airwell greatwell cistern spiceworks scout harvest thumper watchtower shiphall citadel clear money people house work water store worm pause play fast fastest day look back still ship".split()
+NAMES="street avenue homes industry trade airwell greatwell cistern spiceworks scout harvest thumper watchtower shiphall citadel clear money people house work water store worm pause play fast fastest day look back still ship hearth veil burrow rockhall dewsnare stillhouse deepcistern crafthall shadenet noise shelter storm walk".split()
 class G:
     def __init__(s): s.im=Image.new("L",(C*SS,C*SS),0); s.d=ImageDraw.Draw(s.im)
     def poly(s,pts,on=1): s.d.polygon([(x*Z,y*Z) for x,y in pts],fill=255*on)
@@ -55,6 +55,23 @@ def look(g): g.poly([(4,32),(18,18),(32,14),(46,18),(60,32),(46,46),(32,50),(18,
 def back(g): g.poly([(6,30),(26,10),(26,22),(56,22),(56,38),(26,38),(26,50)]); 
 def still(g): g.poly([(8,46),(12,32),(42,27),(54,35),(57,46)]); g.box(4,49,60,52.4); [g.box(x,14,x+9,17) for x in(14,27.5,41)]
 def ship(g): g.poly([(8,30),(14,22),(50,22),(56,30),(50,38),(14,38)]); [g.ring(x,30,8,3.2) for x in(11,53)]; g.box(22,40,24.6,52); g.box(39.4,40,42,52); g.box(18,51,46,54)
+# the refuge
+def hearth(g): g.d.arc([5*Z,14*Z,59*Z,60*Z],150,390,fill=255,width=int(5*Z)); g.poly([(24,50),(29,26),(35,26),(40,50)]); g.poly([(32,4),(39,16),(35,23),(29,23),(26,15)]); g.box(30.6,33,33.4,50,0)
+def veil(g): g.poly([(4,52),(20,22),(32,14),(44,22),(60,52),(48,47),(32,50),(16,47)]); g.line([(32,8),(32,16)],2.4); g.poly([(32,24),(33.6,50),(30.4,50)],0); g.line([(4,52),(4,57)],2.2); g.line([(60,52),(60,57)],2.2)
+def burrow(g): g.poly([(3,54),(16,26),(48,26),(61,54)]); g.trap(32,34,54,13,16,0); g.trap(32,37,54,10.4,12.8); g.box(27.6,43,36.4,54,0); [g.box(x,18,x+6,23) for x in(20,29,38)]
+def rockhall(g): g.poly([(4,57),(8,18),(20,8),(38,5),(52,14),(60,57)]); [g.poly([(x-w*.8,t),(x+w*.8,t),(x+w,57),(x-w,57)],0) for x,w,t in((18,4,30),(32,5.4,24),(46,4,30))]
+def dewsnare(g): g.trap(32,44,57,9,15); [g.poly([(32+math.sin(a)*8-1.6*math.cos(a),45-math.cos(a)*8),(32+math.sin(a)*22-3.6*math.cos(a),45-math.cos(a)*24-3*math.sin(a)),(32+math.sin(a)*38,45-math.cos(a)*38),(32+math.sin(a)*22+3.6*math.cos(a),45-math.cos(a)*24+3*math.sin(a)),(32+math.sin(a)*8+1.6*math.cos(a),45-math.cos(a)*8)]) for a in(-.95,-.48,0,.48,.95)]
+def stillhouse(g): [g.trap(x,24,55,q*.8,q) for x,q in((19,13),(47,9.5))]; [g.trap(x,17,23,q*.4,q*.55) for x,q in((19,13),(47,9.5))]; g.box(18,11,48,14.4); g.box(17.4,11,20.6,19); g.box(45.4,11,48.6,19); slots(g,19,30,48,3,6.6,2.4,.12); slots(g,47,30,48,2,6.6,2.4,.12)
+def deepcistern(g): g.trap(32,18,26,18,24); g.trap(32,11,17,6,8); g.poly([(8,29),(56,29),(46,58),(18,58)]); g.poly([(32,33),(39.4,45),(32,53),(24.6,45)],0)
+def crafthall(g): g.poly([(5,55),(11,32),(53,32),(59,55)]); [g.poly([(x-3.4,14),(x+3.4,14),(x+5,30),(x-5,30)]) for x in(18,32,46)]; [g.box(x-1,18,x+1,28,0) for x in(18,32,46)]; g.trap(32,40,55,18,19.4,0); g.line([(26,55),(38,44)],3.6); g.line([(33,42),(42,47)],5)
+def shadenet(g):
+    g.poly([(3,40),(16,18),(24,27),(38,12),(48,25),(61,38),(50,37),(42,42),(32,37),(20,43)]); [g.line([(a,b),(a,57)],2.4) for a,b in((16,18),(38,12))]
+    for x,y in((18,31),(28,30),(38,24),(46,31),(35,32)): g.disc(x,y,2.1,0)
+def noise(g): g.poly([(6,25),(15,25),(27,13),(27,51),(15,39),(6,39)]); [g.d.arc([(26-r)*Z,(32-r)*Z,(26+r)*Z,(32+r)*Z],-46,46,fill=255,width=int(4.2*Z)) for r in(14,23,32)]
+def shelter(g): g.poly([(3,40),(18,14),(46,14),(61,40)]); g.poly([(14,40),(23,23),(41,23),(50,40)],0); g.disc(32,34,5.6); g.poly([(26,42),(38,42),(42,58),(22,58)])
+def storm(g):
+    for y,a,b in((14,20,60),(24,8,50),(34,16,56),(44,6,42),(54,22,48)): g.poly([(a,y-1),(a+10,y-3.4),(b-6,y-3.4),(b,y),(b-6,y+3.4),(a+10,y+3.4),(a,y+1)])
+def walk(g): g.poly([(3,54),(20,38),(38,46),(61,34),(61,54)]); [(g.disc(x,y,3.4),g.poly([(x-3.6,y+5),(x+3.6,y+5),(x+5,y+20),(x-5,y+20)])) for x,y in((18,18),(32,24),(46,14))]
 if __name__=="__main__":
     rows=(len(NAMES)+COLS-1)//COLS; A=Image.new("L",(COLS*C,rows*C),0)
     for i,n in enumerate(NAMES): g=G(); globals()[n](g); A.paste(g.im.resize((C,C),Image.LANCZOS),(i%COLS*C,i//COLS*C))

@@ -86,7 +86,7 @@ void fragment(){
 #else
  floor(vec3(dot(wp, t) / 3.1, wp.y / 6.0, dot(wp, n) / 5.0))
 #endif
-; float r = fract(sin(dot(id, vec3(12.99, 78.23, 37.72))) * 43758.5); lamp = step(0.80, r) * (0.35 + 1.1 * fract(r * 37.0)) * haze_k.w * (back ? 1.0 : 0.45); }
+; float r = fract(sin(dot(id, vec3(12.99, 78.23, 37.72))) * 43758.5); lamp = step(COLOR.r < 0.98 ? 0.22 : 0.80, r) * (0.35 + 1.1 * fract(r * 37.0)) * haze_k.w * (back ? 1.0 : 0.45); }
 		if (back) { c *= 0.10; vis *= 0.5; }
 		if (COLOR.b < 0.01) lamp *= 0.35;
 		ALBEDO = c * lit; EMISSION = c * ambient(N, vis) * mix(1.0, 0.25, deep) + vec3(1.0, 0.50, 0.17) * lamp;

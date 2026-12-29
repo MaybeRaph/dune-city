@@ -6,6 +6,7 @@ uniform sampler2D h_far : filter_linear, repeat_disable; uniform sampler2D n_far
 uniform sampler2D rock_tex : filter_linear_mipmap_anisotropic, repeat_enable; uniform sampler2D sand_tex : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable;
 uniform bool is_far = false; const float FAR = 24576.0;
+uniform float deep_land = 0.0; // 1 in the deep desert, where the rock is darker. The same colour is in planet.gdshader
 uniform vec3 rock_a = vec3(0.36, 0.280, 0.215); uniform vec3 rock_b = vec3(0.57, 0.470, 0.380); uniform vec3 sand = vec3(0.62, 0.518, 0.428);
 varying vec3 wp; varying vec3 wb; // wp: on the flat map, wb: bent onto the globe
 // The player's city plan: six maps stacked in one picture, 448 cells wide: roads (0, street, avenue), zones (0 to 3), land that can be built on, distance to a road, roads joined to the landing pad, and what a well would catch (170: all of it).
@@ -95,7 +96,7 @@ void fragment(){
 	if (rock < 0.99 && dist < 2500.0) s = textureGrad(sand_tex, wp.xz / 24.0, gx / 24.0, gy / 24.0); float fine = exp(-dist / 700.0);
 	float lay = 0.0; if (rock > 0.01 && dist < 3000.0) { float y = wp.y / (is_far ? 34.0 : 6.5) + (m2.r - 0.5) * 0.7 + (m.b - 0.5) * 1.6; float f = fract(y); lay = (fract(sin(floor(y) * 91.7) * 437.5) - 0.5) * 0.55 - 0.40 * smoothstep(0.60, 0.95, f) + 0.12 * smoothstep(0.2, 0.0, f); } lay *= steep * 0.8 + 0.2;
 	vec3 rc = mix(rock_a, rock_b, clamp(m.r * 0.6 + (r2.r - 0.45) * 1.6 + 0.1, 0.0, 1.0)) * mix(0.62, 1.30, r.r) * mix(0.66, 1.2, nn.z) * (1.0 + lay * exp(-dist / 1800.0));
-	rc = mix(rc, rc * vec3(1.03, 0.95, 0.88), smoothstep(0.5, 0.8, m.g));
+	rc = mix(rc, rc * vec3(1.03, 0.95, 0.88), smoothstep(0.5, 0.8, m.g)); rc *= mix(vec3(1.0), vec3(0.62, 0.55, 0.50), deep_land * smoothstep(11000.0, 5000.0, length(wp.xz)));
 	vec3 sc2 = sand * mix(0.84, 1.12, m.b) * mix(0.93, 1.07, m2.b) * mix(1.0, mix(0.7, 1.3, s.r), 0.15 + 0.5 * fine);
 	float pan = smoothstep(0.45, 0.62, texture(noise_tex, wp.xz * vec2(1.0, 2.6) / 1500.0 + 0.4).a); sc2 *= mix(0.86, 1.06, pan); sc2 *= 1.0 - 0.10 * smoothstep(0.54, 0.57, texture(noise_tex, wp.xz * vec2(1.0, 3.0) / 420.0).g) ;
 	float open_ = smoothstep(470.0, 700.0, wp.z); if (open_ > 0.0){ // out on the sand sea: deeper colour, no hard pans, fine wind ripples and paler crests

@@ -17,12 +17,26 @@ const TOOLS := [
 	["shiphall", "Ship hall", KEY_Y, "Click beside a road. The nearest spice works gets a second ship, so two harvesters can be carried at once."],
 	["citadel", "Citadel", KEY_0, "Click beside a road. From here you give standing orders: whole fleets go out and come home by themselves."],
 	["clear", "Clear", KEY_X, "Drag to remove buildings, districts and roads. The camp stays."]]
+## The same for a refuge in the deep desert (Refuge).
+const DEN := [
+	["hearth", "Hearth", KEY_H, "Click where the refuge should stand. Your people put up their tents round it. Red sand is where the worm can come. The blue marks are cliffs that can take a rock hall later."],
+	["veil", "Veil tent", KEY_T, "Click near the refuge. Beds for 6, put up at once, but it is no shelter: a storm can carry it off."],
+	["burrow", "Burrow", KEY_B, "Click near the refuge. Beds for 8 under the sand, and shelter from storms for 12."],
+	["rockhall", "Rock hall", KEY_R, "Click at the foot of a cliff, by one of the blue marks. Beds for 30 and shelter for 60, cut into the rock."],
+	["dewsnare", "Dew snare", KEY_G, "Click near the refuge. Catches water for about 16 people. The brighter the blue, the more dew falls there."],
+	["deepcistern", "Deep cistern", KEY_C, "Click near the refuge. Keeps 300 water far below the sand."],
+	["stillhouse", "Still house", KEY_V, "Click near the refuge. Cleans used water, so 45 people need only half as much. It hums a little."],
+	["crafthall", "Craft hall", KEY_I, "Click near the refuge. Ten people make 45 supplies a day here. It is the loudest thing you can build, so keep it off the red sand."],
+	["shadenet", "Shade net", KEY_N, "Click near the refuge. Halves the noise of everything within the ring, and keeps tents standing in a storm."],
+	["clear", "Clear", KEY_X, "Drag to take things down. Half of their supplies come back. The hearth stays."]]
+var den: Refuge # the place on screen, if it is a refuge
+func tools() -> Array: return DEN if den else TOOLS
 const ZONES := {homes = Sim.HOUSING, industry = Sim.INDUSTRY, trade = Sim.TRADE}
 const PLACED := ["airwell", "greatwell", "cistern", "spiceworks", "watchtower", "shiphall", "citadel"]
 const ORDERS := ["wait for you", "work near the rock", "work every field"]
 const STAGES := {Sim.HOUSING: ["Tents", "Stone house", "Large house", "Grand block"], Sim.INDUSTRY: ["Shed", "Workshop", "Great workshop"], Sim.TRADE: ["Stall", "Market hall", "Great market"]}
 const NOWHERE := Vector2(-1e6, -1e6)
-const HUES := {watchtower = SAND, shiphall = SPICE, citadel = SAND, spiceworks = SPICE, harvest = SPICE, scout = SPICE, thumper = SPICE, airwell = Color(0.62, 0.86, 0.90), greatwell = Color(0.62, 0.86, 0.90), cistern = Color(0.62, 0.86, 0.90), homes = Color(0.35, 0.72, 0.78), industry = Color(0.80, 0.30, 0.14), trade = Color(1.0, 0.68, 0.22), street = Color(0.95, 0.90, 0.80), avenue = Color(0.95, 0.90, 0.80), clear = Color(0.85, 0.12, 0.05)}
+const HUES := {watchtower = SAND, shiphall = SPICE, citadel = SAND, dewsnare = Color(0.62, 0.86, 0.90), deepcistern = Color(0.62, 0.86, 0.90), stillhouse = Color(0.62, 0.86, 0.90), spiceworks = SPICE, harvest = SPICE, scout = SPICE, thumper = SPICE, airwell = Color(0.62, 0.86, 0.90), greatwell = Color(0.62, 0.86, 0.90), cistern = Color(0.62, 0.86, 0.90), homes = Color(0.35, 0.72, 0.78), industry = Color(0.80, 0.30, 0.14), trade = Color(1.0, 0.68, 0.22), street = Color(0.95, 0.90, 0.80), avenue = Color(0.95, 0.90, 0.80), clear = Color(0.85, 0.12, 0.05)}
 var main: Node; var me := 0 # which player this is
 var miles: Milestones; var tight := 1.0; var shown := -1; var city: Sim # the stage the toolbar was built for, and in which city
 var tool := ""; var from := Vector2i(-1, -1); var cells := {}; var clocks: Array[Button] = []; var tip: Label; var day: Label; var dock: Control; var facts := {}; var bars := {}; var store: ColorRect; var notes: VBoxContainer; var said := ""; var due := 0.0; var chosen := 0; var pressed := Vector2(-1, -1); var spot := {}; var spot_at := Vector3i(-1, 0, 0); var acts: HBoxContainer; var acts_now := ""; var said_labels: Array[Label] = []; var chosen_rig := 0; var chosen_field := 0; var marks: Marks; var threat: ColorRect; var lintel: Slab; var aim := Vector3.INF; var drawing := 0; var route_end := Vector2.ZERO # the rig whose route is being drawn, and where that has got to
@@ -31,7 +45,7 @@ const DESERT := ["scout", "harvest", "thumper"]
 func _init(m: Node) -> void: main = m; layer = 5
 func _ready() -> void: _build(); get_viewport().size_changed.connect(func() -> void: _build())
 func _build(slim := 1.0, close := false) -> void: # close: narrower cells, the first thing to try when the toolbar is too long
-	tight = slim
+	tight = slim; den = main.sim as Refuge
 	for c in get_children(): remove_child(c); c.queue_free()
 	cells.clear(); clocks.clear(); facts.clear(); bars.clear(); said = ""; acts_now = ""; var size := get_viewport().get_visible_rect().size; k = maxf(0.2, minf(size.y / 1080.0, size.x / 1880.0) * grow); marks = Marks.new(self); marks.add_child(Gauges.new(self)); add_child(marks); marks.visible = not aside
 	var bottom := VBoxContainer.new(); foot = bottom; bottom.visible = not aside; bottom.set_anchors_preset(Control.PRESET_BOTTOM_WIDE); bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN; bottom.offset_bottom = 12 * k; _gap(bottom, 12); bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(bottom); dock = bottom # the plinth runs on below the screen's edge
@@ -46,13 +60,17 @@ func _build(slim := 1.0, close := false) -> void: # close: narrower cells, the f
 	shown = main.sim.stage; city = main.sim; guest = main.visiting_friend()
 	if guest: _rule(row); var l := _label("You are a guest here. Only %s can build." % main.realm.player(main.realm.rules.cities[main.globe.cur].who), 18, SAND); l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER; row.add_child(l); _rule(row); row.add_child(_small("Send something  (Enter)", main.cargo.open, true)); row.add_child(_small("Go home", func() -> void: main.globe.go(main.realm.home()), false))
 	else: _rule(row)
-	for t in ([] if guest else TOOLS):
-		if not Stages.opened(shown, t[0]): continue # what a later stage opens stays out of sight
-		if t[0] in ["homes", "airwell", "spiceworks", "watchtower", "clear"]: _rule(row)
+	for t in ([] if guest else tools()):
+		if not city.opened(t[0]) or den and t[0] == "hearth" and den.lit() or den and not den.lit() and t[0] != "hearth": continue # what a later stage opens stays out of sight
+		if t[0] in ["homes", "airwell", "spiceworks", "watchtower", "clear", "dewsnare", "crafthall"]: _rule(row)
 		var b := _button(t[1], 13, hold.bind(t[0])); b.icon = icon(t[0]); b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER; b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP; b.add_theme_constant_override("icon_max_width", roundi(38 * k)); b.add_theme_constant_override("h_separation", roundi(1 * k)); b.custom_minimum_size.x = (74 if close else 84) * k
 		cells[t[0]] = b; var v := VBoxContainer.new(); _gap(v, 4); row.add_child(v); v.add_child(b)
 		b.mouse_entered.connect(func() -> void: tip.text = "%s%s  (%s)" % [t[3], price(t[0]), OS.get_keycode_string(t[2])]; _tips(true)); b.mouse_exited.connect(_paint)
 		if ZONES.has(t[0]): var h := MarginContainer.new(); h.add_theme_constant_override("margin_left", roundi(10 * k)); h.add_theme_constant_override("margin_right", roundi(10 * k)); h.mouse_filter = Control.MOUSE_FILTER_IGNORE; v.add_child(h); bars[t[0]] = _track(h, 0.0, 3, HUES[t[0]])
+	if den and den.lit() and not guest: # everyone lies still: a switch, not a tool
+		_rule(row); hush_ = _button("Lie still", 13, hush); hush_.icon = icon("still"); hush_.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER; hush_.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP; hush_.add_theme_constant_override("icon_max_width", roundi(38 * k)); hush_.add_theme_constant_override("h_separation", roundi(1 * k)); hush_.custom_minimum_size.x = 84 * k; row.add_child(hush_)
+		hush_.mouse_entered.connect(func() -> void: tip.text = "Everyone lies still until you say otherwise: no noise, but no water and no work either.  (L)"; _tips(true)); hush_.mouse_exited.connect(_paint)
+	else: hush_ = null
 	k = full
 	var was := miles.how if miles else ""; miles = Milestones.new(self); add_child(miles); if was != "": miles.open(was)
 	_top(); _paint(); _read()
@@ -60,6 +78,8 @@ func _build(slim := 1.0, close := false) -> void: # close: narrower cells, the f
 	if need > size.x - 24 * k and slim == 1.0:
 		if close: _build((size.x - 60 * k) / need, true)
 		else: _build(1.0, true)
+var hush_: Button; var was_lit := false
+func hush() -> void: if den and not guest: main.order({do = "hush", who = me, on = not den.hushed}); due = 0.0; _paint()
 ## The sky at a glance: where the sun or the moon stands between its rising and its setting, and the weather, now or within a day.
 var dial: Control
 func _dial() -> Control:
@@ -78,7 +98,7 @@ func _dial() -> Control:
 func heavens() -> String:
 	var h: float = main.hour(); var s: Sim = main.sim; var sun: bool = Daylight.sunlit(h); var left: float = fposmod((0.80 if sun else 0.20) - h, 1.0) * (main.realm.long if main.realm else 15.0)
 	var t: String = ("Morning" if h < 0.40 else "Midday" if h < 0.58 else "Afternoon" if h < 0.70 else "Evening") if sun else "Night"; t += ". %s in %s." % ["Night falls" if sun else "The sun rises", "less than a minute" if left < 1.0 else "about a minute" if left < 1.6 else "about %d minutes" % roundi(left)]
-	if s.storm(): return t + "  A sandstorm is over the city."
+	if s.storm(): return t + "  A sandstorm is over the %s." % ("refuge" if den else "city")
 	if s.dry(): return t + "  A dry wind is blowing."
 	return t + "  A sandstorm is on its way." if s.storm_at - s.tick < Sim.DAY else t + "  A dry wind is on its way." if s.dry_at - s.tick < Sim.DAY else t + "  The air is calm."
 ## A lintel across the top: the city's stage in the middle, its purse and people on the left, water and worm on the right. What needs attention hangs below.
@@ -87,13 +107,13 @@ func _top(bare := false, slim := 1.0) -> void: # bare: without glyphs, when the 
 	var top := VBoxContainer.new(); top.set_anchors_preset(Control.PRESET_TOP_WIDE); top.offset_top = -12 * k; _gap(top, 10); top.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(top)
 	var panel := Slab.new(k, Vector4(40, 20, 40, 14), -20.0); panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER; top.add_child(panel); lintel = panel
 	var row := HBoxContainer.new(); _gap(row, 4); panel.add_child(row)
-	for f in [["money", "Money", 176, "money"], ["people", "People", 146, "people"], ["homes", "Free homes", 84, "house"], ["work", "Open jobs", 92, "work"], ["rank"], ["water", "Water used a day", 154, "water"], ["store", "Water in store", 154, "store"], ["worm", "Worm", 170, "worm"]]:
+	for f in [["money", "Supplies", 150, "store"] if den else ["money", "Money", 176, "money"], ["people", "People", 146, "people"], ["homes", "Free beds" if den else "Free homes", 84, "veil" if den else "house"], ["work", "Room to shelter", 128, "shelter"] if den else ["work", "Open jobs", 92, "work"], ["rank"], ["water", "Water used a day", 154, "water"], ["store", "Water in store", 154, "store"], ["worm", "Noise", 170, "noise"] if den else ["worm", "Worm", 170, "worm"]]:
 		if f[0] != "money": _rule(row)
 		if f[0] == "rank":
 			var rank := VBoxContainer.new(); _gap(rank, 3); rank.custom_minimum_size.x = 232 * k; rank.mouse_filter = Control.MOUSE_FILTER_STOP; rank.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND; row.add_child(rank)
 			var name_ := _head("", 23, SAND, 0.26); name_.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; rank.add_child(name_); facts.rank = name_; facts.gone = _track(rank, 0.0, 3); var next := _label("", 13, DIM); next.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; rank.add_child(next); facts.next = next
 			rank.gui_input.connect(func(e: InputEvent) -> void: if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT: milestones.call_deferred())
-			rank.mouse_entered.connect(func() -> void: name_.add_theme_color_override("font_color", GLOW); tip.text = "How far your city has come. Click to see what the next stage takes and brings.  (M)"; _tips(true)); rank.mouse_exited.connect(func() -> void: name_.add_theme_color_override("font_color", SAND); _paint()); continue
+			rank.mouse_entered.connect(func() -> void: name_.add_theme_color_override("font_color", GLOW); tip.text = "How far your %s has come. Click to see what the next stage takes and brings.  (M)" % ("refuge" if den else "city"); _tips(true)); rank.mouse_exited.connect(func() -> void: name_.add_theme_color_override("font_color", SAND); _paint()); continue
 		var h := HBoxContainer.new(); _gap(h, 9); row.add_child(h); var g := _glyph(f[3], 29, Color(SAND, 0.72)); g.visible = not bare; h.add_child(g); facts[f[0] + "_mark"] = g
 		var v := VBoxContainer.new(); _gap(v, 1); v.custom_minimum_size.x = f[2] * k; v.alignment = BoxContainer.ALIGNMENT_CENTER; h.add_child(v); var head := _label(f[1], 13, DIM); v.add_child(head); var l := _label("", 20, SAND, 500); v.add_child(l); facts[f[0]] = l; facts[f[0] + "_head"] = head
 		if f[0] == "store": store = _track(v, 0.0, 3, HUES.airwell); var e := ColorRect.new(); e.color = SPICE; e.anchor_bottom = 1.0; e.mouse_filter = Control.MOUSE_FILTER_IGNORE; store.get_parent().add_child(e); ebb = e
@@ -113,6 +133,10 @@ func milestones() -> void:
 	elif not guest: miles.open("look")
 static func _big(n: float) -> String: var t := str(roundi(n)); return t if t.length() < 4 else t.left(-3) + "," + t.right(3)
 func _read() -> void:
+	if den: _facts()
+	else: _city_facts()
+	_news()
+func _city_facts() -> void:
 	var s: Sim = main.sim; var free := maxi(s.homes - s.people, 0); var open: int = maxi(s.jobs - s.people / 2, 0); var trend := s.trend()
 	facts.rank.text = s.rank().name if not guest else main.realm.rules.cities[main.globe.cur].name; facts.next.text = s.rank().name if guest else "Next: %s" % Stages.LIST[s.stage + 1].name if s.stage < Stages.LAST else "Milestones"; facts.gone.anchor_right = Milestones.share(s)
 	day.text = "Day %d" % s.day(); facts.people.text = _big(s.people) + ("   %+d today" % trend if trend != 0 else ""); facts.homes.text = _big(free)
@@ -126,10 +150,22 @@ func _read() -> void:
 	var day_pay := s.steady + s.spice_pay(); facts.money.text = "%s   %+d a day" % [_big(s.money), roundi(day_pay)]; facts.money.add_theme_color_override("font_color", SPICE if s.money < 150.0 else SAND)
 	var d := s.sands; var fear := 1.0 if d.worm.size() else clampf(d.noise / d.wake, 0.0, 1.0) * 0.9; facts.worm.text = "Turning away" if d.worm.get("state", "") == "leave" else "Coming" if d.worm.size() else "Resting" if s.tick < d.rest else "Far away" if fear < 0.3 else "Listening" if fear < 0.65 else "Stirring"; facts.worm.add_theme_color_override("font_color", RED if d.worm.get("state", "") in ["hunt", "strike"] else SAND)
 	threat.anchor_right = fear; threat.color = RED if fear > 0.65 else SPICE; facts.worm_mark.modulate = Color(SAND, 0.72).lerp(threat.color, smoothstep(0.25, 0.7, fear))
-	var now := s.news(); if guest: now = now.filter(func(n): return n[0] > 1).map(func(n): return n.slice(0, 3))
+## The same row for a refuge: supplies, beds, shelter, water, and how loud it is.
+func _facts() -> void:
+	var s := den; var trend := s.trend(); var w: String = s.sands.worm.get("state", "")
+	facts.rank.text = s.rank().name if not guest else main.realm.rules.cities[main.globe.cur].name; facts.next.text = s.rank().name if guest else "Next: %s" % s.steps()[s.stage + 1].name if s.stage < s.steps().size() - 1 else "Milestones"; facts.gone.anchor_right = Milestones.share(s)
+	day.text = "Day %d" % s.day(); facts.people.text = _big(s.people) + ("   %+d today" % trend if trend != 0 else ""); facts.homes.text = _big(maxi(s.homes - s.people, 0)); facts.money.text = "%s   %+d a day" % [_big(s.money), roundi(s.steady)]; facts.money.add_theme_color_override("font_color", SPICE if s.steady < 0.0 and s.money < 60.0 else SAND)
+	facts.work.text = "%s of %s" % [_big(s.shelter), _big(s.people)]; facts.work.add_theme_color_override("font_color", SAND if s.exposed() == 0 else RED if s.storm() else SPICE); facts.water.text = "%s of %s" % [_big(s.used), _big(s.made)]; facts.water.add_theme_color_override("font_color", SPICE if s.used > s.made else SAND); facts.store.text = "%s of %s" % [_big(s.water), _big(maxf(s.holds, s.water))]; store.anchor_right = clampf(s.water / maxf(s.holds, 1.0), 0.0, 1.0)
+	var falls := s.used > s.made + 0.5; facts.store_head.text = "Falling %s a day" % _big(s.used - s.made) if falls else "Water in store"; facts.store_head.add_theme_color_override("font_color", SPICE if falls else DIM); ebb.visible = false; if dial: dial.queue_redraw()
+	facts.worm_head.text = "The worm" if w != "" or s.circling else "Noise"; facts.worm.text = "Coming, %d s" % ceili(s.worm_due()) if w == "hunt" else "Here" if w == "strike" else "Circling the rock" if s.circling else "Turning away" if w == "leave" else "Lying still" if s.hushed else "%.1f of %.1f" % [s.loud, s.bears()]; facts.worm.add_theme_color_override("font_color", RED if w in ["hunt", "strike"] else SPICE if s.loud > s.bears() else SAND)
+	threat.anchor_right = 1.0 if w != "" else s.stir; threat.color = RED if s.stir > 0.65 or w != "" else SPICE; facts.worm_mark.modulate = Color(SAND, 0.72).lerp(threat.color, smoothstep(0.25, 0.7, s.stir)); for t in cells: if Refuge.PIECES.has(t): cells[t].modulate.a = 1.0 if s.money >= Refuge.PIECES[t].cost else 0.45
+	if hush_ and (not hush_.has_meta("on") or hush_.get_meta("on") != s.hushed): hush_.set_meta("on", s.hushed); hush_.text = "Back to work" if s.hushed else "Lie still"; _dress(hush_, s.hushed, Vector2(4, 5))
+## What needs attention, below the lintel.
+func _news() -> void:
+	var s: Sim = main.sim; var now := s.news(); if guest: now = now.filter(func(n): return n[0] > 1).map(func(n): return n.slice(0, 3))
 	if aside: now = []
 	var post: Dictionary = main.realm.word() if main.realm else {}; if not post.is_empty(): now.insert(0 if now.is_empty() or now[0][0] < 2 else 1, [post.level, "post " + post.text, post.text, {post = post.acts}])
-	now = now.slice(0, 2); var key := str(now.map(func(n): return [n[1], n[3].get("back", false), n[3].get("still", false), n[3].get("all", false), n[3].get("rig", 0)] if n.size() > 3 else [n[1]]))
+	now = now.slice(0, 2); var key := str(now.map(func(n): return [n[1], n[3].get("back", false), n[3].get("still", false), n[3].get("all", false), n[3].get("rig", 0), n[3].get("hush", 0)] if n.size() > 3 else [n[1]]))
 	for i in now.size(): if key == said: said_labels[i].text = now[i][2] # only the words changed: keep the buttons under the mouse
 	if key != said:
 		said_labels.clear()
@@ -141,6 +177,7 @@ func _read() -> void:
 			if can.get("back", false): line.add_child(_small("Call it back  (Z)", call_back.bind(can.rig), true))
 			if can.get("still", false): line.add_child(_small("Lie still  (L)", lie_still.bind(can.rig, true), false))
 			if can.get("all", false): line.add_child(_small("Call all back  (Z)", call_back.bind(0), true))
+			if can.has("hush"): line.add_child(_small("Lie still  (L)" if can.hush else "Back to work  (L)", hush, true))
 			if can.has("x"): line.add_child(_small("Show me  (J)" if n[1] in ["worm", "strike", "tremor"] else "Show me", look_at.bind(can.x, can.z), false))
 			for a in can.get("post", []): line.add_child(_small(a[0], a[1], a == can.post[0]))
 			if can.has("tool") and tool != can.tool: line.add_child(_small("Choose it", hold.bind(can.tool), false))
@@ -148,7 +185,7 @@ func _read() -> void:
 ## A small button in a line of text. It acts after the click is over, since acting may remove the button itself.
 func _small(t: String, act: Callable, bright: bool) -> Button:
 	var b := _button(t, 16, func() -> void: act.call_deferred()); _dress(b, bright, Vector2(14, 5), true); b.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS; return b
-func price(t: String) -> String: return " Costs %d." % Sands.THUMP if t == "thumper" else " Costs %s." % _big(Sim.WORKS[t].cost) if Sim.WORKS.has(t) else " Costs %d for every 10 m." % roundi(Sim.PAVE[Sim.STREET if t == "street" else Sim.AVENUE] * Sim.WIDE[1 if t == "street" else 2] * 2.5) if t in ["street", "avenue"] else ""
+func price(t: String) -> String: return " Costs %d." % Sands.THUMP if t == "thumper" else (" Costs %s%s." % [_big(main.sim.pieces()[t].cost), " supplies" if den else ""] if main.sim.pieces()[t].cost else "") if main.sim.pieces().has(t) else " Costs %d for every 10 m." % roundi(Sim.PAVE[Sim.STREET if t == "street" else Sim.AVENUE] * Sim.WIDE[1 if t == "street" else 2] * 2.5) if t in ["street", "avenue"] else ""
 ## How risky a field is, in words.
 func danger(f: Dictionary) -> String: var v := Sands.deep(f.z); return "low risk" if v < 0.33 else "some risk" if v < 0.67 else "high risk"
 func about_field(f: Dictionary) -> String: return "Spice field. About %d left, %s. Its spice is worth %.1f each. %s" % [f.left, danger(f), Sands.PRICE * Sands.pure(f.z) * main.sim.gift.spice, "The veins are known." if f.seen else "Nobody has seen its veins yet."]
@@ -181,6 +218,7 @@ func _acts() -> void:
 		if s.berths(chosen) > 0: want.append(["Buy a harvester (%s)" % _big(s.rig_price()), "rig", s.money >= s.rig_price()])
 		if s.has("citadel"): var o: int = h.get("orders", 0); want.append(["Orders: %s" % ORDERS[o], "orders", true])
 	if tool == "" and not h.is_empty() and h.piece == "citadel" and h.on: for i in 3: want.append(["All fleets %s" % ORDERS[i], "all%d" % i, s.yards.any(func(y): return s.houses[y].get("orders", 0) != i)])
+	if tool == "" and not h.is_empty() and h.piece == "citadel" and h.on and main.realm: want.append(["The deep desert", "deep", true] if Expedition.ready_for(main.realm) else ["Your refuge", "refuge", true] if main.realm.rules.refuge(main.realm.me) >= 0 else ["", "", false])
 	var r: Dictionary = s.sands.rig(chosen_rig) if tool == "" and not guest else {}
 	if not r.is_empty() and r.state == Sands.WORK:
 		want.append(["Call it back", "back", true] if not r.called else ["Stay out here", "stay", r.load < Sands.HOLD - 0.5])
@@ -194,6 +232,8 @@ func _acts() -> void:
 	for w in want: if w[0] != "": var b := _small(w[0], _act.bind(w[1]), false); b.disabled = not w[2]; b.modulate.a = 1.0 if w[2] else 0.4; acts.add_child(b)
 func _act(what: String) -> void:
 	match what:
+		"deep": main.expedition.open()
+		"refuge": main.globe.go(main.realm.rules.refuge(main.realm.me))
 		"rig": main.order({do = "rig", who = me, yard = chosen})
 		"orders": main.order({do = "orders", who = me, yard = chosen, to = (main.sim.houses[chosen].get("orders", 0) + 1) % 3})
 		"all0", "all1", "all2": for y in main.sim.yards: main.order({do = "orders", who = me, yard = y, to = int(what.right(1))})
@@ -204,12 +244,23 @@ func _act(what: String) -> void:
 		"send": hold("harvest")
 		"scout": main.order({do = "scout", who = me, field = chosen_field})
 	due = 0.0; _paint()
+func _about_den(h: Dictionary) -> String:
+	var s := den; var p: Dictionary = Refuge.PIECES[h.piece]; var head: String = Refuge.called(h.piece) + ". "; var loud := s._heard(h); var tail := "  The worm can reach it." if s._reached(h) >= 0 else "  The rock keeps the worm away."
+	if loud > 0.0: tail = "  Noise %.1f%s.%s" % [loud, ", dulled by a shade net" if s._calm(Rect2i(h.x, h.z, h.w, h.d)) < 1.0 else "", tail]
+	match h.piece:
+		"hearth": return "The hearth. It keeps %d water and shelters %d people in a storm." % [p.store, p.shelter]
+		"dewsnare": return head + "Catches %d water a day here." % roundi(p.water * h.open * s.gift.air * (0.0 if s.hushed else 1.0)) + tail
+		"stillhouse": return head + "Halves what up to %d people need." % p.saves + tail
+		"deepcistern": return head + "Keeps %d water." % p.store
+		"crafthall": return head + "Makes %d supplies a day, %d%% staffed." % [roundi(p.makes * s.staff * s.gift.work), roundi(s.staff * 100)] + tail
+		"shadenet": return head + "Halves the noise of everything close by."
+	return head + "%d people, beds for %d. %s" % [h.people, h.homes, "Shelter for %d." % p.shelter if p.shelter else "No shelter in a storm."] + (tail if h.piece != "veil" else "")
 ## What a building is and how it is doing, in a line.
 func about(id: int) -> String:
 	var s: Sim = main.sim; if not s.houses.has(id): return ""
-	var h: Dictionary = s.houses[id]
+	var h: Dictionary = s.houses[id]; if den: return _about_den(h)
 	if h.kind == Sim.WATER:
-		var name: String = TOOLS.filter(func(t): return t[0] == h.piece)[0][1]
+		var name: String = tools().filter(func(t): return t[0] == h.piece)[0][1]
 		if not h.on: return "%s. It has lost its road and stands still." % name
 		var air: float = s.gift.air
 		if h.piece == "cistern": return "Cistern. Holds %s water when full." % _big(Sim.WORKS.cistern.store)
@@ -234,13 +285,16 @@ func _paint() -> void:
 	for t in cells: _dress(cells[t], t == tool, Vector2(4, 5))
 	for i in clocks.size(): _dress(clocks[i], i == main.sim.speed, Vector2(5, 5))
 	k = full
-	tip.text = about(chosen) if tool == "" else ""; for t in TOOLS: if t[0] == tool: tip.text = t[3] + price(t[0])
+	tip.text = about(chosen) if tool == "" else ""; for t in tools(): if t[0] == tool: tip.text = t[3] + price(t[0])
 	if tool == "" and chosen_rig: var r: Dictionary = main.sim.sands.rig(chosen_rig); tip.text = about_rig(r) if not r.is_empty() else ""
 	if tool == "" and chosen_field: var f: Dictionary = main.sim.sands.field(chosen_field); tip.text = about_field(f) if not f.is_empty() else ""
 	_acts()
 	tip.get_parent().get_parent().visible = tip.text != ""
 func _process(dt: float) -> void:
 	if main.sim.speed != seen_pace: seen_pace = main.sim.speed; _paint() # a friend may have changed it
+	if den and den.lit() != was_lit:
+		was_lit = den.lit(); if tool == "hearth": hold("hearth")
+		_build()
 	if main.sim != city: # another city was loaded or started
 		_build()
 		if main.sim.ranked and not guest: miles.open("older")
@@ -252,7 +306,8 @@ func _process(dt: float) -> void:
 func pace(i: int) -> void: main.order({do = "speed", who = me, to = i}); _paint()
 func hold(t: String) -> void:
 	if guest and t != "": return
-	if t != "" and not Stages.opened(main.sim.stage, t): tip.text = "%s opens when your city is a%s %s.  (M shows your milestones)" % [TOOLS.filter(func(q): return q[0] == t)[0][1], "n" if Stages.LIST[Stages.opens_at(t)].name[0] in "AO" else "", Stages.LIST[Stages.opens_at(t)].name]; _tips(true); return
+	if t != "" and den and (not den.opened(t) or not cells.has(t)): var n := range(Refuge.STEPS.size()).filter(func(i): return t in Refuge.STEPS[i].opens); tip.text = "Light the hearth first." if not den.lit() else "There is only one hearth." if t == "hearth" else "%s opens when your refuge is a %s.  (M shows your milestones)" % [Refuge.called(t), Refuge.STEPS[n[0]].name.to_lower()]; _tips(true); return
+	if t != "" and not den and not Stages.opened(main.sim.stage, t): tip.text = "%s opens when your city is a%s %s.  (M shows your milestones)" % [tools().filter(func(q): return q[0] == t)[0][1], "n" if Stages.LIST[Stages.opens_at(t)].name[0] in "AO" else "", Stages.LIST[Stages.opens_at(t)].name]; _tips(true); return
 	if miles.how != "": miles.shut()
 	tool = "" if t == tool else t; chosen = 0; chosen_rig = 0; chosen_field = 0; spot_at.x = -1; from = Vector2i(-1, -1); _show([], Color.TRANSPARENT); _paint(); said = ""; if tool in DESERT: _to_desert()
 ## Swing the camera out to the sand, unless a field is already in view.
@@ -280,6 +335,7 @@ func pick_land(o: Vector3, d: Vector3, roofs := false) -> Vector3:
 	return Vector3.INF
 func area(a: Vector2i, b: Vector2i) -> Rect2i: return Rect2i(Vector2i(mini(a.x, b.x), mini(a.y, b.y)), (a - b).abs() + Vector2i.ONE)
 func command(a: Vector2i, b: Vector2i) -> Dictionary:
+	if den and tool != "clear": return {do = "place", who = me, piece = tool, at = b}
 	match tool:
 		"street", "avenue": return {do = "road", who = me, kind = Sim.STREET if tool == "street" else Sim.AVENUE, a = a, b = b}
 		"clear": return {do = "clear", who = me, area = area(a, b)}
@@ -287,7 +343,7 @@ func command(a: Vector2i, b: Vector2i) -> Dictionary:
 	return {do = "zone", who = me, kind = ZONES[tool], area = area(a, b)}
 func _preview() -> void:
 	if tool in DESERT:
-		var d: Sands = main.sim.sands; var words: String = TOOLS.filter(func(t): return t[0] == tool)[0][3] + price(tool); var m := get_viewport().get_mouse_position(); var cam: Camera3D = main.cam
+		var d: Sands = main.sim.sands; var words: String = tools().filter(func(t): return t[0] == tool)[0][3] + price(tool); var m := get_viewport().get_mouse_position(); var cam: Camera3D = main.cam
 		aim = pick_land(cam.project_ray_origin(m), cam.project_ray_normal(m)) if get_viewport().gui_get_hovered_control() == null else Vector3.INF; var f: Dictionary = d.field_at(aim.x, aim.z) if aim != Vector3.INF else {}; marks.over = f.get("id", 0)
 		if d.flyers.is_empty(): words = "Build a spice works first. It comes with a harvester, a ship and a scout flyer."
 		elif tool == "harvest" and not f.is_empty():
@@ -299,18 +355,35 @@ func _preview() -> void:
 		return
 	var c := pick(); if c.x < 0 or get_viewport().gui_get_hovered_control() != null: _show([], Color.TRANSPARENT); return
 	var a := from if from.x >= 0 else c
-	if tool in PLACED:
+	if tool in PLACED or den and tool != "clear":
 		var now := Vector3i(c.x, c.y, main.sim.tick / 10)
 		if now != spot_at: spot_at = now; spot = main.sim.plot(tool, c); tip.text = verdict()
-		_show([spot.area], HUES[tool] if spot.why == "" else HUES.clear); return
+		_show([spot.area], HUES.clear if spot.why != "" else SPICE if den and spot.sand and tool != "hearth" and Refuge.PIECES[tool].noise > 1.0 else HUES.get(tool, SAND)); return
 	if tool in ["street", "avenue"]:
 		var parts := Sim.road_parts(a, c, Sim.STREET if tool == "street" else Sim.AVENUE); var fits := parts.all(func(r): return main.sim.road_fits(r)); var cost: int = main.sim.road_cost(parts, Sim.STREET if tool == "street" else Sim.AVENUE); if cost > main.sim.money: fits = false
 		_show(parts, HUES[tool] if fits else HUES.clear); if from.x >= 0: tip.text = ("Costs %s." % _big(cost)) + (" You have %s." % _big(main.sim.money) if cost > main.sim.money else "")
 		if parts.any(func(r): return not main.sim.inside_all(r)): tip.text = BEYOND
-	else: _show([area(a, c)], HUES[tool]); if tool != "clear": tip.text = BEYOND if not main.sim.inside(c.x, c.y) else TOOLS.filter(func(t): return t[0] == tool)[0][3]
+	else: _show([area(a, c)], HUES[tool]); if tool != "clear": tip.text = BEYOND if not den and not main.sim.inside(c.x, c.y) else tools().filter(func(t): return t[0] == tool)[0][3]
 const BEYOND := "Beyond the city's land, which ends at the bright line. It grows with every milestone."
+func _verdict_den() -> String:
+	var p: Dictionary = Refuge.PIECES[tool]; var here := "  The worm can reach this spot." if spot.sand else "  Out of the worm's reach."
+	match spot.why:
+		"land": return "Too far out. People have to stay near the rock."
+		"far": return "Too far from the rest of the refuge."
+		"cliff": return "A rock hall has to stand with its back against a cliff. The blue marks show where."
+		"slope": return "The ground is too uneven here."
+		"taken": return "Something is in the way."
+		"money": return "This costs %d supplies. You have %d." % [p.cost, int(den.money)]
+		"one", "hearth", "stage": return "Not here."
+	match tool:
+		"hearth": return "Light the hearth here?" + here
+		"dewsnare": return "Would catch %d water a day here." % roundi(p.water * spot.open * den.gift.air) + here
+		"crafthall", "stillhouse": return "Room for it here.%s%s" % [" A shade net halves its noise." if spot.calm < 1.0 else "", here]
+		"shadenet": return "Halves the noise of everything within the ring."
+	return "Room for it here." + here
 ## What the player learns before placing a water work here.
 func verdict() -> String:
+	if den: return _verdict_den()
 	var p: Dictionary = Sim.WORKS[tool]
 	match spot.why:
 		"land": return BEYOND
@@ -334,6 +407,7 @@ func _input(e: InputEvent) -> void: # before the settings menu sees it
 		else: hold(tool)
 		get_viewport().set_input_as_handled()
 func _still_key() -> void:
+	if den: hush(); return
 	var d: Sands = main.sim.sands; var r := d.rig(chosen_rig if chosen_rig else d.worm.get("rig", 0))
 	if not r.is_empty(): lie_still(r.id, not r.still)
 ## The player's harvesters by number, with the camera on the one that was asked for.
@@ -379,7 +453,7 @@ func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventKey and e.pressed and not e.echo and e.keycode in [KEY_ENTER, KEY_KP_ENTER] and main.cargo: main.cargo.toggle(); get_viewport().set_input_as_handled(); return
 	if aside and not (e is InputEventKey and e.keycode == KEY_SPACE): return
 	if e is InputEventKey and e.pressed and not e.echo and not e.is_command_or_control_pressed():
-		for t in TOOLS: if t[2] == e.keycode: hold(t[0]); get_viewport().set_input_as_handled(); return
+		for t in tools(): if t[2] == e.keycode: hold(t[0]); get_viewport().set_input_as_handled(); return
 		if e.keycode == KEY_M: milestones(); get_viewport().set_input_as_handled()
 		if e.keycode == KEY_Z: call_back(0); get_viewport().set_input_as_handled()
 		if e.keycode == KEY_L: _still_key(); get_viewport().set_input_as_handled()

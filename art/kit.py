@@ -765,6 +765,165 @@ for i in range(150):
     z=1-2*(i+.5)/150; a=i*2.399963; DIRS.append(Vector((math.cos(a)*math.sqrt(1-z*z),math.sin(a)*math.sqrt(1-z*z),z)))
 random.Random(2).shuffle(DIRS)
 NINE=[(.5,.5),(.05,.95),(.95,.95),(.5,.95),(.05,.5),(.95,.5),(.05,.05),(.95,.05),(.5,.05)]; MANY=[((i*.618034+.13)%1*.98+.01,(i*.7548777+.31)%1*.98+.01) for i in range(40)]
+# ---- the refuge: what hidden people build in the deep desert. Low, banked with sand, cut into rock, and cloth to break up its outline ----
+def sheet(m,P,fine=5,coarse=1,tone=None,level=1,two=True):
+    """Stretched cloth: P(u,v) gives its shape, 0 to 1 both ways. From version `level` on it is the coarser one, and the fine one settles onto that first."""
+    t,k=m.mat,m.tone; m.mat=.5; m.tone=k if tone is None else tone; near=not(m.lod or m.plain or m.thin) if level==1 else not(m.lod or m.thin); n=fine if near else coarse; T={}
+    C=[[P(i/coarse,j/coarse) for i in range(coarse+1)] for j in range(coarse+1)]
+    def at(i,j):
+        u,v=i/n,j/n; p=P(u,v)
+        if near: a,b=min(coarse-1,int(u*coarse)),min(coarse-1,int(v*coarse)); f,g=u*coarse-a,v*coarse-b; T[key(p)]=C[b][a].lerp(C[b][a+1],f).lerp(C[b+1][a].lerp(C[b+1][a+1],f),g)
+        return p
+    G=[[at(i,j) for i in range(n+1)] for j in range(n+1)]; dn=Vector((0,0,.05)); m.soft=1
+    if (C[0][coarse]-C[0][0]).cross(C[coarse][0]-C[0][0]).z<0: G=[g[::-1] for g in G]   # the right way up
+    with m.fold(level,lambda p,Q: T.get(key(p),T.get(key(p+dn),p+dn)-dn) if key(p) in T or key(p+dn) in T else p):
+        for j in range(n):
+            for i in range(n):
+                a,b,c,d=G[j][i],G[j][i+1],G[j+1][i+1],G[j+1][i]
+                if min((a-b).length+(c-d).length,(a-d).length+(b-c).length)<.02: continue
+                m.quad(a,b,c,d,edge=False)
+                if two: m.quad(d-dn,c-dn,b-dn,a-dn,.35,edge=False)
+    m.soft=0; m.mat,m.tone=t,k
+def pole(m,a,b,q=.07):
+    if m.lod or m.plain or m.thin: return
+    t=m.mat; m.mat=.75; a,b=Vector(a),Vector(b); d=(b-a).normalized(); e=d.cross(Vector((0,1,0)) if abs(d.y)<.9 else Vector((1,0,0))).normalized()*q; f=d.cross(e).normalized()*q; A=[a+e,a+f,a-e,a-f]; B=[b+e*.7,b+f*.7,b-e*.7,b-f*.7]
+    with m.fold(1,lambda p,Q: a.lerp(b,.5)):
+        for i in range(4): j=(i+1)%4; m.quad(A[i],A[j],B[j],B[i],edge=False)
+    m.mat=t
+def bank(m,x0,x1,y0,y1,h,run=1.25,tone=.62,front=True):
+    """Sand heaped against a wall and trodden hard: a long, low slope on every side but the front."""
+    s=run*h/max(h,.1); return m.block(x0,x1,y0,y1,0,h,(run,run,.10 if front else run,run),0,0,5,tone)
+def hearth(m,r,w,d):
+    """The hearth: a round sunk court inside a broken ring wall, the fire house in its middle and sails stretched over the seats."""
+    import math
+    R=w/2-.6; m.tone=.60; prism(m,0,0,0,.55,R,R-.7,16,0.,.5,6); m.tone=.44; prism(m,0,0,.55,.8,R*.50,R*.48,16,0.)
+    for i in range(12): # the ring wall, open to the front and at two other places
+        if i in(8,9,1,5): continue
+        a,b=(i+.03)/12*math.tau,(i+.97)/12*math.tau; h=2.5+.5*r.random(); m.tone=.46+.12*r.random(); q0,q1=R*.98,R*.80
+        A,B=[Vector((math.cos(t),math.sin(t),0)) for t in(a,b)]; o=[A*q0,B*q0,B*q1,A*q1]; up=[A*(q0-.95),B*(q0-.95),B*(q1+.12),A*(q1+.12)]; o=[p+Vector((0,0,.2)) for p in o]; up=[p+Vector((0,0,h)) for p in up]
+        for k in range(4): j=(k+1)%4; m.quad(o[k],o[j],up[j],up[k])
+        m.quad(*up)
+        if m.lod<2: F=(o[2],o[3],up[2],up[3]); m.slots(F,.12,.88,.30,.74,1.5,.8,.45)
+    q=R*.27; m.tone=.52; prism(m,0,0,.7,3.9,q,q*.72,12,0.); m.tone=.46; prism(m,0,0,3.9,5.3,q*.44,q*.30,12,.9) # the fire house: light falls out of its slots
+    if m.lod<3: e=q*.20; m.quad((-e,-e,5.34),(e,-e,5.34),(e,e,5.34),(-e,e,5.34),1.,.5,edge=False) # the fire itself, seen from above
+    if m.lod<2:
+        for i in range(6):
+            t=(i*2+1)/12*math.tau+math.tau/24; c=Vector((math.cos(t),math.sin(t),0)); e=Vector((-c.y,c.x,0)); f=math.cos(math.pi/12); F=[c*(q*(1-.28*k)*f+.02)+e*s*q*.15+Vector((0,0,.7+3.2*k)) for k in(.16,.80) for s in(-1,1)]
+            with m.shut(3): m.panel(F,0,1,0,1,1.,.05,1.4)
+    for i in range(12): # sails from the fire house to poles on the wall, every other one, no two alike
+        if i%2 or i in(8,): continue
+        a,b=(i+.08)/12*math.tau,(i+1.30)/12*math.tau; z=3.1+.5*r.random(); top=4.6; to=r.random()
+        def P(u,v,a=a,b=b,z=z): t=a+(b-a)*u; q2=q*.40+(R*.86-q*.40)*v; return Vector((math.cos(t)*q2,math.sin(t)*q2,top+(z-top)*v-.42*math.sin(math.pi*v)*(1-.35*abs(2*u-1))+.35*abs(2*u-1)**2*v))
+        sheet(m,P,6,2,to)
+        for u in(0,1): p=P(u,1); pole(m,(p.x,p.y,.4),p)
+    m.tone=.5; n=10
+    for i in range(n): # stone seats round the fire
+        t=(i+.5)/n*math.tau
+        if m.lod or m.plain: break
+        X,Y=math.cos(t)*R*.43,math.sin(t)*R*.43
+        with m.sink(1,.8): m.block(X-.55,X+.55,Y-.55,Y+.55,.75,1.25,(.1,)*4,0,0,0,.4+.3*r.random())
+    m.mat=1.; kitbags(m,r,-R*.72,-R*.5,-3,3,9,.6); kitbags(m,r,R*.5,R*.72,-4,2,9,.6); kitbags(m,r,-3,3,R*.55,R*.72,7,.6)
+def veil(m,r,w,d):
+    """Veil tent: one wide dark cloth over a low ridge, its corners pulled down to the sand. From above it is a dune's shadow."""
+    import math
+    x,y=w/2-.3,d/2-.4; z=2.5; to=r.choice((.12,.30,.55)); g=[r.uniform(-.25,.25) for _ in range(4)]
+    def P(u,v):
+        s=2*u-1; t=2*v-1; a=abs(t); wide=.70+.30*a**1.5; h=z*(1-a**1.25)*(1-.20*s*s)+.10; h-=.30*math.sin(math.pi*min(1,a*1.15))*(1-.6*abs(s)); h+=.12*math.cos(s*math.pi*2.5)*(1-a)
+        return Vector((s*x*wide+g[0]*t,t*y*(1-.16*(1-s*s))+g[1]*s,max(h,.06)))
+    sheet(m,P,8,2,to)
+    for u in(.12,.5,.88): p=P(u,.5); pole(m,(p.x,p.y,0),(p.x,p.y,p.z+.35))
+    if m.lod<2: # what shows under its open ends
+        for u,sg in((.05,-1),(.95,1)):
+            p=P(u,.5); F=[Vector((p.x-sg*.35,sg*k*y*.42,0 if j==0 else p.z*.62)) for j in(0,1) for k in(-1,1)]
+            with m.shut(3): m.panel(F,0,1,0,1,1.,.02,1.)
+    kitbags(m,r,-x*.9,-x*.6,-y*.9,-y*.6,5); kitbags(m,r,x*.55,x*.9,-y*.95,-y*.6,6)
+def burrow(m,r,w,d):
+    """Burrow: rooms under heaped sand. Only a thick stone front shows, with a deep way in, and a row of light shafts in the flat roof."""
+    x,y=w/2,d/2; h=2.7; bank(m,-x,x,-y*.42,y,h,1.15,.66); R=m.roof
+    F=m.block(-x*.74,x*.74,-y*.74,-y*.30,0,3.5,(.34,.34,.12,.0),.35,.35,4,.46); T=m.roof
+    if m.lod<2: m.panel(F[0],.41,.59,0,.70,1.,.05,2.2); m.slots(F[0],.10,.32,.34,.72,1.2,.9); m.slots(F[0],.68,.90,.34,.72,1.2,.9)
+    m.band(F[0],.80,.10,.5,.36,.64)
+    for sg in(-1,1): a,b=sorted((sg*x*.20,sg*x*.33)); m.block(a,b,-y*1.0,-y*.66,0,2.3,(.05,.05,.95,0.),0,0,4,.5) # low walls that keep the sand out of the way in
+    m.tone=.5; G=m.block(-x*.34,x*.34,y*.02,y*.56,h-.1,h+.75,(.25,)*4,.25,.25,0,.52); Q=m.roof
+    if m.lod<2:
+        with m.fold(3,lambda p,q: sum(q,Vector())/4):
+            for i in range(4): X=-x*.24+i*x*.16; m.quad((X-.28,y*.10,h+.79),(X+.28,y*.10,h+.79),(X+.28,y*.48,h+.79),(X-.28,y*.48,h+.79),1.,1.4)
+    def P(u,v): return Vector(((2*u-1)*x*.42,-y*.70-y*.42*v,3.0-.75*v-.28*(1-(2*u-1)**2)*(.4+.6*v)))
+    if r.random()<.9: sheet(m,P,4,1,r.random()); [pole(m,(P(u,1).x,P(u,1).y,0),P(u,1)) for u in(0,1)]
+    m.mat=.75; m.drum(x*.48,y*.42,h-.1,.42,1.7,8,.8); m.mat=1.; kitbags(m,r,-x*.7,-x*.4,-y*.95,-y*.8,6); kitbags(m,r,x*.42,x*.7,-y*.95,-y*.8,5)
+def rockhall(m,r,w,d):
+    """Rock hall: a whole cliff made into a house. Three tall mouths under one heavy brow, a terrace before them, and nothing else to see."""
+    x,y=w/2,d/2; H=15.5; f=-y+7.2; m.tone=.50; m.block(-x,x,-y+1.2,f+2,0,1.5,(.25,.25,.9,0),0,0,8,.52)
+    F=m.block(-x*.96,x*.96,f,y,1.4,H,(.10,.10,.13,.0),1.0,.8,8,.40); R=m.roof
+    if m.lod<2:
+        for c,q,v in((-.30,.075,.70),(0,.095,.82),(.30,.075,.70)): m.panel(F[0],.5+c-q,.5+c+q,0,v,1.,.10,4.)
+        for u in(.055,.945): m.slots(F[0],u-.035,u+.035,.20,.66,1.,1.2)
+    for c in(-.40,-.165,.165,.40): U=.5+c; m.ribs(F[0],U-.045,U+.045,0,.90,1,2.2,.95) # piers
+    m.band(F[0],.88,.12,1.7,.02,.98); m.tone=.45
+    G=m.block(-x*.62,x*.62,f+2.6,y,H-.6,H+4.6,(.35,.35,.30,0.),.8,.6,0,.38); m.slots(G[0],.10,.90,.32,.78,2.2,1.4,.42)
+    for sg in(-1,1): # guard rooms at both ends of the terrace
+        a,b=sorted((sg*x*.80,sg*x)); K=m.block(a,b,-y+2.2,f+1,1.3,6.4,(.10,.10,.30,.0),.4,.5,0,.48)
+        if m.lod<2: m.panel(K[0],.36,.64,.12,.74,1.,.05,1.6)
+    for i,(a,b) in enumerate(((-.70,-.36),(.38,.74))):
+        def P(u,v,a=a,b=b): return Vector((x*(a+(b-a)*u),f+.6-6.3*v,6.4-2.2*v-.55*(1-(2*u-1)**2)*(.3+.7*v)))
+        sheet(m,P,5,1,r.random()); [pole(m,(P(u,1).x,P(u,1).y,1.),P(u,1),.09) for u in(0,1)]
+    m.tone=.5; m.steps(-2.4,-y+1.9,0,4.8,1.45,.5,1,1); m.roof=(-x*.6,x*.6,-y+2.4,f-.4,1.5); kitbags(m,r,-x*.7,-x*.4,-y+2.4,f-.6,10,1.5); kitbags(m,r,x*.42,x*.72,-y+2.4,f-.6,10,1.5)
+def dewsnare(m,r,w,d):
+    """Dew snare: thin cold leaves that open at night round a stone cup. The dew runs down them into a jar under the sand."""
+    import math
+    q=w/2-.5; m.tone=.56; prism(m,0,0,0,.9,q*.92,q*.62,10,0.,.5,4); m.tone=.40; prism(m,0,0,.9,1.5,q*.36,q*.30,10,1.); t=m.mat; m.mat=.75; n=9; m.tone=.25+.3*r.random()
+    for i in range(n):
+        a=(i+.5*r.random())/n*math.tau; c=Vector((math.cos(a),math.sin(a),0)); e=Vector((-c.y,c.x,0)); L=1.+.22*r.random(); up=Vector((0,0,1)); A=c*q*.34+up*1.05; B=c*q*.72*L+up*2.5*L; C=c*q*.98*L+up*(3.4+.5*r.random()); w0,w1,w2=.16,.62,.10
+        if m.lod==2 and i%2: continue
+        o=(c*.05-up*.03)
+        for (p,s),(p2,s2) in(((A,w0),(B,w1)),((B,w1),(C,w2))): m.quad(p-e*s,p+e*s,p2+e*s2,p2-e*s2,edge=False); m.quad(p2-e*s2+o,p2+e*s2+o,p+e*s+o,p-e*s+o,.30,edge=False)
+    m.mat=.75; m.tone=.5; m.drum(q*.78,-q*.70,0,.34,1.,8,.6); m.mat=t
+def stillhouse(m,r,w,d):
+    """Still house: every breath and every drop from the refuge is led here and made clean. Two buried drums, ribbed, joined by thick pipes."""
+    import math
+    x,y=w/2,d/2; bank(m,-x,x,-y*.55,y,2.0,1.3,.64); R=m.roof; F=m.block(-x*.80,x*.80,-y*.80,-y*.44,0,3.4,(.20,.20,.14,0),.4,.4,4,.45); door(m,r,F[0])
+    if m.lod<2: m.slots(F[0],.62,.94,.34,.76,1.2,.9)
+    for sg,q,h in((-1,3.35,5.4),(1,2.7,4.5)):
+        X,Y=sg*x*.42,y*.24; m.tone=.54; prism(m,X,Y,1.6,h,q,q*.84,12,0.); m.tone=.46; prism(m,X,Y,h,h+.9,q*.52,q*.34,12,.5)
+        if m.lod<2:
+            with m.sink(3,1.8):
+                for i in range(6): a=(i+.5)/6*math.tau+math.tau/24; c,e=math.cos(a),math.sin(a); L=[Vector((X+c*u-e*v,Y+e*u+c*v,k)) for u,v,k in((q*.80,-.24,h+.10),(q*1.06,-.30,1.8),(q*1.06,.30,1.8),(q*.80,.24,h+.10))]; D=[p-Vector((c,e,0))*.45 for p in L]; m.quad(*L[::-1]); m.quad(L[0],L[1],D[1],D[0]); m.quad(L[2],L[3],D[3],D[2])
+    m.tone=.35; pipe(m,(-x*.42,y*.24,6.1),(x*.42,y*.24,6.1),.24); pipe(m,(x*.42,y*.24,4.9),(x*.42,y*.24,6.1),.2); pipe(m,(-x*.75,-y*.36,2.7),(-x*.75,y*.24,2.7),.2); m.mat=1.; kitbags(m,r,-x*.7,-x*.2,-y*.98,-y*.86,9); m.roof=R
+def deepcistern(m,r,w,d):
+    """Deep cistern: the water lies far below. Above ground there is only a heavy round lid, cut like a wheel, and steps that go down."""
+    import math
+    q=w/2-.4; m.tone=.62; prism(m,0,0,0,1.0,q,q-1.7,16,0.,.5,5); m.tone=.46; prism(m,0,0,.95,1.9,q*.66,q*.60,16,0.); m.tone=.42; prism(m,0,0,1.9,2.6,q*.24,q*.17,12,0.)
+    if m.lod<2:
+        with m.fold(3,lambda p,Q: sum(Q,Vector())/4):
+            for i in range(12):
+                a=(i+.5)/12*math.tau; c=Vector((math.cos(a),math.sin(a),0)); e=Vector((-c.y,c.x,0)); m.quad(*[c*u+e*v+Vector((0,0,1.94)) for u,v in((q*.29,-.12),(q*.54,-.30),(q*.54,.30),(q*.29,.12))],1.,1.6)
+    m.tone=.5; F=m.block(-1.7,1.7,-q*1.0,-q*.55,0,2.3,(.05,.05,.16,0),.3,.3,3,.48)
+    if m.lod<2: m.panel(F[0],.24,.76,0,.74,1.,.05,2.)
+    m.mat=1.; kitbags(m,r,2.2,4.2,-q*.9,-q*.72,5)
+def crafthall(m,r,w,d):
+    """Craft hall: one long low room, open to the front under a sail, where everything a refuge needs is made. Its vents hum day and night."""
+    x,y=w/2,d/2; bank(m,-x,x,-y*.25,y,3.2,1.1,.63); R=m.roof; H=5.6; F=m.block(-x*.78,x*.78,-y*.46,y*.50,0,H,(.20,.20,.10,.30),.6,.6,4,.44); T=m.roof
+    if m.lod<2:
+        m.panel(F[0],.10,.46,0,.66,1.,.08,3.4); m.panel(F[0],.54,.90,0,.66,1.,.08,3.4)
+    m.band(F[0],.72,.12,.8,.06,.94); m.ribs(F[0],.0,.09,0,.96,1,1.2,.8); m.ribs(F[0],.455,.545,0,.96,1,1.2,.8); m.ribs(F[0],.91,1.,0,.96,1,1.2,.8)
+    for i,X in enumerate((-x*.44,0,x*.44)): # vents that lean away from the wind
+        G=m.block(X-1.5,X+1.5,-y*.12,y*.36,H-.5,H+2.5+.7*(i==1),(.06,.06,.50,.05),.3,.4,0,.50); m.slots(G[0],.14,.86,.30,.84,.9,.8,.45)
+    m.roof=(T[0],T[1],T[2],-y*.14,T[4]); clutter(m,r,2)
+    for a,b in((-.74,-.06),(.08,.72)):
+        def P(u,v,a=a,b=b): return Vector((x*(a+(b-a)*u),-y*.40-y*.52*v,4.6-1.7*v-.5*(1-(2*u-1)**2)*(.35+.65*v)))
+        sheet(m,P,5,1,r.random()); [pole(m,(P(u,1).x,P(u,1).y,0),P(u,1),.08) for u in(0,1)]
+    m.mat=1.; kitbags(m,r,-x*.7,-x*.1,-y*.94,-y*.6,12); kitbags(m,r,x*.1,x*.8,-y*.94,-y*.6,12); m.mat=.75; m.drum(x*.86,-y*.5,0,.8,2.2,10,.8); m.drum(x*.86,-y*.26,0,.65,1.8,10,.8); m.mat=1.
+def shadenet(m,r,w,d):
+    """Shade net: a wide ragged cloth on poles. It breaks up every outline under it and swallows sound."""
+    import math
+    x,y=w/2-.2,d/2-.2; K=[(r.uniform(.22,.40),r.uniform(.24,.42),3.9),(r.uniform(.62,.80),r.uniform(.20,.38),3.3),(r.uniform(.24,.42),r.uniform(.62,.78),3.4),(r.uniform(.60,.78),r.uniform(.60,.78),4.3)]; ph=[r.random()*6 for _ in range(4)]
+    def P(u,v):
+        s,t=2*u-1,2*v-1; e=max(abs(s),abs(t)); h=.9*(1-e**3)
+        for a,b,k in K: h=max(h,k-9.5*math.hypot(u-a,v-b)**.85) if False else h+(k-1.2)*math.exp(-((u-a)**2+(v-b)**2)/.022)
+        rag=.05*math.sin(9*u+ph[0])+.05*math.sin(11*v+ph[1]); return Vector((s*x*(1-.13*(1-t*t)*abs(s)+rag*abs(s)*.8),t*y*(1-.13*(1-s*s)*abs(t)+rag*abs(t)*.8),.12+h*(1-.86*e**4)+.55*(1-e)))
+    sheet(m,P,12,6,r.choice((.30,.55,.72)))
+    for a,b,k in K: p=P(a,b); pole(m,(p.x,p.y,0),(p.x,p.y,p.z+.30),.09)
+    for u,v in((0,0),(1,0),(1,1),(0,1),(.5,0),(.5,1)): p=P(u,v); q=Vector((p.x*1.02,p.y*1.02,0)); pole(m,q,p+Vector((0,0,.1)),.05)
 def tidy(m,rims=True,below=False):
     """Two passes over a finished model. 1: throw away every face nobody can ever see, because it is buried in its neighbours (tested by looking out from nine
     points on it, or 40 scattered ones if it is large, also as it stands once folded). 2: note for each edge whether the stone ends there, runs on, or meets another face in an inner corner, so
@@ -831,6 +990,7 @@ KIT+=[("shed%d"%i,shed,w,d,740+i) for i,(w,d) in enumerate(((12,8),(11,11)))]+[(
 KIT+=[("hut%d"%i,hut,w,d,770+i) for i,(w,d) in enumerate(((7,7),(7.2,6.8),(11,7),(11.2,6.8),(6.8,3.2)))]
 KIT+=[("airwell",airwell,24,24,780),("greatwell",greatwell,56,44,781),("cistern",cistern,36,28,782),("spiceworks",spiceworks,56,48,783)]
 KIT+=[("watchtower",watchtower,24,24,784),("shiphall",shiphall,56,48,785),("citadel",citadel,96,80,786)]
+KIT+=[("hearth",hearth,28,28,800),("veil",veil,12,12,801),("burrow",burrow,16,16,802),("rockhall",rockhall,32,20,803),("dewsnare",dewsnare,8,8,804),("stillhouse",stillhouse,16,16,805),("deepcistern",deepcistern,16,16,806),("crafthall",crafthall,24,20,807),("shadenet",shadenet,16,16,808)]
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 info=[];stamps=[];off=0;tot=0;gone=0
@@ -838,6 +998,7 @@ for name,fn,w,d,seed in KIT:
     tris=[]
     for lod in range(5):
         m=M(lod); fn(m,random.Random(seed),w,d)
+        if 800<=seed<900: m.c=[(.965,)+tuple(q[1:]) if q[0]>.95 else q for q in m.c]   # a refuge: most openings are lit at night (surface.gdshaderinc)
         if lod==1: bvh=BVHTree.FromPolygons(m.v,m.f)
         tidy(m,lod<2); gone+=m.gone; me=bpy.data.meshes.new(f"{name}_lod{lod}"); me.from_pydata(m.v,[],m.f); me.update()
         smooth(me,m)

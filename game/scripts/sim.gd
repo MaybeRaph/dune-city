@@ -170,13 +170,25 @@ func _order(c: Dictionary) -> int:
 			if c.n > 0 and c.n <= got: return 0
 			if c.n > 0: got = c.n
 			stock += c.spice; foreign += c.spice; sands.hauled += c.fresh; money += c.money; barrels += c.water; return 1
+		"outfit": # {back}: people, water and money for a refuge in the deep desert, or all of it home again
+			if c.get("back", false): money += Refuge.PRICE.money; barrels += Refuge.PRICE.water; coming += Refuge.PARTY; return 1
+			if can_found() != "": return 0
+			money -= Refuge.PRICE.money; var pour: float = minf(Refuge.PRICE.water, barrels); barrels -= pour; water -= Refuge.PRICE.water - pour; lose(Refuge.PARTY); return 1
 		"send", "back", "stay", "drive", "still", "near", "scout", "thump": return sands.act(self, c)
 		"speed": speed = clampi(int(c.to), 0, SPEEDS.size() - 1); return 1
 	return 0
-## What the city's stage allows.
-func rank() -> Dictionary: return Stages.LIST[stage]
+## What this kind of place grows through, what can be placed in it, and what its stage allows.
+func steps() -> Array: return Stages.LIST
+func pieces() -> Dictionary: return WORKS
+func opened(tool: String) -> bool: return Stages.opened(stage, tool)
+func rank() -> Dictionary: return steps()[stage]
 func inside(i: int, j: int) -> bool: return Vector2((i + 0.5) * CELL - HALF, (j + 0.5) * CELL - HALF).distance_to(Stages.CENTRE) <= rank().land
 func inside_all(r: Rect2i) -> bool: return stage == Stages.LAST or inside(r.position.x, r.position.y) and inside(r.end.x - 1, r.position.y) and inside(r.position.x, r.end.y - 1) and inside(r.end.x - 1, r.end.y - 1)
+## What still keeps this city from sending people into the deep desert, "" if nothing does.
+func can_found() -> String:
+	if stage < Stages.LAST or not has("citadel"): return "It takes a Capital with a working Citadel."
+	if money < Refuge.PRICE.money: return "It takes %s money. You have %s." % [Builder._big(Refuge.PRICE.money), Builder._big(money)]
+	return "It takes %d water. Your city has %d." % [Refuge.PRICE.water, int(water + barrels)] if water + barrels < Refuge.PRICE.water else ""
 ## Whether one of these stands and works.
 func has(piece: String) -> bool: return civics.any(func(id): return houses[id].piece == piece and houses[id].on)
 func built_any(piece: String) -> bool: return (wells + yards + civics).any(func(id): return houses[id].piece == piece)
@@ -266,11 +278,17 @@ func wet(i: int, j: int) -> float: return 1.0 + damp[clampi(j, 0, N - 1) * N + c
 ## The same answer for every spot at once, for the map shown while a well is being placed. It takes a moment, so it can run aside: it only reads what it is given.
 ## boxes: x, z, w, d and weight of every building. Each byte is the share of a full catch, 170 for all of it.
 const SHARE := 170.0
+## What the plan paints on the ground while a tool is held: the districts.
+func painted() -> PackedByteArray: return zone
 func water_job(piece: String) -> Dictionary:
 	var b := PackedInt32Array(); for h: Dictionary in houses.values(): b.append_array([h.x, h.z, h.w, h.d, 2 if h.kind >= WATER else 1])
-	return {w = WORKS[piece].w, d = WORKS[piece].d, boxes = b, near = near.duplicate(), way = way.duplicate(), damp = damp}
+	return {w = pieces()[piece].w, d = pieces()[piece].d, boxes = b, near = near.duplicate(), way = way.duplicate(), damp = damp}
 static func water_map(q: Dictionary) -> PackedByteArray:
-	var out := PackedByteArray(); out.resize(N * N); var sum := PackedInt32Array(); var W := N + 1; sum.resize(W * W); var b: PackedInt32Array = q.boxes; var near_: PackedByteArray = q.near; var way_: PackedByteArray = q.way; var damp_: PackedByteArray = q.damp
+	var out := PackedByteArray(); out.resize(N * N)
+	if q.has("plain"):
+		for k in N * N: out[k] = mini(int(SHARE * (1.0 + q.damp[k] * 0.01)), 255)
+		return out
+	var sum := PackedInt32Array(); var W := N + 1; sum.resize(W * W); var b: PackedInt32Array = q.boxes; var near_: PackedByteArray = q.near; var way_: PackedByteArray = q.way; var damp_: PackedByteArray = q.damp
 	for k in range(0, b.size(), 5): # corners first, then added up twice
 		var x := b[k]; var z := b[k + 1]; var x1 := x + b[k + 2]; var z1 := z + b[k + 3]; var v := b[k + 4]
 		for j in range(z, z1): sum[(j + 1) * W + x + 1] += v; if x1 < N: sum[(j + 1) * W + x1 + 1] -= v
@@ -586,8 +604,10 @@ func restore(s: Dictionary) -> bool:
 	storm_at = s.get("storm_at", maxi(tick, dry_at + dry_long) + 3 * DAY); storm_long = s.get("storm_long", DAY * 4 / 5) # older cities get their first storm a few days on
 	var t: Dictionary = s.get("trade", {}); barrels = t.get("barrels", 0.0); stock = t.get("stock", 0.0); keep = t.get("keep", 0); foreign = t.get("foreign", 0.0); got = t.get("got", 0); gift = t.get("gift", {air = 1.0, spice = 1.0, work = 1.0}).duplicate()
 	past.clear(); _roads_changed(); return true
+## An empty one of the same sort: a city, or a refuge (Refuge).
+func bare() -> Sim: return Sim.new(PackedFloat32Array(), 0, 0.0)
 ## A city on the same land, without measuring the land again.
-static func like(o: Sim) -> Sim: var s := Sim.new(PackedFloat32Array(), 0, 0.0); s.ok = o.ok.duplicate(); s.high = o.high.duplicate(); s.damp = o.damp.duplicate(); return s
+static func like(o: Sim) -> Sim: var s := o.bare(); s.ok = o.ok.duplicate(); s.high = o.high.duplicate(); s.damp = o.damp.duplicate(); return s
 ## A few numbers that tell two copies of a city apart as soon as they differ.
 func mark() -> int: return hash([tick, chance.state, next_id, people, roundi(money), sands.next_id])
 ## Run as the copy of a city that someone else plays: their commands at their steps, and never ahead of them.

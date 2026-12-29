@@ -14,6 +14,9 @@ var pace := 1; var left := 0.0; var drift := 0.0; var cur := 0; var waiting := {
 var news: Array[Dictionary] = [] # {text, level, acts, until}
 var blank := func(_j: int) -> Variant: return null # the bare land of a city, once it has been read: Sim or null
 var fresh := func(_j: int) -> void: pass           # a city's look from afar has changed
+var show := func(_j: int) -> void: pass            # take the camera to a city
+var plan := func() -> void: pass                   # open the expedition
+var hinted := false
 static func world(host_name: String, title: String) -> Realm:
 	var r := Realm.new(); r.rules = Planet.new(); r.rules.players = [{name = host_name}]; r.shared = true; r.name = title; return r
 func mine(j: int) -> bool: return j >= 0 and rules.cities[j].who == me
@@ -57,7 +60,13 @@ func run(dt: float) -> void:
 			if not s.follow(dt, f.upto, f.orders) and now() - f.get("mended", -99.0) > MEND: f.mended = now(); f.fresh = false; link.tell({do = "lost", j = j}) # it went wrong: ask for the whole city again
 			elif follows[j].upto - s.tick > 400: follows[j].fresh = false; link.tell({do = "lost", j = j})
 		if j != cur: s.added.clear(); s.removed.clear()
+	for j in sims: # a refuge calls out, wherever you are
+		if mine(j) and sims[j] is Refuge and not sims[j].cry.is_empty():
+			for c in sims[j].cry: if j != cur or c.level < 2: tell(c.text, c.level, [["Show me", _look.bind(c.text, j)]] if j != cur and c.level else [], 25.0 if c.level else 14.0); if c.level == 2 and pace > 1: set_pace(1)
+			sims[j].cry.clear()
+	if not hinted and Expedition.ready_for(self) and sims[home()].can_found() == "": hinted = true; var t := "Your Citadel can now send people into the deep desert."; tell(t, 0, [["Choose a place", func() -> void: hush(t); plan.call()], ["Later", func() -> void: hush(t)]], 90.0)
 	_unload(); _again()
+func _look(text: String, j: int) -> void: hush(text); show.call(j)
 ## Which of a friend's cities this computer looks at.
 func follow(j: int, on: bool) -> void:
 	if on == follows.has(j) or mine(j): return
@@ -87,17 +96,18 @@ static func mend(s: Sim, data: Dictionary) -> void:
 func sum(j: int) -> Dictionary:
 	if not sims.has(j) or not mine(j): return sums.get(j, {}) if not sims.has(j) or sums.has(j) else of(sims[j])
 	return of(sims[j])
-static func of(s: Sim) -> Dictionary: return {people = s.people, stage = s.stage, money = int(s.money), water = int(s.water + s.barrels), holds = int(s.holds), stock = int(s.stock), dry = s.short > 0.02, storm = s.storm(), wind = s.dry(), hunt = s.sands.worm.get("state", "") == "hunt", day = s.day(), got = s.got}
+static func of(s: Sim) -> Dictionary: return {people = s.people, stage = s.stage, money = int(s.money), water = int(s.water + s.barrels), holds = int(s.holds), stock = int(s.stock), dry = s.short > 0.02, storm = s.storm(), wind = s.dry(), hunt = s.sands.worm.get("state", "") == "hunt", day = s.day(), got = s.got, deep = s is Refuge, rank = s.rank().name}
 static func of_save(d: Dictionary) -> Dictionary: # the same, from a city that isn't running
 	var n := 0; for h in d.houses: n += h.people
-	var t: Dictionary = d.get("trade", {}); return {people = n, stage = d.get("stage", 0), money = int(d.get("money", 0)), water = int(d.get("water", 0) + t.get("barrels", 0.0)), holds = 0, stock = int(t.get("stock", 0)), dry = false, hunt = false, day = int(d.tick) / Sim.DAY + 1, got = t.get("got", 0)}
+	var t: Dictionary = d.get("trade", {}); return {people = n, stage = d.get("stage", 0), money = int(d.get("money", 0)), water = int(d.get("water", 0) + t.get("barrels", 0.0)), holds = 0, stock = int(t.get("stock", 0)), dry = false, hunt = false, day = int(d.tick) / Sim.DAY + 1, got = t.get("got", 0), deep = d.has("refuge"), rank = (Refuge.STEPS if d.has("refuge") else Stages.LIST)[d.get("stage", 0)].name}
 
 # ---- cities ----
 ## Start or carry on the city at j, which this player holds. b: its bare land.
 func settle(j: int, b: Sim) -> Sim:
 	var s := Sim.like(b); var from: Dictionary = kept.get(j, {})
 	if from.is_empty() or not s.restore(from):
-		s = Sim.like(b); s.start_camp(); if shared: var p: Dictionary = Planet.SITES[j]; s.gift = {air = p.air, spice = p.spice, work = p.work}
+		s = Sim.like(b); s.start_camp(); var p: Dictionary = Planet.SITES[j]; if shared or Planet.deep(j): s.gift = {air = p.air, spice = p.spice, work = p.work, quiet = p.get("quiet", 1.0)}
+		if Planet.deep(j): var t := "Your people have reached %s." % p.land; tell(t, 1, [["Show me", _look.bind(t, j)]], 90.0)
 	s.speed = pace; sims[j] = s; kept.erase(j); return s
 ## Every city as it is now, to be written to disk.
 func cities() -> Dictionary:
@@ -110,6 +120,7 @@ func send(j: int, to: int, load: Dictionary, again := false) -> String:
 	var s := rules.ship_of(j)
 	if not mine(j) or not sims.has(j) or s.is_empty(): return "You have no freighter here."
 	if s.busy or waiting.has(s.id): return "Your freighter is still under way."
+	if Planet.deep(to): return "No freighter can fly into the deep desert. The storms would tear it apart."
 	if to == j or to < 0 or rules.cities[to].who < 0: return "Choose where it should go."
 	var l := {spice = int(load.get("spice", 0)), water = int(load.get("water", 0)), money = int(load.get("money", 0))}; var c: Sim = sims[j]
 	if l.spice + l.water + l.money < 1: return "Choose something to send."
@@ -121,6 +132,20 @@ func send(j: int, to: int, load: Dictionary, again := false) -> String:
 	else: waiting[s.id] = [j, l]; rules.order(o); link.tell(o); link.soon[j] = true
 	return ""
 func _refund(j: int, l: Dictionary) -> void: if sims.has(j): sims[j].order({do = "unload", who = 0, n = 0, spice = l.spice, water = l.water, money = l.money, fresh = 0})
+## Send people from city j to found a refuge. Returns why not, or "".
+var leaving := -1 # the city they left from, until the host has let them go
+func found(j: int, to: int) -> String:
+	if not mine(j) or not sims.has(j) or sims[j] is Refuge: return "Only a city can send people out."
+	if rules.refuge(me) >= 0: return "You have a refuge already."
+	if not rules.trek_of(me).is_empty() or leaving >= 0: return "Your people are on their way already."
+	if not Planet.deep(to) or rules.cities[to].who >= 0 or rules.treks.any(func(t): return t.to == to): return "Someone else is there, or on the way."
+	var why: String = sims[j].can_found(); if why != "": return why
+	sims[j].order({do = "outfit", who = 0}); var o := {do = "found", who = me, from = j, to = to}
+	if decides():
+		if rules.order(o) == 0: stayed_home(j); return "They could not leave."
+	else: leaving = j; link.tell(o); link.soon[j] = true
+	return ""
+func stayed_home(j: int) -> void: if sims.has(j): sims[j].order({do = "outfit", who = 0, back = true})
 ## The host says a freighter could not leave: the goods go back into the stores.
 func refused(id: int) -> void: if waiting.has(id): _refund(waiting[id][0], waiting[id][1]); waiting.erase(id); tell("The freighter could not leave. Its goods are back in your stores.", 1)
 func repeat(j: int, on: bool) -> void:
@@ -155,7 +180,8 @@ func take_rules(d: Dictionary) -> void:
 	for s in rules.ships:
 		var o: Dictionary = was.get(s.id, {}); if not o.is_empty() and o.busy == s.busy and o.back == s.back and o.b == s.b and absf(o.t - s.t) < 25.0: s.t = o.t # a small difference is smoothed out over time instead
 		if waiting.has(s.id) and s.busy: waiting.erase(s.id)
+	if leaving >= 0 and not rules.trek_of(me).is_empty(): leaving = -1
 func take_tick(t: int, p: int) -> void:
 	var d := t - rules.tick; if p != pace: pace = p; for j in sims: sims[j].speed = p
-	if absi(d) > 40: rules.tick = t; for s in rules.ships: if s.busy: s.t += d
+	if absi(d) > 40: rules.tick = t; for s in rules.ships + rules.treks: if s.get("busy", true): s.t += d
 	drift = clampf(d * 0.4, -3.0, 3.0) if absi(d) <= 40 else 0.0

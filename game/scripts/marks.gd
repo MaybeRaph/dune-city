@@ -24,10 +24,22 @@ func _circle(x: float, z: float, r: float, col: Color, wide: float) -> void:
 		if p.x < -1e5: return
 		pts.append(p)
 	draw_polyline(pts, col, wide, true)
+## While something is being placed: how much noise each piece makes, and how far a shade net reaches.
+func _refuge(s: Refuge) -> void:
+	for h in s.houses.values():
+		var n := s._heard(h); var m := s.middle(h); if n < 0.4: continue
+		var at := on_screen(m.x, m.y, 9.0); if at.x > -1e5: _tag(at - Vector2(0, 28 * bar.k), ["Noise %.1f" % n], Ui.SPICE if s._reached(h) >= 0 else Color(Ui.SAND, 0.5))
+	if bar.tool == "shadenet" and bar.spot.has("area"): var r: Rect2i = bar.spot.area; _circle((r.position.x + 2) * Sim.CELL - Sim.HALF, (r.position.y + 2) * Sim.CELL - Sim.HALF, (Refuge.PIECES.shadenet.calm + 2) * Sim.CELL, Color(Ui.SAND, 0.8), 1.8 * maxf(bar.k, 1.0))
 func _draw() -> void:
 	if font == null: font = bar._font(500, 0)
 	var s: Sim = bar.main.sim; var d := s.sands; var k := bar.k
 	var red := Color(0.92, 0.27, 0.12); var hunted: int = d.worm.rig if d.worm.get("state", "") in ["hunt", "strike"] and d.worm.kind == "rig" and d.worm.seen else 0
+	if s is Refuge and bar.tool in ["hearth", "rockhall"]: # small diamonds where the rock can take a hall
+		(s as Refuge).seek_cliffs()
+		for c: Vector2i in (s as Refuge).cliffs:
+			var x := (c.x + 0.5) * Sim.CELL - Sim.HALF; var z := (c.y + 0.5) * Sim.CELL - Sim.HALF; var at := on_screen(x, z, 12.0); if at.x < -1e5: continue
+			var m := 7.0 * maxf(k, 1.0); draw_colored_polygon(PackedVector2Array([at + Vector2(0, -m), at + Vector2(m, 0), at + Vector2(0, m), at + Vector2(-m, 0)]), Color(0.62, 0.86, 0.90, 0.9))
+	if s is Refuge and bar.tool != "" and s.lit(): _refuge(s)
 	if bar.tool in bar.DESERT:
 		for f in d.fields:
 			var hot: bool = f.id == over; _ring(f, Ui.SPICE if hot else Color(Ui.SAND, 0.75), (3.0 if hot else 1.6) * maxf(k, 1.0)); var at := on_screen(f.x, f.z + f.r, 1.0)
@@ -52,4 +64,4 @@ func _draw() -> void:
 	var edge := 60.0 * k; var in_view := a.x > edge and a.y > 150 * k and a.x < size.x - edge and a.y < size.y - 190 * k
 	if not in_view: # keep it at the rim of the screen, on the side it comes from
 		var o: Vector3 = bar.main.cam.global_basis.inverse() * (Vector3(d.worm.x, 0, d.worm.z) - Vector3(bar.main.focus.x, 0, bar.main.focus.z)); var way := Vector2(o.x, -o.y).normalized(); var mid := size / 2; var t := minf((mid.x - edge) / maxf(absf(way.x), 0.001), (mid.y - 190 * k) / maxf(absf(way.y), 0.001)); a = mid + way * t
-	var q := (9.0 + 3.0 * beat) * k; draw_colored_polygon(PackedVector2Array([a + Vector2(0, -q), a + Vector2(q, 0), a + Vector2(0, q), a + Vector2(-q, 0)]), Color(red, 0.95)); _tag(a + Vector2(0, 16 * k), ["Worm, %d s" % ceili(d.worm_in(prey)) if timed else "Worm"], red)
+	var q := (9.0 + 3.0 * beat) * k; draw_colored_polygon(PackedVector2Array([a + Vector2(0, -q), a + Vector2(q, 0), a + Vector2(0, q), a + Vector2(-q, 0)]), Color(red, 0.95)); _tag(a + Vector2(0, 16 * k), ["Worm, %d s" % ceili(d.worm_in(prey)) if timed else "Worm, %d s" % ceili((s as Refuge).worm_due()) if s is Refuge else "Worm"], red)

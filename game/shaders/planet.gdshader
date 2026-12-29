@@ -10,7 +10,8 @@ uniform sampler2D h_far : filter_linear, repeat_disable; uniform sampler2D n_far
 uniform sampler2D rock_tex : filter_linear_mipmap_anisotropic, repeat_enable; uniform sampler2D sand_tex : filter_linear_mipmap_anisotropic, repeat_enable; uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable;
 uniform vec3 rock_a = vec3(0.36, 0.280, 0.215); uniform vec3 rock_b = vec3(0.57, 0.470, 0.380); uniform vec3 sand = vec3(0.62, 0.518, 0.428);
 uniform mat3 to_world; uniform mat3 to_site; uniform float site_on = 0.0; uniform float site_mesh = 0.0; // site_mesh: the city's own fine ground is drawn, so stay out of its way
-uniform int towns = 0; uniform vec4 town_at[8]; uniform mat3 town_in[8]; uniform sampler2DArray town_h : filter_linear_mipmap, repeat_disable; // cities seen from too far to draw: a picture of their roofs. town_at: direction, how strongly
+uniform vec3 deeps[4]; // places in the deep desert
+uniform int towns = 0; uniform vec4 town_at[16]; uniform mat3 town_in[16]; uniform sampler2DArray town_h : filter_linear_mipmap, repeat_disable; // cities seen from too far to draw: a picture of their roofs. town_at: direction, how strongly
 uniform vec4 cast = vec4(0.0); uniform vec4 cast_way = vec4(0.0); // the shadow of the ship being watched: x, z, reach, height
 const float FAR = 24576.0; const float QUARTER = 0.78539816; const float HALF = QUARTER * PLANET; const float FN = 2048.0; const float FE = 16.0; const float TILE = 4096.0;
 const vec3 FACE_N[6] = vec3[6](vec3(1, 0, 0), vec3(-1, 0, 0), vec3(0, 1, 0), vec3(0, -1, 0), vec3(0, 0, 1), vec3(0, 0, -1));
@@ -54,7 +55,7 @@ void soil(vec2 c, vec2 gx, vec2 gy, float y, vec4 nn, float dunes, float dist, f
 	vec3 dune = sand * vec3(0.80, 0.755, 0.70) * mix(0.93, 1.06, m.b) * mix(0.96, 1.04, m2.b) * mix(1.0, mix(0.74, 1.26, s.r), 0.2 + 0.6 * fine); sc2 = mix(sc2, dune, max(open_, dunes));
 	vec2 d2 = (s.gb * 2.0 - 1.0) * fine * 0.9; push = push * rock + vec3(d2.x, 0.0, d2.y) * (1.0 - rock); col = mix(sc2, rc, rock);
 }
-vec2 roofs(int i, vec2 q, float lod){ vec2 u = q / 1792.0 + 0.5; return vec2(textureLod(town_h, vec3(u, float(i)), lod).r, textureLod(town_h, vec3(u, float(i + 4)), lod).r); } // buildings; rocks standing on the plain
+vec2 roofs(int i, vec2 q, float lod){ vec2 u = q / 1792.0 + 0.5; return vec2(textureLod(town_h, vec3(u, float(i)), lod).r, textureLod(town_h, vec3(u, float(i + 8)), lod).r); } // buildings; rocks standing on the plain
 float roof(int i, vec2 q, float lod){ vec2 r = roofs(i, q, lod); return max(r.x, r.y); }
 void fragment(){
 	vec3 d = normalize(dir); vec3 up = to_world * d; vec2 gx = dFdx(ab); vec2 gy = dFdy(ab); float dist = distance(wp, CAMERA_POSITION_WORLD); float px = max(length(gx), length(gy));
@@ -74,6 +75,7 @@ void fragment(){
 		vec2 qx = dFdx(q); vec2 qy = dFdy(q); vec4 nn = textureGrad(n_far, q / FAR + 0.5, qx / FAR, qy / FAR); vec3 c3; float rk; vec3 push; float g2; float open_ = smoothstep(470.0, 700.0, q.y); soil(q, qx, qy, hgt, nn, 0.0, dist, px, open_, c3, rk, push, g2); vec2 sl = nn.xy * 2.0 - 1.0;
 		mat3 back = transpose(to_site); vec3 X = normalize(back[0] - d * dot(back[0], d)); vec3 Z = cross(X, d); vec3 n2 = normalize(d * sqrt(max(0.02, 1.0 - dot(sl, sl))) + X * (sl.x + push.x) + Z * (sl.y + push.z)); col = mix(col, c3, home); rock = mix(rock, rk, home); hollow = mix(hollow, nn.z, home); N = normalize(mix(N, n2, home));
 	}
+	float far_out = 0.0; for (int i = 0; i < 4; i++) far_out = max(far_out, dot(d, deeps[i])); col *= mix(vec3(1.0), vec3(0.62, 0.55, 0.50), rock * smoothstep(0.99396, 0.99875, far_out)); // 11 to 5 km round them the rock is dark
 	// Cities too far off to draw: their roofs as a relief, lit by the same sun.
 	vec3 glow = vec3(0.0); float seen = 1.0;
 	for (int i = 0; i < towns; i++){

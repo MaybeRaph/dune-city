@@ -5,7 +5,7 @@ import numpy as np, os, sys, bpy, zlib
 A=sys.argv[sys.argv.index('--')+1:]; RT=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); OUT=os.path.join(RT,"game","assets"); TMP=os.path.join(RT,"art","tmp"); os.makedirs(TMP,exist_ok=True)
 M=2048; R=100000.; HALF=R*np.pi/4; N=int(os.environ.get('SMALL','2048')); EDGE=N//128; F=np.float32 # EDGE: pixels each map reaches past its own face, so neighbours blend without a line
 FACES=[((1,0,0),(0,0,-1),(0,1,0)),((-1,0,0),(0,0,1),(0,1,0)),((0,1,0),(1,0,0),(0,0,-1)),((0,-1,0),(1,0,0),(0,0,1)),((0,0,1),(1,0,0),(0,1,0)),((0,0,-1),(-1,0,0),(0,1,0))]
-SITES=[("",38.,0.),("s2",6.,34.),("s3",8.,-30.),("s4",66.,50.)]      # file prefix, latitude, longitude. North is +y; at each site x is east and z is south
+SITES=[("",38.,0.),("s2",6.,34.),("s3",8.,-30.),("s4",66.,50.),("d1",-7.,9.),("d2",-22.,39.),("d3",-28.,-30.),("d4",2.,63.)]      # file prefix, latitude, longitude. North is +y; at each site x is east and z is south
 def smooth(a,b,x): t=np.clip((x-a)/(b-a),0,1); return t*t*(3-2*t)
 def frame(lat,lon):
     a,o=np.radians(lat),np.radians(lon); up=np.array([np.cos(a)*np.sin(o),np.sin(a),np.cos(a)*np.cos(o)]); e=np.array([np.cos(o),0,-np.sin(o)]); return e,up,np.cross(e,up)
@@ -41,6 +41,7 @@ def land(d):
         e,up,s=frame(la,lo); y=d@up; near=y>np.cos(26000/R)
         if not near.any(): continue
         q=d[near]; x,z=q@e,q@s; l=np.hypot(x,z)+1e-9; r=R*np.arcsin(np.clip(l,0,1)); x,z=x/l*r,z/l*r; m=far_map(pre); hs=bil(m,(x/24576+.5)*M,(z/24576+.5)*M); k=1-smooth(8800,11800,r)
+        if pre[:1]=="d": h[near]=h[near]*(1-k)+hs*k; rock[near]=rock[near]*(1-k)+k*smooth(22,70,hs); dune[near]=dune[near]*(1-k)+.9*k*(1-smooth(22,70,hs)); ice[near]*=1-k; basin[near]*=1-k; continue # the deep desert: no mountains round it, just more of the same sand
         n0=h[near]; rk=rock[near]; du=dune[near]; belt=(1-smooth(11000,24000,r+3500*noise(q*60))); north=smooth(2500,-3500,z+2600*noise(q*45+9)); rr=np.maximum(rk*(1-belt*(1-north)),belt*north); mt=rr*(230+900*ridged(q*26+4,6))
         n1=n0*(1-belt)+belt*(mt*north+(1-north)*20*noise(q*90)); h[near]=n1*(1-k)+hs*k; rock[near]=rr*(1-k)+k*smooth(40,150,hs); dune[near]=np.maximum(du*(1-belt),belt*(1-north)*.75)*(1-rr); ice[near]*=1-belt
     return h.astype(F),rock.astype(F),dune.astype(F),ice.astype(F),basin.astype(F)

@@ -95,6 +95,7 @@ func _land(v: Control) -> void:
 func _lands(v: Control) -> void:
 	var r: Planet = link.realm.rules if link and link.realm else Planet.new(); var g := GridContainer.new(); g.columns = 2; g.add_theme_constant_override("h_separation", roundi(12 * k)); g.add_theme_constant_override("v_separation", roundi(12 * k)); v.add_child(g)
 	for j in Planet.SITES.size():
+		if Planet.deep(j): continue # nobody can start there
 		var s: Dictionary = Planet.SITES[j]; var who: int = r.cities[j].who; var b := _button("", 18, func() -> void: place = j; show_page.call_deferred(page)); b.custom_minimum_size = Vector2((WIDE - 12) / 2, 128) * k; _dress(b, place == j, Vector2(16, 10), true); g.add_child(b); b.disabled = who >= 0; b.modulate.a = 0.5 if who >= 0 else 1.0
 		var q := VBoxContainer.new(); _gap(q, 5); q.mouse_filter = Control.MOUSE_FILTER_IGNORE; q.set_anchors_preset(Control.PRESET_FULL_RECT); q.offset_left = 18 * k; q.offset_right = -18 * k; q.offset_top = 11 * k; b.add_child(q); q.add_child(_head(s.land, 17, GLOW if place == j else SAND, 0.16))
 		var t := _label("%s's city stands here." % r.players[who].name if who >= 0 else s.about, 15, DIM); t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; q.add_child(t); var h := HBoxContainer.new(); _gap(h, 18); h.mouse_filter = Control.MOUSE_FILTER_IGNORE; q.add_child(h)

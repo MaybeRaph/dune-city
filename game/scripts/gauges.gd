@@ -10,14 +10,14 @@ func _plaque() -> Dictionary: # small and quiet: the number is in the bar at the
 	var stay := bar._track(v, 0.0, 3, Color(bar.HUES.airwell, 0.80)); var goes := ColorRect.new(); goes.color = Ui.SPICE; goes.anchor_bottom = 1.0; goes.mouse_filter = Control.MOUSE_FILTER_IGNORE; stay.get_parent().add_child(goes)
 	return {box = p, stay = stay, goes = goes, at = Vector2.ZERO, on = false}
 func _process(dt: float) -> void:
-	var s: Sim = bar.main.sim; var bad := s.dry() or s.storm(); var show_: bool = (bad or bar.tool == "cistern") and bar.main.dist < 1500.0 and not (bar.main.globe and bar.main.globe.on)
+	var s: Sim = bar.main.sim; var bad := s.dry() or s.storm(); var show_: bool = (bad or bar.tool in ["cistern", "deepcistern"]) and bar.main.dist < 1500.0 and not (bar.main.globe and bar.main.globe.on)
 	if size_k != bar.k: for q in made.values(): q.box.queue_free()
 	if size_k != bar.k: made.clear(); size_k = bar.k
 	for q in made.values(): q.on = false
 	if show_:
 		var full := clampf(s.water / maxf(s.holds, 1.0), 0.0, 1.0); var falls := bad and s.used > s.made; var low := clampf(s.after_wind() / maxf(s.holds, 1.0), 0.0, full) if falls else full; var taken: Array[Rect2] = []; var top := 170.0 * bar.k; var foot: float = size.y - 150.0 * bar.k
 		for id in s.wells:
-			if not s.houses.has(id) or Sim.WORKS[s.houses[id].piece].store < 200.0: continue
+			if not s.houses.has(id) or s.pieces()[s.houses[id].piece].get("store", 0.0) < 200.0: continue
 			var m := s.middle(s.houses[id]); var at: Vector2 = bar.marks.on_screen(m.x, m.y, 20.0); if at.x < 0.0 or at.x > size.x or at.y < top or at.y > foot: continue
 			var room := Rect2(at - Vector2(125, 100) * bar.k, Vector2(250, 200) * bar.k); if taken.any(func(r): return r.intersects(room)): continue
 			taken.append(room); if not made.has(id): made[id] = _plaque()

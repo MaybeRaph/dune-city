@@ -26,13 +26,15 @@ func _init(m: Node) -> void:
 	for c in rules.cities: sites.append({state = 0})
 	sites[0] = {state = 3, near_img = m.near_img, far_img = m.far_img, tex = m.land_tex, blank = Sim.like(m.sim), tops = m.tops_land}; take_realm()
 	mat = m.shader("planet"); for n in ["rock", "sand", "noise"]: mat.set_shader_parameter(n + "_tex", m.tex(n))
+	mat.set_shader_parameter("deeps", rules.cities.filter(func(c): return c.get("deep", false)).map(func(c): return c.f.y))
 	mm = MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true; mm.mesh = m.grid(1.0, 32, 1.0); mm.instance_count = MOST; mm.visible_instance_count = 0; buf.resize(MOST * 16)
 	for i in MOST: buf[i * 16] = 1.0; buf[i * 16 + 5] = 1.0; buf[i * 16 + 10] = 1.0
 	node = MultiMeshInstance3D.new(); node.multimesh = mm; node.material_override = mat; node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; node.custom_aabb = AABB(Vector3.ONE * -3.0 * R, Vector3.ONE * 6.0 * R); node.visible = false; m.world.add_child(node)
 	tasks.append(WorkerThreadPool.add_task(_read_planet)); for j in rules.held(main.realm.me): need(j)
 ## A game begins or is swapped for another: whose cities these are comes from main.realm.
 func take_realm() -> void:
-	var r: Realm = main.realm; r.blank = _blank; r.fresh = _changed; flight = {}; watch = 0; before = {}; ways = {}; stale = {}
+	var r: Realm = main.realm; r.blank = _blank; r.fresh = _changed; r.show = go; r.plan = func() -> void: if main.expedition: main.expedition.open()
+	flight = {}; watch = 0; before = {}; ways = {}; stale = {}
 	for u in hull.values(): for n in u.parts: n.queue_free()
 	hull = {}
 func _blank(j: int) -> Variant: return sites[j].get("blank")
@@ -68,8 +70,8 @@ static func _stones(near: Image, far: Image) -> Image:
 	var im := Image.create_from_data(512, 512, false, Image.FORMAT_RF, a.to_byte_array()); im.convert(Image.FORMAT_RH); im.generate_mipmaps(); return im
 func _planet_read(stones: Image, a: Array[Image], b: Array[Image], t: Array[Image], h: Array[Image], mk: Array[Image]) -> void:
 	hs = h; masks = mk; mat.set_shader_parameter("faces_a", _array(a)); mat.set_shader_parameter("faces_b", _array(b)); mat.set_shader_parameter("tile_n", _array(t)); mat.set_shader_parameter("faces_h", _array(h.slice(0, 6))); mat.set_shader_parameter("tile_h", _array(h.slice(6, 8)))
-	for i in 8: town_pics.append(_picture(null)) # 0 to 3: roofs of each city; 4 to 7: the rocks on its plain
-	town_pics[4] = stones
+	for i in 16: town_pics.append(_picture(null)) # 0 to 7: roofs of each city; 8 to 15: the rocks on its plain
+	town_pics[8] = stones
 	town_tex = _array(town_pics); mat.set_shader_parameter("town_h", town_tex); _use_land(0)
 	for f in 6: roots.append(_tile(f, 0.0, 0.0, HALF * 2.0))
 	ready = true
@@ -80,16 +82,20 @@ static func heights(n: String) -> Image: return Image.create_from_data(2048, 204
 static func slopes(n: String) -> Image: var im := Image.load_from_file(ProjectSettings.globalize_path("res://assets/%s_n.png" % n)); im.generate_mipmaps(); return im
 func _read_site(j: int) -> void:
 	var pre: String = rules.cities[j].pre; var s := {state = 1, near_img = heights(pre + "near"), far_img = heights(pre + "far"), pics = [slopes(pre + "near"), slopes(pre + "far")], tex = []}
-	s.blank = Sim.new(s.near_img.get_data().to_float32_array(), 2048, main.NEAR); s.tops = main.land_tops(s.near_img, s.far_img); s.stones = _stones(s.near_img, s.far_img); s.relief = main.reliefs(s.near_img); _site_read.call_deferred(j, s)
+	var h: PackedFloat32Array = s.near_img.get_data().to_float32_array(); s.blank = Refuge.new(h, 2048, main.NEAR) if Planet.deep(j) else Sim.new(h, 2048, main.NEAR); s.tops = main.land_tops(s.near_img, s.far_img); s.stones = _stones(s.near_img, s.far_img); s.relief = main.reliefs(s.near_img); _site_read.call_deferred(j, s)
 func _site_read(j: int, s: Dictionary) -> void:
 	sites[j] = s; if not main.realm.shared: _found(j)
 	while not ready: await main.get_tree().process_frame
-	town_pics[j + 4] = s.stones; town_tex.update_layer(s.stones, j + 4)
+	town_pics[j + 8] = s.stones; town_tex.update_layer(s.stones, j + 8)
 ## Alone, the second city comes grown, unless the last session left something of it.
 func _found(j: int) -> void:
 	var r: Realm = main.realm; if not r.mine(j) or r.sims.has(j): return
 	if not r.kept.has(j): var f := FileAccess.open_compressed("res://assets/%s.city" % rules.cities[j].pre, FileAccess.READ, FileAccess.COMPRESSION_ZSTD); if f: r.kept[j] = f.get_var()
 	var c := r.settle(j, sites[j].blank); c.added.clear(); c.removed.clear(); stale[j] = true
+## This player's refuge begins, or goes on, as soon as its land has been read.
+func _refuge() -> void:
+	var r: Realm = main.realm; var j: int = r.rules.refuge(r.me); if j < 0 or r.sims.has(j) or main.title and main.title.on: return
+	need(j); if sites[j].has("blank"): var c := r.settle(j, sites[j].blank); c.added.clear(); c.removed.clear(); stale[j] = true
 ## The roofs of a city nobody has visited yet, drawn from the list of its buildings.
 func _sketch(houses: Array) -> Image:
 	var im := Image.create_empty(512, 512, false, Image.FORMAT_RF); var f := Sim.CELL / 1792.0 * 512.0; var v: CityView = main.city
@@ -154,7 +160,7 @@ func _tiles() -> void:
 func frame(dt: float) -> void:
 	if not ready: return
 	if not stale.is_empty(): _roofs()
-	_company(); _mode(); if on: _travel(dt)
+	_refuge(); _company(); _mode(); if on: _travel(dt)
 	var want := 1.0 if on else smoothstep(1300.0, BACK, main.dist); bend = want if main.snap else move_toward(bend, want, minf(dt, 0.05) * (3.2 if on else 1.4)); if want == 1.0 and bend > 0.97: bend = 1.0
 	RenderingServer.global_shader_parameter_set("bend", bend); fresh = move_toward(fresh, 1.0, dt * 1.6)
 	var round_ := bend >= 1.0; if round_ and not node.visible: tiles_at = Vector3.INF; _tiles() # the camera was placed before the land was round: without this the first frame has no ground
@@ -166,7 +172,7 @@ func frame(dt: float) -> void:
 	if round_:
 		mat.set_shader_parameter("to_world", F.transposed()); mat.set_shader_parameter("site_on", fresh); mat.set_shader_parameter("site_mesh", 1.0 if show_ else 0.0); var at := []; var ins := []
 		for j in rules.cities.size(): var f: Basis = rules.cities[j].f; at.append(Vector4(f.y.x, f.y.y, f.y.z, 0.0 if j == cur and show_ else 1.0)); ins.append(f.transposed())
-		mat.set_shader_parameter("towns", at.size()); while at.size() < 8: at.append(Vector4.ZERO); ins.append(Basis.IDENTITY)
+		mat.set_shader_parameter("towns", at.size()); while at.size() < 16: at.append(Vector4.ZERO); ins.append(Basis.IDENTITY)
 		mat.set_shader_parameter("town_at", at); mat.set_shader_parameter("town_in", ins)
 	_sun(dt); _ships(dt)
 ## Take the camera over from the city, and hand it back.
@@ -270,6 +276,8 @@ func _fly(dt: float) -> void:
 	if flight.has("ship"): for s in rules.ships: if s.id == flight.ship: flight.b = _carry(flight.a, ship_at(s)[0])
 	main.to.dist = exp(lerpf(log(flight.d0), log(flight.d1), e) + flight.hump * pow(sin(PI * t), 1.5)); if t >= 1.0: watch = flight.get("ship", 0); flight = {}
 func go(j: int) -> void: var q: Vector3 = before.focus if j == cur and before.has("focus") else Vector3(6, 0, 82); _start(Planet.at(rules.cities[j].f, q.x, q.z), 1500.0 if on or j != cur else 600.0); flight.city = j
+## Look down on a place from far above, without landing there.
+func overlook(j: int) -> void: _start(Planet.at(rules.cities[j].f, 0.0, 0.0), 5600.0) # low enough to see the shape of the place
 func out() -> void: # the whole globe
 	if not on: _enter()
 	_start(G, 400000.0)

@@ -91,12 +91,11 @@ The user's notes after playing step 4: milestones that unlock buildings, a loop 
 Agreed by voice: one planet you can zoom out to and turn right round, desert between the cities, ships you can find and follow, room for several cities per player. For now it stays on this one planet; other planets, space travel and fighting rival houses come later.
 - **Size:** a globe 200 km across, 628 km round, about 126,000 square km. Cities stand about 70 km apart, so there is room for dozens. A flight between the two takes almost five days (five minutes at normal speed).
 - **One zoom:** the city's own camera works up to 2.6 km and is unchanged. Beyond that the planet camera takes over, up to 430 km. The ground is the same land all the way; flat city land bends onto the globe while you zoom.
-- **Cities:** your own, and a grown second one to visit and build in. Both run at once; only the one you look at is drawn. A city can stand only where its land has been made in advance (`SITES` in `game/scripts/planet.gd`, then `art/build.sh`).
+- **Cities:** a new game played alone starts with one city, as in co-op. Games saved before 28 December 2026 keep the grown second one they had. All of a player's cities run at once; only the one you look at is drawn. A city can stand only where its land has been made in advance (`SITES` in `game/scripts/planet.gd`, then `art/build.sh`).
 - **Freighters** carry real goods (see Playing together). Each city has one. It rises straight up, keeps at least 190 m above every mountain on its way, and turns while it rises and lands. `bench=flight` checks every route. The camera is tied to the ship it follows, so uneven frames never make it shake.
 - **Controls:** wheel or Tab to go out and back, click a city to fly there, click a ship to follow it, drag to turn, W A S D to move. A city's label warns when a worm hunts there.
 - **Saving:** both cities, the ship and its place are saved. Older saves open as before and simply gain the planet.
-- **Known limits:** mountains far from any city look soft from close by. There is no way yet to found a further city.
-- **Next, not agreed:** founding cities at chosen places.
+- **Known limits:** mountains far from any city look soft from close by.
 
 ## Playing together (first version built 28 December 2026)
 Agreed by voice: one to four players on one planet, a camp each, one player hosts, and goods can be sent between cities. Rival houses run by the computer, war, alliances, a moving market and other planets come later; every city, ship and cargo already has an owner so they can be added.
@@ -132,9 +131,35 @@ Agreed by voice: one to four players on one planet, a camp each, one player host
 - **Dry wind.** Bleached air, sand streaming over the ground, bending palms. The store in the top bar shows in orange what this wind will still take, and each cluster of cisterns has a small, quiet level gauge (the user asked for it to be subtle: no numbers). A storm and a dry wind never come together.
 - **Shadows and speed.** Stored sunlight now comes in pairs: the next is worked out in strips over about three seconds, for where the sun will be, and the picture fades to it. Measured at 4K: almost nothing for that and for the dry wind, 1.8 ms a frame while a storm is near.
 
+## The deep desert (stage one of four, built 28 December 2026, not yet judged)
+Asked for by voice: something to do after the last milestone that looks and plays differently from the cities in the north, is more dangerous and more rewarding, and needs the player's hand. Agreed stages: **1 founding and the refuge itself (built)**, 2 gathering and storage, 3 convoys and dangers, 4 the desert people and new resources. Names in the game are our own, none from the books or films.
+
+- **Founding.** A Capital with a Citadel can send 24 people, 200 water and 12,000 money to one of four places (the button is on the Citadel, on the planet and in a message). They walk for 3 to 5 days and can be watched on the planet. One refuge for each player, one player on each place. Ships and freighters never fly there.
+- **Four places** (`Planet.SITES`, 4 to 7): the Broken Crown (a bowl with one gate), the Long Shadow (a cleft: much dew, but the sand carries noise), the Hidden Rooms (closed hollows: quiet and dry), the Quiet Teeth (towers in open sand: good for crafts, open to the worm).
+- **What is different** (`refuge.gd`, a kind of `Sim`): no streets, districts or money. Pieces are put down one by one round a hearth and paid for in supplies, which people use up and craft halls make. Water is dew, caught by snares.
+- **Noise.** Everything that works makes noise, and the sand bears only so much of it. Above that the worm stirs and comes for the loudest thing it can reach. While building, red sand shows where it can go; rock keeps it out. Shade nets halve noise. **Lie still (L)** stops all noise, and all work, until the worm loses the trail.
+- **Storms** take people who have no shelter, and tents without a shade net.
+- **Milestones:** Hiding place, Refuge (50 people, a craft hall), Stronghold (120, a still house), Hidden city (280, a rock hall). Rock halls need a cliff: blue marks show where one fits while a hearth or a rock hall is held.
+- **Never a dead end:** six people always stay, so a refuge can be saved from any state.
+- **Look:** darker, redder rock and stone, cloth and low walls, thicker air, people on foot. The same lighting as everywhere.
+- **Not there yet:** nothing goes between a refuge and the city. That is stages 2 and 3.
+- **Checked by** `game/tests/refuge.gd` (rules on all four places), `tests/coop.gd` (founding and visiting with four players) and `bench=refuge` (the whole way in the real game, with pictures). At 4K a frame takes about as long as in a city, 8.5 to 9.6 ms.
+
+## Long-term roadmap (agreed by voice, 28 December 2026)
+The order the game grows in. Each step is planned and ordered on its own; only the first two are under way. Names in the game stay our own, none from the books or films.
+
+1. **Home city**, from camp to Capital and its Citadel. Built.
+2. **Deep desert refuge**, in four stages (see above). Stage one is built.
+3. **Research stations at the poles**, small outposts rather than cities. They bring in a new, rare resource that makes space travel possible.
+4. **The fleet city**, a second full city, bigger than the first and built around the new resource. The first city grows towards its Citadel; this one grows towards a fleet: many small ships, carried together inside one huge carrier ship.
+5. **The navigator.** The carrier needs someone who can guide it through space. The player gathers enough spice to fill a tank in which a person becomes one, so spice is worth more than money.
+6. **Leaving the planet:** trade between worlds, and later war. The rival houses run by the computer and the moving market belong here, as the other side of that trade and war.
+
+**To decide later:** what the rare resource is (one idea: a very pure form of spice), whether the navigator is made once or can grow with the fleet, and names for the carrier, the navigator and the stations.
+
 ## Asked about, not ordered
-- **Further cities** (asked about, not ordered): there is no way to found one. Suggested: from the City stage, paid with a freighter of money, water and settlers, once more land has been made.
+- **Further ordinary cities** (asked about, not ordered): there is no way to found one. Suggested: from the City stage, paid with a freighter of money, water and settlers, once more land has been made.
 
 ## Still open
-- Founding further cities, rival houses, war, alliances and a market: agreed for later, not planned yet.
+- Further ordinary cities, rival houses, war, alliances and a market: agreed for later, not planned yet.
 - Names for the four lands and the game itself are placeholders until the user picks.

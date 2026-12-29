@@ -67,14 +67,46 @@ STRIPS=4; PAD=72
 ISL2=[(-640,-190,85,60),(330,-210,105,70),(-160,-300,70,44),(610,120,75,52),(-40,-190,42,24),(-700,150,60,30),(720,-90,70,66)]
 ISL3=[(-420,-230,80,52),(120,-260,110,66),(520,-60,70,44),(-620,60,70,38),(-130,-150,50,28),(660,200,60,40),(380,-310,80,60)]
 ISL4=[(-260,-260,120,80),(80,-340,80,48),(470,-180,90,58),(-560,-60,80,46),(640,90,70,36),(240,-130,44,22),(-700,220,64,44)]
+# The deep desert (files d1 to d4): a sea of high dunes, and in it one broken mass of dark rock with sand floors hidden inside, where a refuge can stand.
+# courts: x, z, radius. ways: canyons between them, as points and half their width. size: how far the rock reaches east and north. teeth: loose towers instead of one mass.
+DEEP=dict(d1=dict(size=(760,640),courts=[(10,60,205),(-455,-30,92),(395,-205,108)],ways=[([(-120,20),(-300,-60),(-440,-30)],30),([(130,-30),(260,-150),(390,-200)],34),([(40,200),(90,420),(60,760)],44)]),
+ d2=dict(size=(880,520),courts=[(0,55,118),(-420,70,84),(430,-30,96)],ways=[([(-900,150),(-640,110),(-420,70),(-200,20),(0,55),(210,70),(430,-30),(660,10),(950,-60)],56),([(20,0),(-20,-190),(60,-370)],34),([(430,-60),(400,-250)],38),([(-400,60),(-450,-180)],32)]),
+ d3=dict(size=(720,700),courts=[(0,50,142),(-370,190,128),(350,-90,136),(-60,-350,104)],ways=[([(-90,80),(-230,110),(-360,190)],27),([(100,20),(220,-60),(340,-90)],27),([(0,-60),(40,-200),(-50,-340)],25),([(-400,260),(-430,480),(-380,820)],36)]),
+ d4=dict(size=(800,620),courts=[(0,50,135)],ways=[],teeth=[(-190,-90,105),(60,-190,120),(270,-70,95),(250,150,70),(-230,130,80),(-60,240,55),(-430,-20,100),(-400,-260,110),(480,-240,105),(520,60,85),(-600,190,70),(120,-430,90),(-140,-430,75),(700,-60,60),(420,300,46),(-420,330,52)]))
+LAND=None
+def deep_base(x,z):
+    q=DEEP[LAND]; wx=x+58*fbm(x/150,z/150,4); wz=z+58*fbm(x/150+40,z/150,4); f=np.full(x.shape,1e5) # f: metres outside the nearest sand floor, below 0 on it
+    for a,b,r in q["courts"]: f=np.minimum(f,np.hypot(wx-a,(wz-b)*1.06)-r)
+    for P,w in q["ways"]:
+        for (a,b),(c,d) in zip(P,P[1:]): t=np.clip(((wx-a)*(c-a)+(wz-b)*(d-b))/((c-a)**2+(d-b)**2),0,1); f=np.minimum(f,np.hypot(wx-a-t*(c-a),wz-b-t*(d-b))-w*(1+.25*perlin(x/140,z/140)))
+    ex=x+260*fbm(x/620+7,z/620,5); ez=z+260*fbm(x/620+70,z/620,5); e=np.hypot(ex/q["size"][0],(ez+40)/q["size"][1]); inside=(1-e)*min(q["size"]) # metres in from the rim of the rock, which is torn into capes and bays
+    if "teeth" in q:
+        g=np.full(x.shape,-1e5)
+        for a,b,r in q["teeth"]: g=np.maximum(g,r-np.hypot(wx-a,wz-b))
+        inside=np.minimum(g,f)
+    up=smooth(430,-420,z); peaks=ridged(ex/420+3,ez/420,5); tall=(20+70*up)*(.35+1.15*peaks)+34*smooth(.55,1.,peaks)*up+9*fbm(x/60,z/60,3) # low toward the south, so the light and the eye get in
+    if "teeth" in q: tall=(34+50*up)*(.8+.5*perlin(x/170,z/170))+10*fbm(x/60,z/60,3)
+    rk=np.maximum(tall,8)*smooth(0,20,np.minimum(f,inside*1.0))*(.42+.58*smooth(8,210,np.minimum(f*1.7,inside)))
+    out=np.zeros_like(x); R=np.random.default_rng(int(LAND[1])*31) # lone rocks far out, never two places alike
+    for i in range(9): t=(i+R.random()*.8)/9*2*np.pi; far=R.uniform(2300,7600); a,b=far*np.cos(t),far*np.sin(t); r=R.uniform(130,430); h=r*.36; d=np.hypot((ex-a)*R.uniform(.7,1.4),ez-b)/r; out=np.maximum(out,h*(.6*(1-smooth(.55,1.,d))+.4*(1-smooth(.1,.8,d)))*(.85+.3*perlin(x/90,z/90)))
+    rk=np.maximum(rk,out)
+    # the sand sea: long waves as high as a house block is long, with smaller ones riding on them, scoured low round the rock
+    dx=x+190*perlin(x/1500,z/1500); u=(z*.86+dx*.52)/560+1.05*perlin(x/1500+3,z/1500)+.30*perlin(x/480,z/480); fr=u-np.floor(u); w1=np.where(fr<.76,np.clip(fr/.76,0,1)**1.35*(1.08-.08*fr/.76),np.clip((1-fr)/.24,0,1)**1.1)
+    v=(z*.80-dx*.60)/150+2.1*perlin(x/430+30,z/430)+.5*perlin(x/140,z/140+50); fv=v-np.floor(v); w2=np.where(fv<.80,(fv/.80)**1.3,np.clip((1-fv)/.20,0,1)); w2=w2*smooth(-.18,.38,perlin(x/390+60,z/390)); # the small ones come in patches
+    e2=np.hypot((x+260*fbm(x/620+7,z/620,2))/q["size"][0],(z+260*fbm(x/620+70,z/620,2)+40)/q["size"][1]); open_=np.clip((e2-1.02)*min(q["size"]),0,None)
+    sea=w1*62*(.55+.75*np.clip(perlin(x/2300+8,z/2300)+.5,0,1))+w2*8*(.4+.6*w1)+4*fbm(x/300,z/300,3)-4; sea=sea*smooth(10,330,open_)*(1-.8*smooth(4,60,rk))
+    foot=2.2*smooth(-20,0,np.minimum(f,60))*(rk<40); flat=.9*fbm(x/95,z/95,3)+.5*np.sin((x*.5+z*.86)/23+2*perlin(x/120,z/120))
+    return rk+flat+foot+sea, rk
 def site(pre):
-    global _P,_G,ISL
+    global _P,_G,ISL,LAND
+    LAND=pre if pre in DEEP else None
+    if LAND: r=np.random.default_rng(int(pre[1])*97+5); _P=r.permutation(1024); _G=r.normal(size=(1024,2)); _G/=np.linalg.norm(_G,axis=1,keepdims=True); return
     if pre: r=np.random.default_rng(sum(map(ord,pre))*31); _P=r.permutation(1024); _G=r.normal(size=(1024,2)); _G/=np.linalg.norm(_G,axis=1,keepdims=True); ISL=dict(s2=ISL2,s3=ISL3,s4=ISL4)[pre]
 def level(name,N,size,k):
     """One horizontal strip of the terrain, with padding so strips meet exactly."""
     site(name[:-4] if name.endswith("near") else name[:-3])
     c=(np.arange(N)+.5)/N*size-size/2; r0,r1=N*k//STRIPS,N*(k+1)//STRIPS; a,b=max(0,r0-PAD),min(N,r1+PAD)
-    X,Z=np.meshgrid(c,c[a:b]); h,rk=base(X,Z); cell=size/N
+    X,Z=np.meshgrid(c,c[a:b]); h,rk=(deep_base if LAND else base)(X,Z); cell=size/N
     w=smooth(4,34,rk); h=gully(h,cell,w*(1-.62*smooth(700,520,np.hypot(X,Z*1.25))),a)
     band=smooth(-.25,.5,fbm(X/260+3,Z/260,3))
     if cell<4:
