@@ -22,7 +22,7 @@ static func start(b: Refuge, j: int) -> Refuge: var s: Refuge = Sim.like(b); s.s
 ## What a sensible player would do, once a tenth of a day.
 static func play(s: Refuge, days: float, care := true) -> void:
 	for t in int(days * 10):
-		if s.opened("stillhouse") and not s.built_any("stillhouse") and s.people > 70 and s.money >= 90: put(s, "stillhouse", 1)
+		if s.opened("stillhouse") and not s.built_any("stillhouse") and s.people > 70 and s.money >= 90: put(s, "stillhouse", 1) or put(s, "stillhouse")
 		elif s.opened("rockhall") and s.money > 190 and s.homes - s.people < 12: put(s, "rockhall")
 		elif s.usual - s.used < 14.0 and s.money >= 30: put(s, "dewsnare", 1)
 		elif not s.built_any("crafthall") and s.money >= 110: put(s, "crafthall", 1) or put(s, "crafthall")

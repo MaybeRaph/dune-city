@@ -6,6 +6,7 @@ uniform sampler2D h_far : filter_linear, repeat_disable; uniform sampler2D n_far
 uniform sampler2D rock_tex : filter_linear_mipmap_anisotropic, repeat_enable; uniform sampler2D sand_tex : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable;
 uniform bool is_far = false; const float FAR = 24576.0;
+uniform int damp_n = 0; uniform vec4 damp[8]; // dew hollows round a refuge: x, z, radius, how much is left
 uniform float deep_land = 0.0; // 1 in the deep desert, where the rock is darker. The same colour is in planet.gdshader
 uniform vec3 rock_a = vec3(0.36, 0.280, 0.215); uniform vec3 rock_b = vec3(0.57, 0.470, 0.380); uniform vec3 sand = vec3(0.62, 0.518, 0.428);
 varying vec3 wp; varying vec3 wb; // wp: on the flat map, wb: bent onto the globe
@@ -104,15 +105,19 @@ void fragment(){
 	}
 	vec2 cs = city_shade(wp + vec3(0.0, 0.05, 0.0), n); sc2 *= mix(1.0, 0.6, is_far ? 0.0 : 1.0 - cs.x);
 	float glint = 0.0; float lode = 0.0; float dark = 1.0;
-	if (wp.z > 380.0 && live > 0.5){
+	if ((wp.z > 380.0 || deep_land > 0.5) && live > 0.5){
 		vec4 st4 = texture(noise_tex, wp.xz * vec2(1.0, 2.7) / 310.0);
 		for (int i = 0; i < spice_n; i++){ // rust-red dust lying on the sand in drifts, thickest in the middle
 			vec2 o = (wp.xz - spice[i].xy) / spice[i].z; float d = length(o); if (d > 1.7) continue;
 			float a = smoothstep(1.05, 0.10, d + (st4.g - 0.5) * 1.3 + (m2.r - 0.5) * 0.55) * spice[i].w; float vein = smoothstep(0.36, 0.66, st4.r * 0.6 + m2.g * 0.4); a *= 0.45 + 0.55 * vein;
-			float know = clamp(spice[i].w - 1.0, 0.0, 1.0); vec2 at = (wp.xz + (vec2(st4.b, m2.g) - 0.5) * 11.0 + (s.r - 0.5) * 3.0 - vec2(-780.0, 500.0)) / vec2(1500.0, 1020.0); float left = smoothstep(0.03, 0.17, texture(loose_tex, at).r); float rich = texture(seam_tex, at).r; float seam = smoothstep(0.35, 3.0, rich * (0.62 + 0.9 * st4.r) + (s.r - 0.5) * 0.7) * mix(0.62, 1.0, smoothstep(0.40, 0.62, m2.g * 0.6 + st4.b * 0.4)) * know;
+			float know = clamp(spice[i].w - 1.0, 0.0, 1.0); vec2 at = (wp.xz + (vec2(st4.b, m2.g) - 0.5) * 11.0 + (s.r - 0.5) * 3.0 - vec2(-780.0, 500.0)) / vec2(1500.0, 1020.0); float left = deep_land > 0.5 ? 1.0 : smoothstep(0.03, 0.17, texture(loose_tex, at).r); float rich = texture(seam_tex, at).r; float seam = smoothstep(0.35, 3.0, rich * (0.62 + 0.9 * st4.r) + (s.r - 0.5) * 0.7) * mix(0.62, 1.0, smoothstep(0.40, 0.62, m2.g * 0.6 + st4.b * 0.4)) * know;
 			float been = a * (1.0 - left); float rake = 0.5 + 0.5 * sin(dot(wp.xz, vec2(0.8, 0.6)) * 2.6 + m2.r * 9.0); sc2 *= 1.0 - been * (0.12 + 0.16 * rake * fine); // where a harvester has been: raked, and paler than the spice round it
 			a *= left * mix(1.0, 0.50, know); sc2 = mix(sc2, vec3(0.47, 0.215, 0.085) * mix(0.80, 1.15, s.r) * mix(0.85, 1.1, m2.b), a * 0.74);
 			sc2 = mix(sc2, mix(vec3(0.40, 0.185, 0.080), vec3(0.235, 0.088, 0.034), seam) * mix(0.72, 1.2, s.r) * mix(0.8, 1.15, m2.b), seam * 0.90); glint = max(glint, max(a, seam)); lode = max(lode, seam);
+		}
+		for (int i = 0; i < damp_n; i++){ // dew that never dries: dark sand with a cold sheen, and a pale rim of salt
+			float d = length(wp.xz - damp[i].xy) / damp[i].z; if (d > 1.6) continue; float e = d + (st4.g - 0.5) * 0.8 + (m2.r - 0.5) * 0.5; float wet = smoothstep(0.85, 0.25, e) * damp[i].w; float salt = smoothstep(0.20, 0.0, abs(e - 0.95)) * damp[i].w;
+			sc2 = mix(sc2, sc2 * vec3(0.30, 0.33, 0.36) * mix(0.8, 1.15, s.r), wet); sc2 = mix(sc2, vec3(0.60, 0.575, 0.53) * mix(0.8, 1.1, s.r), salt * 0.45);
 		}
 		if (sun_store > 0.0) for (int i = 0; i < cast_n; i++){ vec2 q = wp.xz + sun_dir.xz / max(sun_dir.y, 0.08) * (cast[i].w - wp.y) - cast[i].xy; if (dot(q, q) < cast[i].z * cast[i].z) dark = min(dark, 1.0 - sun_store * smoothstep(0.9, -0.7, outline(q, cast_way[i]))); }
 		sc2 *= 1.0 - 0.34 * fresh;

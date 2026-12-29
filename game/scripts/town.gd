@@ -11,6 +11,8 @@ const FIRST_ZONES := [[1, 190, 264, 33, 27], [2, 264, 256, 16, 38], [1, 227, 264
 const WELLS := [Vector2i(214, 257), Vector2i(204, 257), Vector2i(194, 257), Vector2i(234, 257)]
 const ROADS := [[2, 224, 262, 224, 338], [1, 224, 262, 150, 262], [1, 224, 262, 300, 262], [1, 224, 296, 150, 296], [1, 150, 262, 150, 296], [1, 300, 262, 300, 296], [1, 186, 262, 186, 338], [1, 262, 262, 262, 338], [1, 186, 328, 262, 328], [1, 224, 338, 104, 338], [1, 224, 338, 346, 338], [1, 150, 262, 84, 262]]
 const ZONES := [[1, 152, 248, 70, 14], [1, 151, 264, 34, 31], [1, 188, 264, 33, 31], [3, 227, 264, 34, 31], [2, 264, 264, 35, 31], [1, 188, 298, 33, 29], [1, 227, 298, 34, 29], [2, 264, 298, 36, 12], [1, 152, 298, 33, 12]]
+## What a big city still paints on the way to capital, when its first plan is full (tests/climb.gd).
+const MORE := [[1, 86, 248, 63, 13], [1, 86, 264, 63, 13], [1, 264, 312, 36, 25], [1, 152, 312, 33, 25], [1, 106, 324, 78, 13]]
 ## The first streets and districts. The rest follow as money allows, each district once a road runs beside it.
 static func plan(sim: Sim) -> void:
 	_fresh(sim); for i in 4 if sim.stage == Stages.LAST else 3: _road(sim)
@@ -18,7 +20,7 @@ static func _fresh(sim: Sim) -> void:
 	if left.get("sim") != sim:
 		left = {sim = sim, small = SMALL.duplicate(), great = GREAT.duplicate(), tanks = TANKS.duplicate(), yards = YARDS.duplicate(), roads = ROADS.duplicate(), zones = ZONES.duplicate(), stage = sim.stage, looked = {}}
 		if sim.stage < Stages.LAST: left.roads = FIRST + left.roads; left.zones = FIRST_ZONES + left.zones; left.small = WELLS + left.small
-	if left.stage != sim.stage: left.stage = sim.stage; left.zones = FIRST_ZONES + ZONES; left.looked = {}; _paint(sim) # more land: paint the districts out to the new edge
+	if left.stage != sim.stage: left.stage = sim.stage; left.zones = FIRST_ZONES + ZONES + (MORE if climbing and sim.stage >= 4 else []); left.looked = {}; _paint(sim) # more land: paint the districts out to the new edge
 ## The next road, if the city's land already reaches that far.
 static func _reaches(sim: Sim) -> bool:
 	for i in left.roads.size(): if _within(sim, left.roads[i]): left.roads.push_front(left.roads.pop_at(i)); return true

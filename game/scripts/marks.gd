@@ -30,6 +30,24 @@ func _refuge(s: Refuge) -> void:
 		var n := s._heard(h); var m := s.middle(h); if n < 0.4: continue
 		var at := on_screen(m.x, m.y, 9.0); if at.x > -1e5: _tag(at - Vector2(0, 28 * bar.k), ["Noise %.1f" % n], Ui.SPICE if s._reached(h) >= 0 else Color(Ui.SAND, 0.5))
 	if bar.tool == "shadenet" and bar.spot.has("area"): var r: Rect2i = bar.spot.area; _circle((r.position.x + 2) * Sim.CELL - Sim.HALF, (r.position.y + 2) * Sim.CELL - Sim.HALF, (Refuge.PIECES.shadenet.calm + 2) * Sim.CELL, Color(Ui.SAND, 0.8), 1.8 * maxf(bar.k, 1.0))
+## What lies in the land round a refuge, and the people out there: a small sign for each, and words only for the one that is asked about.
+func _afoot(s: Refuge) -> void:
+	var k := bar.k; var held: bool = bar.tool == "gather"
+	for f in s.finds:
+		var at := on_screen(f.x, f.z, 3.0); if at.x < -1e5: continue
+		var hot: bool = f.id == bar.over_find or f.id == bar.chosen_find; var col := Ui.SPICE if hot else Color(Ui.SAND, 0.85 if held else 0.55); var q := (13.0 if hot or held else 10.0) * k; var c := at - Vector2(0, 26 * k); var taken: bool = s.parties.any(func(p): return p.find == f.id and p.state != Refuge.BACK)
+		draw_colored_polygon(PackedVector2Array([c + Vector2(0, -q * 1.45), c + Vector2(q * 1.45, 0), c + Vector2(0, q * 1.45), c + Vector2(-q * 1.45, 0)]), Color(Ui.NIGHT, 0.80)); draw_polyline(PackedVector2Array([c + Vector2(0, -q * 1.45), c + Vector2(q * 1.45, 0), c + Vector2(0, q * 1.45), c + Vector2(-q * 1.45, 0), c + Vector2(0, -q * 1.45)]), Color(col, col.a * (0.5 if taken else 0.9)), maxf(1.0, 1.4 * k), true)
+		draw_texture_rect(Ui.icon(f.kind), Rect2(c - Vector2.ONE * q * 0.78, Vector2.ONE * q * 1.56), false, col); draw_line(c + Vector2(0, q * 1.45), at, Color(col, 0.5), maxf(1.0, k))
+		if hot or held: _tag(at + Vector2(0, 6 * k), ["%d %s" % [roundi(f.left), {spice = "spice", wreck = "supplies", hollow = "water"}[f.kind]]] + (["the worm can come here"] if held and s.on_sand(f) else []), col)
+	for p in s.parties:
+		var on: Vector3 = bar.main.desert.gather.place(p.id); if on == Vector3.INF: on = Vector3(p.x, 0, p.z)
+		var top := on_screen(on.x, on.z, 7.0); if top.x < -1e5: continue
+		var mine: bool = p.id == bar.chosen_party; var col := Color(0.92, 0.27, 0.12) if p.id == s.prey else Ui.SPICE if mine else Color(Ui.SAND, 0.55)
+		if mine and p.path.size():
+			var line := PackedVector2Array([on_screen(on.x, on.z, 1.0)]); for w in p.path: line.append(on_screen(w.x, w.y, 1.0))
+			if not Array(line).any(func(q): return q.x < -1e5): draw_polyline(line, Color(Ui.SPICE, 0.8), 2.0 * maxf(k, 1.0), true)
+		var at := top - Vector2(0, 30 * k); _tag(at, ["%d%s" % [p.n, "  waiting" if p.state == Refuge.AT_IT and s.full(p) else "  softly" if p.soft and p.state != Refuge.AT_IT else ""]], col); var wide := 40.0 * k; var low := at + Vector2(-wide / 2, 31 * k)
+		draw_rect(Rect2(low, Vector2(wide, 3 * k)), Color(Ui.NIGHT, 0.8)); draw_rect(Rect2(low, Vector2(wide * p.load / maxf(s.bears_away(p), 1.0), 3 * k)), Ui.SPICE)
 func _draw() -> void:
 	if font == null: font = bar._font(500, 0)
 	var s: Sim = bar.main.sim; var d := s.sands; var k := bar.k
@@ -39,7 +57,8 @@ func _draw() -> void:
 		for c: Vector2i in (s as Refuge).cliffs:
 			var x := (c.x + 0.5) * Sim.CELL - Sim.HALF; var z := (c.y + 0.5) * Sim.CELL - Sim.HALF; var at := on_screen(x, z, 12.0); if at.x < -1e5: continue
 			var m := 7.0 * maxf(k, 1.0); draw_colored_polygon(PackedVector2Array([at + Vector2(0, -m), at + Vector2(m, 0), at + Vector2(0, m), at + Vector2(-m, 0)]), Color(0.62, 0.86, 0.90, 0.9))
-	if s is Refuge and bar.tool != "" and s.lit(): _refuge(s)
+	if s is Refuge and bar.tool != "" and bar.tool != "gather" and s.lit(): _refuge(s)
+	if s is Refuge: _afoot(s)
 	if bar.tool in bar.DESERT:
 		for f in d.fields:
 			var hot: bool = f.id == over; _ring(f, Ui.SPICE if hot else Color(Ui.SAND, 0.75), (3.0 if hot else 1.6) * maxf(k, 1.0)); var at := on_screen(f.x, f.z + f.r, 1.0)

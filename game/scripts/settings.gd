@@ -16,6 +16,7 @@ const ROWS := [
 	["counter", "FPS counter", ["Off", "On"], [false, true], 1, ["Hides the numbers in the corner.", "Shows frame rate and 3D sharpness."]],
 	["size", "Interface size", ["80%", "90%", "100%", "115%", "130%"], [0.8, 0.9, 1.0, 1.15, 1.3], 2, ["The smallest bars and text.", "A little smaller.", "The size it was drawn for.", "A little larger.", "The largest. Long bars stop growing where the screen ends."]],
 	["day", "Day length", ["8 min", "9 min", "10 min", "11 min", "12 min", "13 min", "14 min", "15 min", "16 min", "17 min", "18 min", "19 min", "20 min"], [8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0, 19.0, 20.0], 7, ["Real minutes from one sunrise to the next, in your own city. The city works at the same pace either way."]],
+	["pace", "When danger comes", ["Slow down", "Keep the speed"], [false, true], 0, ["A worm, a storm or a milestone brings the game back to normal speed, so there is time to act.", "The game stays as fast as you set it, whatever happens. At eight times the speed a worm is there in seconds."]],
 ]
 var pick := {}; var row := 0; var panel: Slab; var help: Label; var cells := {}; var names := {}; var shade: ColorRect; var file := FILE
 

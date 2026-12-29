@@ -372,7 +372,7 @@ func _clock(part: String, from: int) -> int:
 	return now
 func live_frame(dt: float) -> void:
 	var wait_ := title != null and title.on; var t := Time.get_ticks_usec(); 
-	if not wait_ and realm: realm.cur = globe.cur; realm.run(dt)
+	if not wait_ and realm: realm.cur = globe.cur; realm.keep_pace = opt != null and opt.value("pace"); realm.run(dt)
 	elif not wait_: sim.run(dt)
 	t = _clock("rules", t); sync(); t = _clock("sync", t); city.animate(dt); t = _clock("rise", t)
 	if city.flush(5): shade_due = true
@@ -742,6 +742,25 @@ func _refuge_check() -> void:
 		for d in [130.0, 430.0, 1200.0]: to.focus = heart(); to.dist = d; to.pitch = 0.5; await frames.call(1.5); await time.call("refuge from %d m" % d)
 		globe.go(0); await frames.call(7.0); for d in [130.0, 430.0, 1200.0]: to.focus = heart(); to.dist = d; to.pitch = 0.5; await frames.call(1.5); await time.call("city from %d m" % d)
 		globe.overlook(land_); await frames.call(5.0); await time.call("over the refuge"); globe.out(); await frames.call(5.0); await time.call("whole planet"); get_tree().quit(); return
+	# gathering and storage, the way a player meets it
+	den.finds.clear(); den.parties.clear(); den.storm_at = 1 << 40; den.sands.rest = 1 << 40; den.stir = 0.0; for q in ["wreck", "spice", "hollow", "wreck", "spice"]: den._uncover(q)
+	den.find_at = 1 << 40; ok.call("a cellar can be dug", bar.cells.has("cellar") and T.put(den, "cellar")); to.focus = heart(); await frames.call(6.0); ok.call("the news speaks of what lies out there: %s" % words.call(bar.notes).left(200), words.call(bar.notes).contains("gather")); key.call(KEY_O); await frames.call(3.0); ok.call("its tool is in hand, with everything in view: %s" % bar.tip.text, bar.tool == "gather" and den.finds.any(func(q): return w.get_visible_rect().has_point(bar.marks.on_screen(q.x, q.z)))); await pic.call("g1_choose")
+	var went := []
+	for kind in ["wreck", "spice", "hollow"]:
+		var g: Dictionary = {}; for q in den.finds: if q.kind == kind and g.is_empty(): g = q
+		if g.is_empty(): continue
+		if bar.tool != "gather": bar.hold("gather")
+		var p2: Vector2 = bar.marks.on_screen(g.x, g.z, 2.0); var n2 := den.parties.size(); var e2 := InputEventMouseMotion.new(); e2.position = p2; e2.global_position = p2; w.push_input(e2); await frames.call(0.3); click.call(p2); await frames.call(0.3); if den.parties.size() > n2: went.append(kind)
+	ok.call("a click sends a party (%s): %s" % [went, bar.tip.text], went.size() == 3); if bar.tool != "": bar.hold(bar.tool)
+	await frames.call(12.0); bar.choose_rig(0); await frames.call(1.5); to.dist = 60.0; to.pitch = 0.42; await frames.call(2.0); ok.call("people walk there (%d of them on screen)" % (desert.gather.mms[0].visible_instance_count + desert.gather.mms[1].visible_instance_count), desert.gather.mms[0].visible_instance_count + desert.gather.mms[1].visible_instance_count == den.away() and den.away() == 18); await pic.call("g2_walk"); to.dist = 260.0; await frames.call(2.0); await pic.call("g3_party"); ok.call("the bar says what they do: %s | %s" % [bar.tip.text, words.call(bar.acts)], bar.tip.text.contains("6 people") and words.call(bar.acts).contains("Step softly")); bar._act("soft"); ok.call("they step softly", den.parties[0].soft); bar._act("soft")
+	var many := 0; while den.parties.any(func(q): return q.state == Refuge.OUT) and many < 200: many += 1; await frames.call(1.0)
+	for q in den.parties: var name3: String = q.kind; bar.chosen_party = q.id; to.focus = Vector3(q.x, 0, q.z); to.dist = 85.0; to.pitch = 0.40; await frames.call(3.0); await pic.call("g4_%s" % name3); to.dist = 330.0; await frames.call(2.0); await pic.call("g5_%s" % name3)
+	many = 0; while den.parties.size() < 1 or den.parties.any(func(q): return q.state == Refuge.AT_IT and not den.full(q)) and many < 80: many += 1; await frames.call(1.0)
+	key.call(KEY_Z); await frames.call(0.5); ok.call("Z calls everyone home", den.parties.all(func(q): return q.state == Refuge.BACK)); var had3 := [den.money, den.stock]; many = 0; while den.parties.size() and many < 260: many += 1; await frames.call(1.0)
+	ok.call("they bring it home (supplies %d, then %d, spice %d, then %d): %s" % [had3[0], den.money, had3[1], den.stock, words.call(bar.notes).left(160)], den.parties.is_empty() and den.stock > had3[1] + 5.0); var hearth_ := den.hearth(); bar.chosen = hearth_.id; bar._paint(); ok.call("the hearth can share out spice: %s | %s" % [bar.tip.text, words.call(bar.acts)], words.call(bar.acts).contains("Share out")); bar._act("share"); await frames.call(1.0); ok.call("and does", den.sharing); await pic.call("g6_home"); bar.chosen = 0
+	for q in den.houses.values(): if q.piece == "cellar": var m3 := den.middle(q); to.focus = Vector3(m3.x, 0, m3.y); to.dist = 62.0; to.pitch = 0.5
+	await frames.call(2.5); await pic.call("g7_cellar"); if args.has("gather"): print("REFUGE ", "all good" if bad[0] == 0 else "%d FAILED" % bad[0]); get_tree().quit(1 if bad[0] else 0); return
+	den.storm_at = den.tick + Sim.DAY * 5; den.sands.rest = 0
 	var mid := heart(); to.focus = mid; to.dist = 430.0; to.yaw = 0.5; to.pitch = 0.5; await frames.call(2.0); await pic.call("r9_grown"); to.dist = 130.0; to.pitch = 0.34; await frames.call(2.0); await pic.call("r10_near"); realm.sky = 0.90; to.dist = 330.0; to.pitch = 0.55; await frames.call(4.0); await pic.call("r11_night"); realm.sky = 0.74; await frames.call(3.0); await pic.call("r12_low"); realm.sky = 0.42
 	key.call(KEY_L); await frames.call(0.4); ok.call("L makes everyone lie still: %s" % words.call(bar.notes).left(120), den.hushed); key.call(KEY_L); ok.call("and get up", not den.hushed); den.stir = 1.0; den.loud = 30.0; den.sands.rest = 0; den._wakes(); await frames.call(1.0); ok.call("a worm is announced: %s" % words.call(bar.notes).left(200), den.sands.worm.get("state", "") == "hunt" and words.call(bar.notes).contains("orm")); await pic.call("r13_worm")
 	den.sands.worm = {}; den.path = PackedVector2Array(); den.target = 0; den.stir = 0.0; den.storm_at = den.tick - 200; den.storm_long = 900; await frames.call(5.0); ok.call("a storm: %s" % words.call(bar.notes).left(160), den.storm() and words.call(bar.notes).contains("storm")); await pic.call("r14_storm"); var n := den.houses.size(); save_city(); s = load_city()

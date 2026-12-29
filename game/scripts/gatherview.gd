@@ -1,0 +1,72 @@
+class_name GatherView
+## Draws what lies in the land round a refuge, and the people who go out for it on foot. It only reads the rules (Refuge): spice and dew are part of the ground
+## (ground.gdshader), wrecks are the machines' own models half under the sand, and a party walks in file.
+const ACROSS := 2.3 # metres between two people in file
+const STRIDE := 1.9 # metres for two steps
+var view: DesertView; var main: Node; var mms: Array[MultiMesh] = []; var folk: Array[MultiMeshInstance3D] = []; var seen := {}; var wrecks := {}; var there := {}; var was_n := 0
+func _init(v: DesertView) -> void: view = v; main = v.main
+func _make() -> void:
+	var mesh: Dictionary = main._models("people"); var mat: ShaderMaterial = main.shader("people"); mat.set_shader_parameter("party", true)
+	for k in 2:
+		var mm: MultiMesh = main._crowd_mm(mesh["%s_lod0" % ["cloak", "robe"][k]], 24); var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; mi.material_override = mat; mi.custom_aabb = AABB(Vector3(-900, -30, -900), Vector3(1800, 220, 1800)); mi.visibility_range_end = 1500.0; main.land.add_child(mi); mms.append(mm); folk.append(mi)
+func reset() -> void:
+	for id in wrecks: _free(id)
+	wrecks.clear(); seen.clear(); there.clear(); for mm in mms: mm.visible_instance_count = 0
+	for m in main.soil: m.set_shader_parameter("damp_n", 0)
+	was_n = 0
+func _free(id: int) -> void: for part in wrecks[id]: for n in part: n.queue_free()
+## Spice for the ground to draw, as [x, z, radius, how strong]. Things come out of the sand and go back into it slowly.
+func patches(s: Refuge, dt: float) -> Array:
+	var out := []; var wet := []; var here := {}
+	for f in s.finds:
+		here[f.id] = 1; there[f.id] = [move_toward(there[f.id][0], 1.0, dt * 0.25) if there.has(f.id) else 1.0 if s.tick - f.born > 60 else 0.0, f.kind, f.x, f.z, sqrt(f.left / 110.0)]
+	for id in there.keys():
+		var t: Array = there[id]; if not here.has(id): t[0] = move_toward(t[0], 0.0, dt * 0.25)
+		if t[0] <= 0.0 and not here.has(id): there.erase(id); continue
+		var v := Vector4(t[2], t[3], 9.0 + 17.0 * t[4], t[0])
+		if t[1] == "spice": out.append(v)
+		elif t[1] == "hollow": v.z = 7.0 + 8.0 * t[4]; wet.append(v)
+	if wet.size() or was_n: for m in main.soil: m.set_shader_parameter("damp_n", mini(wet.size(), 8)); m.set_shader_parameter("damp", view._fill(wet, 8))
+	was_n = wet.size(); return out
+## Where a party is on screen, between two steps of the rules.
+func place(id: int) -> Vector3: return seen[id].pos if seen.has(id) else Vector3.INF
+func frame(dt: float, s: Refuge, fresh: bool, part: float, pace: float) -> void:
+	if s == null: return
+	if mms.is_empty(): _make()
+	for f in s.finds: if f.kind == "wreck" and not wrecks.has(f.id): _wreck(f)
+	for id in wrecks.keys():
+		var up: float = there[id][0] if there.has(id) else 0.0
+		if not there.has(id) and s.find(id).is_empty(): _free(id); wrecks.erase(id); continue
+		for part_ in wrecks[id]: for n in part_: n.position.y = n.get_meta("y") - 14.0 * (1.0 - DesertView._ease(up)); n.visible = up > 0.0
+	var live := {}; var at := [0, 0]
+	for p in s.parties:
+		live[p.id] = 1; if not seen.has(p.id): seen[p.id] = {trail = [], dir = p.dir, gone = 0.0, n = p.n, walk = 0.0}
+		var u: Dictionary = seen[p.id]; var q := view._slide(u, p.x, p.z, fresh, part); var old: Vector2 = u.get("at", q); var go := q.distance_to(old); u.at = q; u.gone += go; var walks := clampf(go / maxf(dt, 0.0001) / 2.0, 0.0, 1.0) if dt > 0.0 else 0.0
+		if p.state != Refuge.AT_IT and go > 0.01: u.dir = view._aim(u.dir, (q - old).angle(), 1.0 - exp(-dt * 3.0 * maxf(pace, 0.4)))
+		if u.trail.is_empty() or u.trail[0].distance_to(q) > 1.2: u.trail.push_front(q); if u.trail.size() > 16: u.trail.pop_back()
+		u.pos = Vector3(q.x, main.land_y(q.x, q.y), q.y); u.walk = move_toward(u.walk, walks, dt * 3.0)
+		if p.state != Refuge.OUT and p.state != Refuge.BACK or s.hushed: u.walk = 0.0
+		if p.state == Refuge.AT_IT and not s.hushed and dt > 0.0 and p.kind != "hollow" and not s.full(p) and randf() < dt * pace * 1.6: var a := randf() * TAU; view._puff(u.pos + Vector3(cos(a) * 6.0, 0.4, sin(a) * 6.0), 1.4, 6.0, 3.0, Vector3(1.0, 0.7, -1.6), 0.5)
+		for i: int in p.n:
+			var side := fmod((p.id * 7 + i) * 0.618, 1.0); var c := q; var face: float = u.dir; var step: float = u.walk; var low := 1.0
+			if p.state == Refuge.AT_IT: # round what they found, bent over it
+				var a: float = i * TAU / Refuge.CREW + side + 0.12 * sin(main.film_clock * 0.21 + i * 1.7); var r := 3.4 + 3.4 * side; c = q + Vector2(cos(a), sin(a)) * r; face = a + PI; low = 0.80 + 0.14 * sin(main.film_clock * (1.1 + side) + i * 2.1) if not s.hushed else 0.45
+			else:
+				var want: float = i * ACROSS * (0.85 + 0.3 * side); var from: Vector2 = q
+				for w: Vector2 in u.trail:
+					var d := from.distance_to(w); if d >= want: c = from.move_toward(w, want); want = -1.0; break
+					want -= d; from = w; c = w
+				if want > 0.0: c = from - Vector2(cos(u.dir), sin(u.dir)) * want
+				c += Vector2(-sin(u.dir), cos(u.dir)) * (side - 0.5) * 1.5; if s.hushed: low = 0.35
+			var k: int = (i + p.id) % 2; var b := Basis(Vector3.UP, PI / 2 - face) * Basis.from_scale(Vector3(1.0, low, 1.0)); var t := Transform3D(b, Vector3(c.x, 0, c.y)); if at[k] >= 24: continue
+			mms[k].set_instance_transform(at[k], t); mms[k].set_instance_custom_data(at[k], Color(side, fposmod(u.gone / STRIDE + side, 1.0), step, 0.15 + 0.3 * side)); at[k] += 1
+	for k in 2: mms[k].visible_instance_count = at[k]
+	for id in seen.keys(): if not live.has(id): seen.erase(id)
+## An old machine that came down here long ago, or a ship that should never have tried.
+func _wreck(f: Dictionary) -> void:
+	var look := fmod(f.id * 0.377, 1.0); var big: bool = look > 0.45; var n: Array = view._make("carrier" if big else "flyer", 0.12 + 0.2 * look); var turn := Basis(Vector3.UP, look * 37.0) * Basis(Vector3.RIGHT, 0.34 if big else 0.42) * Basis(Vector3.BACK, 0.22 - 0.5 * fmod(look * 5.0, 1.0)); var y: float = main.land_y(f.x, f.z) - (1.5 if big else 0.6)
+	var t := Transform3D(turn, Vector3(f.x, y, f.z)); view._show(n, true, t); for q in n: q.set_meta("y", y)
+	wrecks[f.id] = [n]; if big: return
+	var w: Array = view._make("wing", 0.12 + 0.2 * look); var wy := y + 0.5; view._show(w, true, Transform3D(Basis(Vector3.UP, look * 20.0) * Basis(Vector3.RIGHT, 0.12), Vector3(f.x + 9.0, wy, f.z + 5.0))) # a wing lies beside it
+	for q in w: q.set_meta("y", wy)
+	wrecks[f.id].append(w)

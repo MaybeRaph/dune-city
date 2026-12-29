@@ -58,7 +58,7 @@ Start menu, Play together. One player opens a world, the others join from their 
 
 ## Folders
 
-- `game/` the Godot project. `scripts/sim.gd` is the city's rules, `stages.gd` the milestones and `milestones.gd` their panel, `refuge.gd` the rules of a refuge in the deep desert and `expedition.gd` the panel that founds one, `planet.gd` the rules between cities, `realm.gd` a whole game (alone or shared), `link.gd` the network, `together.gd` and `cargo.gd` their panels, `planetview.gd` and `planetmarks.gd` draw the planet, `sands.gd` the rules of spice, harvesters and the worm, `desertview.gd` draws those, `marks.gd` the markers over the desert, `cityview.gd` draws it live, `builder.gd` is the toolbar, `main.gd` builds the scene; `shaders/arrakis.gdshaderinc` is the shared light.
+- `game/` the Godot project. `scripts/sim.gd` is the city's rules, `stages.gd` the milestones and `milestones.gd` their panel, `refuge.gd` the rules of a refuge in the deep desert, `gatherview.gd` what lies round it and who goes out for it, and `expedition.gd` the panel that founds one, `planet.gd` the rules between cities, `realm.gd` a whole game (alone or shared), `link.gd` the network, `together.gd` and `cargo.gd` their panels, `planetview.gd` and `planetmarks.gd` draw the planet, `sands.gd` the rules of spice, harvesters and the worm, `desertview.gd` draws those, `marks.gd` the markers over the desert, `cityview.gd` draws it live, `builder.gd` is the toolbar, `main.gd` builds the scene; `shaders/arrakis.gdshaderinc` is the shared light.
 - `art/` scripts that generate every model, texture and terrain in Blender. No downloaded assets.
 
 | Script | Does |
@@ -82,7 +82,7 @@ Start menu, Play together. One player opens a world, the others join from their 
 | `art/godot.sh -- bench=coop role=host port=27000 game=empty res=1600x900 save=copy.save out=DIR`, and the same with `role=guest` at the same time | Two whole games play together with real clicks. Add `again=1` to both to close, reopen and rejoin a world |
 | `python3 art/icons.py`, `Blender -b -P art/relief.py [-- frieze\|emblem]` | Redraw the interface's glyphs, or its carvings |
 | `art/godot.sh -- bench=title game=empty res=1600x900 rank=0 save=copy.save` | Works the start menu with real clicks and keys. It writes to the save it is given, so always pass a copy |
-| `art/godot.sh -- bench=refuge game=empty res=1600x900 save=copy.save out=DIR land=d1` | Founds a refuge and plays it, with pictures. `land=d1..d4` chooses the place. The rules alone are in `tests/refuge.gd`, part of `art/rules.sh` |
+| `art/godot.sh -- bench=refuge game=empty res=1600x900 save=copy.save out=DIR land=d1` | Founds a refuge and plays it, with pictures. `land=d1..d4` chooses the place. `gather` stops after sending parties out. The rules alone are in `tests/refuge.gd` and `tests/gather.gd`, part of `art/rules.sh` |
 | `art/godot.sh -- bench=ui game=1 ticks=5200` | What the interface costs at 4K |
 | `art/godot.sh -- bench=play game=empty res=1280x720` | Uses the toolbar with real key and mouse events |
 | `art/godot.sh -- bench=desert game=empty` | Plays spice and the worm the same way: scout, set down, steer, flee, get eaten |
