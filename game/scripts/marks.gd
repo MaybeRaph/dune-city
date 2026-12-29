@@ -37,16 +37,20 @@ func _afoot(s: Refuge) -> void:
 		var at := on_screen(f.x, f.z, 3.0); if at.x < -1e5: continue
 		var hot: bool = f.id == bar.over_find or f.id == bar.chosen_find; var col := Ui.SPICE if hot else Color(Ui.SAND, 0.85 if held else 0.55); var q := (13.0 if hot or held else 10.0) * k; var c := at - Vector2(0, 26 * k); var taken: bool = s.parties.any(func(p): return p.find == f.id and p.state != Refuge.BACK)
 		draw_colored_polygon(PackedVector2Array([c + Vector2(0, -q * 1.45), c + Vector2(q * 1.45, 0), c + Vector2(0, q * 1.45), c + Vector2(-q * 1.45, 0)]), Color(Ui.NIGHT, 0.80)); draw_polyline(PackedVector2Array([c + Vector2(0, -q * 1.45), c + Vector2(q * 1.45, 0), c + Vector2(0, q * 1.45), c + Vector2(-q * 1.45, 0), c + Vector2(0, -q * 1.45)]), Color(col, col.a * (0.5 if taken else 0.9)), maxf(1.0, 1.4 * k), true)
-		draw_texture_rect(Ui.icon(f.kind), Rect2(c - Vector2.ONE * q * 0.78, Vector2.ONE * q * 1.56), false, col); draw_line(c + Vector2(0, q * 1.45), at, Color(col, 0.5), maxf(1.0, k))
-		if hot or held: _tag(at + Vector2(0, 6 * k), ["%d %s" % [roundi(f.left), {spice = "spice", wreck = "supplies", hollow = "water"}[f.kind]]] + (["the worm can come here"] if held and s.on_sand(f) else []), col)
+		draw_texture_rect(Ui.icon({teeth = "tooth", lost = "people"}.get(f.kind, f.kind)), Rect2(c - Vector2.ONE * q * 0.78, Vector2.ONE * q * 1.56), false, col); draw_line(c + Vector2(0, q * 1.45), at, Color(col, 0.5), maxf(1.0, k))
+		if hot or held: _tag(at + Vector2(0, 6 * k), ["someone lost" if f.kind == "lost" else "%d %s" % [roundi(f.left), Refuge.WHAT[f.kind]]] + (["the worm can come here"] if held and s.on_sand(f) else []), col)
+	for v: Dictionary in ([s.hold] if Folk.known(s) else []) + ([s.visit] if s.visit and s.visit.state == Refuge.AT_IT else []): # their door, once they have shown it, and they themselves while they wait
+		var door := v == s.hold; var at := on_screen(v.x, v.z, 14.0 if door else 4.0); if at.x < -1e5: continue
+		var col := Ui.SPICE if not door or bar.chosen_door else Color(Ui.SAND, 0.45); var q := (9.0 if door and not bar.chosen_door else 12.0) * k; var c := at - Vector2(0, 26 * k); var box := PackedVector2Array([c + Vector2(0, -q * 1.45), c + Vector2(q * 1.45, 0), c + Vector2(0, q * 1.45), c + Vector2(-q * 1.45, 0), c + Vector2(0, -q * 1.45)])
+		draw_colored_polygon(box.slice(0, 4), Color(Ui.NIGHT, 0.80)); draw_polyline(box, Color(col, col.a * 0.9), maxf(1.0, 1.4 * k), true); draw_texture_rect(Ui.icon("folk"), Rect2(c - Vector2.ONE * q * 0.78, Vector2.ONE * q * 1.56), false, col); draw_line(c + Vector2(0, q * 1.45), at, Color(col, col.a * 0.6), maxf(1.0, k))
 	for p in s.parties:
 		var on: Vector3 = bar.main.desert.gather.place(p.id); if on == Vector3.INF: on = Vector3(p.x, 0, p.z)
-		var top := on_screen(on.x, on.z, 7.0); if top.x < -1e5: continue
+		var top := on_screen(on.x, on.z, 22.0 if p.state == Refuge.ALOFT else 7.0); if top.x < -1e5: continue
 		var mine: bool = p.id == bar.chosen_party; var col := Color(0.92, 0.27, 0.12) if p.id == s.prey else Ui.SPICE if mine else Color(Ui.SAND, 0.55)
 		if mine and p.path.size():
 			var line := PackedVector2Array([on_screen(on.x, on.z, 1.0)]); for w in p.path: line.append(on_screen(w.x, w.y, 1.0))
 			if not Array(line).any(func(q): return q.x < -1e5): draw_polyline(line, Color(Ui.SPICE, 0.8), 2.0 * maxf(k, 1.0), true)
-		var at := top - Vector2(0, 30 * k); _tag(at, ["%d%s" % [p.n, "  waiting" if p.state == Refuge.AT_IT and s.full(p) else "  softly" if p.soft and p.state != Refuge.AT_IT else ""]], col); var wide := 40.0 * k; var low := at + Vector2(-wide / 2, 31 * k)
+		var at := top - Vector2(0, 30 * k); _tag(at, ["%d%s" % [p.n, "  waiting" if p.state == Refuge.CALL or p.state == Refuge.AT_IT and s.full(p) else "  softly" if p.soft and p.state != Refuge.AT_IT else ""]], col); var wide := 40.0 * k; var low := at + Vector2(-wide / 2, 31 * k)
 		draw_rect(Rect2(low, Vector2(wide, 3 * k)), Color(Ui.NIGHT, 0.8)); draw_rect(Rect2(low, Vector2(wide * p.load / maxf(s.bears_away(p), 1.0), 3 * k)), Ui.SPICE)
 func _draw() -> void:
 	if font == null: font = bar._font(500, 0)

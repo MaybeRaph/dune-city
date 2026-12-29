@@ -34,8 +34,14 @@ func open(what: String, fit := 1.0) -> void: # fit: smaller, when a large interf
 		for r in parts(s):
 			var w := VBoxContainer.new(); bar._gap(w, 4); q.add_child(w); var h := HBoxContainer.new(); w.add_child(h); var a := bar._label(r[0], 18, Ui.SAND); a.size_flags_horizontal = Control.SIZE_EXPAND_FILL; h.add_child(a); var c := bar._label("", 18, Ui.SAND, 500); h.add_child(c); rows.append([bar._track(w, 0.0, 6), c])
 		if what != "reached": _list(two, "It brings", n.news + ([] if den else ["More land, and %s money" % Builder._big(n.gift)]), false)
+	if den and (s.taught > 0 or s.bond != 0.0): _folk(v, s, k)
 	var foot := HBoxContainer.new(); foot.alignment = BoxContainer.ALIGNMENT_CENTER; v.add_child(foot); var go := bar._small("Carry on" if what != "look" else "Close  (M)", shut, true); foot.add_child(go); _read(); bar.k = full
 	var room := bar.get_viewport().get_visible_rect().size - Vector2(60, 290) * bar.k; var need := p.get_combined_minimum_size(); var part := minf(room.x / need.x, room.y / need.y); if part < 1.0 and fit == 1.0: open(what, part)
+## How the desert people see this refuge, under its own milestones.
+func _folk(v: Control, s: Refuge, k: float) -> void:
+	v.add_child(bar._slots(8)); var n := Folk.level(s); var h := HBoxContainer.new(); bar._gap(h, 24); v.add_child(h); var a := bar._head("The desert people", 17, Ui.SAND, 0.16); a.size_flags_horizontal = Control.SIZE_EXPAND_FILL; h.add_child(a)
+	for i in range(1, Folk.LEVELS.size()): h.add_child(bar._label(Folk.LEVELS[i].name, 17, Ui.SPICE if i == n else Color(Ui.SAND, 0.8) if i < n else Color(Ui.SAND, 0.42), 500))
+	bar._track(v, Folk.share(s), 6); var t := bar._label(bar._trust(), 17, Ui.RED if n < 0 else Color(Ui.SAND, 0.80)); t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; t.custom_minimum_size.x = 1100 * k; v.add_child(t)
 var frieze: TextureRect; var lit := 0.0
 ## How far along the carving the light has come: six stages, side by side.
 static func _goal(s: Sim) -> float: return 1.0 if s.stage >= s.steps().size() - 1 else (s.stage + 1 + share(s)) / s.steps().size()

@@ -63,7 +63,7 @@ func run(dt: float) -> void:
 		if j != cur: s.added.clear(); s.removed.clear()
 	for j in sims: # a refuge calls out, wherever you are
 		if mine(j) and sims[j] is Refuge and not sims[j].cry.is_empty():
-			for c in sims[j].cry: if j != cur or c.level < 2: tell(c.text, c.level, [["Show me", _look.bind(c.text, j)]] if j != cur and c.level else [], 25.0 if c.level else 14.0); if c.level == 2 and pace > 1 and not keep_pace: set_pace(1)
+			for c in sims[j].cry: if j != cur or c.level < 2: tell(c.text, c.level, [["Show me", _look.bind(c.text, j)]] if j != cur and c.level else [], 25.0 if c.level else 14.0); if (c.level == 2 or c.get("asks", false)) and pace > 1 and not keep_pace: set_pace(1)
 			sims[j].cry.clear()
 	if not hinted and Expedition.ready_for(self) and sims[home()].can_found() == "": hinted = true; var t := "Your Citadel can now send people into the deep desert."; tell(t, 0, [["Choose a place", func() -> void: hush(t); plan.call()], ["Later", func() -> void: hush(t)]], 90.0)
 	_unload(); _again(); _convoys(dt)
@@ -161,11 +161,11 @@ func _unload() -> void:
 		for m in rules.mail[j].duplicate():
 			if m.n <= sims[j].got: continue
 			if sims[j] is Refuge:
-				var l: Dictionary = m.load; sims[j].order({do = "arrive", who = 0, n = m.n, id = l.get("convoy", 0), crew = l.get("n", 0), guests = l.get("guests", 0), spice = l.get("spice", 0.0), supplies = l.get("supplies", 0.0), water = l.get("water", 0.0)}); if link: link.soon[j] = true
+				var l: Dictionary = m.load; sims[j].order({do = "arrive", who = 0, n = m.n, id = l.get("convoy", 0), crew = l.get("n", 0), guests = l.get("guests", 0), spice = l.get("spice", 0.0), supplies = l.get("supplies", 0.0), water = l.get("water", 0.0), dressed = l.get("dressed", 0), hooks = l.get("hooks", false)}); if link: link.soon[j] = true
 				if l.get("n", 0) == 0: tell(l.get("last", "Nobody came back from your convoy."), 2, [], 40.0)
 				else: tell("Your convoy is back at the edge of %s." % rules.cities[j].land, 0, [["Show me", show.bind(j)]] if j != cur else [])
 				continue
-			sims[j].order({do = "unload", who = 0, n = m.n, spice = m.load.spice, water = m.load.water, money = m.load.money, fresh = m.load.fresh}); tell("Your convoy has reached %s. Its %d spice sold for %s money." % [rules.cities[j].name, m.load.sold, Builder._big(m.load.money)] if m.load.has("sold") else "%s brought %s to %s." % ["A freighter from " + rules.cities[m.from].name, goods(m.load), rules.cities[j].name]); if link: link.soon[j] = true
+			sims[j].order({do = "unload", who = 0, n = m.n, spice = m.load.spice, water = m.load.water, money = m.load.money, fresh = m.load.fresh}); tell("Your convoy has reached %s. The city's buyers gave %s money for %s." % [rules.cities[j].name, Builder._big(m.load.money), m.load.sold if m.load.sold is String else "%d spice" % m.load.sold] if m.load.has("sold") else "%s brought %s to %s." % ["A freighter from " + rules.cities[m.from].name, goods(m.load), rules.cities[j].name]); if link: link.soon[j] = true
 		if decides(): rules.got(j, sims[j].got)
 ## Freighters that keep running the same load leave again once the city can spare it: water only while a day's worth stays behind.
 func _again() -> void:
@@ -200,6 +200,10 @@ func _calls(c: Dictionary) -> void:
 func asking() -> Dictionary:
 	for c in rules.convoys: if c.who == me and c.state == "ask": return c
 	return {}
+## The desert people who stand at this player's refuge and wait for a word, or nobody.
+func callers() -> Refuge:
+	for j in sims: if mine(j) and sims[j] is Refuge and sims[j].visit.get("state", -1) == Refuge.AT_IT: return sims[j]
+	return null
 func answer(id: int, how: String) -> void:
 	var o := {do = "answer", who = me, id = id, how = how}
 	if decides(): rules.order(o)

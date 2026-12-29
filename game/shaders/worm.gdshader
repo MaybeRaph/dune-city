@@ -4,11 +4,12 @@ render_mode diffuse_lambert, specular_disabled, ambient_light_disabled, cull_dis
 global uniform float town_time; // stands still while the game is paused
 // The worm. Vertex color: r zone (0 hide, .5 throat, 1 teeth), g shade, b depth down the throat. `gape` opens its mouth, `sway` bends the whole body.
 uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable; uniform sampler2DArray wall_tex : filter_linear_mipmap_anisotropic, repeat_enable;
-uniform float gape = 0.0; uniform vec2 sway = vec2(0.0); uniform vec3 sand = vec3(0.62, 0.518, 0.428);
+uniform vec4 lying = vec4(0.0); /* one that is ridden lies along the sand: how far its tail trails to the side and down, where the riders stand, 1 */ uniform float gape = 0.0; uniform vec2 sway = vec2(0.0); uniform vec3 sand = vec3(0.62, 0.518, 0.428);
 varying vec3 wp; varying vec3 tp; varying vec4 air; varying vec3 vc;
 void vertex(){
 	vc = COLOR.rgb; tp = VERTEX; float up = clamp(VERTEX.y / 120.0, 0.0, 1.1); float lip = smoothstep(88.0, 122.0, VERTEX.y); if (vc.r > 0.2) lip = 1.0 - vc.b * 0.35;
 	VERTEX.xz *= 1.0 + lip * mix(-0.42, 0.13, gape) + 0.012 * sin(town_time * 1.7 + VERTEX.y * 0.16); VERTEX.xz += sway * up * up * 26.0;
+	if (lying.w > 0.5) { float q = clamp((lying.z - VERTEX.y) / lying.z, 0.0, 1.0); VERTEX.x += lying.x * q * q + 2.6 * q * sin(VERTEX.y * 0.07 + town_time * 1.6); float nose = clamp((VERTEX.y - lying.z) / 39.0, 0.0, 1.0); VERTEX.z += lying.y * q * q - 12.0 * nose * nose; }
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; air = haze(wp, CAMERA_POSITION_WORLD);
 }
 void fragment(){

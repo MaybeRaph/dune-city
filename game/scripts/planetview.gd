@@ -325,7 +325,7 @@ func toggle() -> void:
 	else: out()
 func follow(id: int) -> void:
 	if not on: _enter()
-	var c := convoy(id); if not c.is_empty(): var p := _place(id, 1.0); _start(_carry(GT, p[0]), 72.0 if _rests(c) else 3000.0); flight.ship = id; main.to.pitch = 0.27 if _rests(c) else 0.5
+	var c := convoy(id); if not c.is_empty(): var p := _place(id, 1.0); _start(_carry(GT, p[0]), (230.0 if c.ask == "tire" else 72.0) if _rests(c) else 3000.0); flight.ship = id; main.to.pitch = 0.27 if _rests(c) else 0.5
 	if not c.is_empty() and _rests(c): var x := Convoy.part_of(rules, c); var h: Vector3 = (Convoy.spot(rules, c.from, c.to, c.way, x + (-0.01 if c.back else 0.01)) - Convoy.spot(rules, c.from, c.to, c.way, x)) * flight.b; var gale: bool = c.ask == "storm"; main.to.yaw = main.yaw + wrapf((atan2(ConvoyView.WIND.x, ConvoyView.WIND.y) if gale else atan2(h.x, h.z) + 0.8) - main.yaw, -PI, PI); if gale: main.to.pitch = 0.055 # from ahead and a little aside, or into the wind
 	if not c.is_empty(): return
 	for s in rules.ships: if s.id == id: _start(_carry(GT, ship_at(s)[0]), 420.0); flight.ship = id; main.to.pitch = 0.42

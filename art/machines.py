@@ -1,4 +1,4 @@
-"""The desert's machines. Run: Blender -b -P art/machines.py   Writes game/assets/machines.glb (harvester, carrier; lod0-2), sledge.glb and worm.glb. With "-- sledge" only that one.
+"""The desert's machines. Run: Blender -b -P art/machines.py   Writes game/assets/machines.glb (harvester, carrier; lod0-2), sledge.glb, teeth.glb and worm.glb. With "-- sledge" or "-- teeth" only that one.
 The harvester and its carrier use the building kit's tools and vertex data, so they share its shader (shaders/machine.gdshader). Forward is +x, metres.
 Worm vertex color: r zone (0 hide, .5 throat, 1 teeth), g shade, b how far down the throat."""
 import os, sys
@@ -146,6 +146,31 @@ def sledge(m,r,w,d):
         for x,h in((-1.09,.62),(-.14,.80)): m.block(x-.035,x+.035,-.56,.56,.36,.385+h,(0,0,.29,.29)) # straps
         m.mat=1.
     for y in(-.29,.29): m.tone=.36 if y<0 else .30; lathe(m,.80,y,[(.20,.37),(.27,.52),(.27,.78),(.15,.95),(.17,1.02)],9 if fine else 7 if full else 5)
+def teeth(m,r,w,d):
+    """Where a worm died, longer ago than anybody remembers: a few of its teeth, still standing in the sand. Long thin blades, as pale as anything out here. One has fallen, one has lost its point."""
+    full=m.lod<2; fine=full and not m.plain; S=9 if fine else 5 if full else 3
+    ring=((-1.,.0),(-.36,-.42),(.36,-.46),(1.,.0),(.30,.50),(-.42,.40)) if full else ((-1.,0.),(.1,-.48),(1.,0.),(.1,.48)); n=len(ring) # a blade: sharp in front and behind, full in the middle
+    def tooth(X,Y,z,to,rise,L,W,bend,turn,cut=1.):
+        """to: the way it leans, rise: how steeply it stands, bend: how far the point curls over, turn: which way its flat side looks, cut: how much of it is left."""
+        out=Vector((math.cos(to),math.sin(to),0)); up=Vector((0,0,1)); a=out*math.cos(rise)+up*math.sin(rise); b=(out*math.sin(rise)-up*math.cos(rise)); flat=a.cross(b)*math.cos(turn)+b*math.sin(turn); R=[]
+        for k in range(S+1):
+            t=k/S; t=t**.9*cut; p=Vector((X,Y,z))+a*(L*t)+b*(bend*t*t); e=(a*L+b*(2*bend*t)).normalized(); s=(flat-e*flat.dot(e)).normalized(); h=e.cross(s); half=W/2*max(.02,(1-t**1.7)**.8)*(1+.05*math.sin(k*2.3+X)*(0<k<S)); half=half if t<1 else .012
+            R.append([p+s*(u*half)+h*(v*half*.62) for u,v in ring])
+        m.mat=1.; m.soft=1
+        for k in range(S):
+            m.tone=.78+.22*min(1,(k+1)/S*1.3)
+            for i in range(n): j=(i+1)%n; m.quad(R[k][i],R[k][j],R[k+1][j],R[k+1][i],edge=False)
+        m.soft=0
+        if cut<1: # broken straight across, darker inside
+            m.tone=.55; c=sum(R[-1],Vector())/n
+            for i in range(0,n,2): m.quad(c,R[-1][i],R[-1][(i+1)%n],R[-1][(i+2)%n],edge=False)
+    tooth(-.45,.75,-1.3,.25,1.32,6.1,1.25,1.5,.5)             # the tall one
+    tooth(-1.4,-.2,-1.2,2.75,1.16,5.2,1.05,1.0,-.4)          # leaning away to the left
+    tooth(1.45,.05,-1.1,-.55,1.10,4.2,.92,1.0,.9)             # and to the right
+    tooth(1.05,2.25,-1.,1.75,.98,4.3,.98,.6,.2,.62)           # the broken one
+    tooth(-2.3,-2.5,-.08,.13,.045,4.4,.98,-.75,1.35)           # the fallen one
+    if fine:
+        for x,y,t,l in((2.1,2.75,-.5,.8),(-1.75,1.5,2.2,.5)): tooth(x,y,-.05,t,.10,l,.30,.05,1.3) # splinters
 def put(name,m):
     me=bpy.data.meshes.new(name); me.from_pydata(m.v,[],m.f); me.update(); smooth(me,m); ca=me.color_attributes.new("Color","FLOAT_COLOR","CORNER"); ca.data.foreach_set("color",np.repeat(np.array(m.c,np.float32),4,axis=0).ravel())
     for nm,s in(("UVMap",m.u),("UV2",m.z),("UV3",[(q.x,1-q.z) for q in m.o]),("UV4",[(-q.y,1-m.w[i//4]) for i,q in enumerate(m.o)])): me.uv_layers.new(name=nm).data.foreach_set("uv",np.array(s,np.float32).ravel())
@@ -158,8 +183,10 @@ def models(file,all_):
         for i,lod in enumerate((0,1,3)): m=M(lod); m.next=9; fn(m,random.Random(5),40,30); tidy(m,below=True); t.append(put(f"{name}_lod{i}",m))
         print("KIT",name,t)
     save(file)
-models("sledge.glb",(("sledge",sledge),))
-if "sledge" in sys.argv: sys.exit()
+only={"sledge","teeth"}&set(sys.argv)
+for name,fn in(("sledge",sledge),("teeth",teeth)):
+    if not only or name in only: models(name+".glb",((name,fn),))
+if only: sys.exit()
 models("machines.glb",(("harvester",harvester),("carrier",carrier),("flyer",flyer),("wing",wing),("thumper",thumper),("hammer",hammer)))
 # ---- the worm ----
 bpy.ops.wm.read_factory_settings(use_empty=True); rng=np.random.default_rng(4); N=60; R0=21.; TOP=118.; v=[];f=[];c=[]
