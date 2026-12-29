@@ -43,7 +43,7 @@ const WORKS := {
 	greatwell = {w = 14, d = 11, jobs = 40, water = 1000.0, store = 250.0, cost = 3200, keep = 90},
 	cistern = {w = 9, d = 7, jobs = 2, water = 0.0, store = 800.0, cost = 700, keep = 8},
 	spiceworks = {w = 14, d = 12, jobs = 12, water = 0.0, store = 0.0, cost = 2000, keep = 40}, # comes with one harvester
-	watchtower = {w = 6, d = 6, jobs = 10, water = 0.0, store = 0.0, cost = 6000, keep = 60},   # its spotters call the ship when the worm comes
+	watchtower = {w = 6, d = 6, jobs = 10, water = 0.0, store = 0.0, cost = 6000, keep = 60},   # its spotters call in the whole field when the worm comes
 	shiphall = {w = 14, d = 12, jobs = 16, water = 0.0, store = 0.0, cost = 20000, keep = 100},  # a second ship for the nearest spice works
 	citadel = {w = 24, d = 20, jobs = 120, water = 0.0, store = 0.0, cost = 80000, keep = 400}, # standing orders for every fleet
 }
@@ -177,7 +177,7 @@ func _order(c: Dictionary) -> int:
 		"supply": # {supplies, water, people}: for a convoy from the deep desert, as can_supply says. All of it or nothing
 			var g := can_supply(c); if g.supplies < c.supplies or g.water < c.water or g.people < c.people: return 0
 			money -= c.supplies * Convoy.COSTS; var pour_ := minf(c.water, barrels); barrels -= pour_; water -= c.water - pour_; lose(c.people); return 1
-		"send", "back", "stay", "drive", "still", "near", "beside", "scout", "thump": return sands.act(self, c)
+		"send", "back", "stay", "drive", "still", "near", "beside", "decoys", "scout", "thump": return sands.act(self, c)
 		"speed": speed = clampi(int(c.to), 0, SPEEDS.size() - 1); return 1
 	return 0
 ## What this kind of place grows through, what can be placed in it, and what its stage allows.

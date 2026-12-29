@@ -13,9 +13,9 @@ const TOOLS := [
 	["scout", "Scout", KEY_O, "Click a spice field. A flyer finds its rich veins, then stays to watch for the worm."],
 	["harvest", "Harvest", KEY_N, "Click the exact spot where a harvester should be set down. Scouted fields show their veins in dark red."],
 	["thumper", "Thumper", KEY_K, "Click the open sand. A flyer plants a thumper there and the worm goes for that instead. The worm learns, so it works less often if you use it a lot."],
-	["watchtower", "Watch tower", KEY_U, "Click beside a road. Its spotters call the ship by themselves when the worm goes for a harvester."],
+	["watchtower", "Watch tower", KEY_U, "Click beside a road. When the worm goes for a harvester, its spotters call in everyone in that spice field. One is enough for the whole city."],
 	["shiphall", "Ship hall", KEY_Y, "Click beside a road. The nearest spice works gets a second ship, so two harvesters can be carried at once."],
-	["citadel", "Citadel", KEY_0, "Click beside a road. From here you give standing orders: whole fleets go out and come home by themselves."],
+	["citadel", "Citadel", KEY_0, "Click beside a road. From here you give standing orders: whole fleets go out and come home by themselves, with a ship beside every harvester."],
 	["clear", "Clear", KEY_X, "Drag to remove buildings, districts and roads. The camp stays."]]
 ## The same for a refuge in the deep desert (Refuge).
 const DEN := [
@@ -53,7 +53,7 @@ func _build(slim := 1.0, close := false) -> void: # close: narrower cells, the f
 	for c in get_children(): remove_child(c); c.queue_free()
 	cells.clear(); clocks.clear(); facts.clear(); bars.clear(); said = ""; acts_now = ""; var size := get_viewport().get_visible_rect().size; k = maxf(0.2, minf(size.y / 1080.0, size.x / 1880.0) * grow); marks = Marks.new(self); marks.add_child(Gauges.new(self)); add_child(marks); marks.visible = not aside
 	var bottom := VBoxContainer.new(); foot = bottom; bottom.visible = not aside; bottom.set_anchors_preset(Control.PRESET_BOTTOM_WIDE); bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN; bottom.offset_bottom = 12 * k; _gap(bottom, 12); bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(bottom); dock = bottom # the plinth runs on below the screen's edge
-	var tips := Slab.new(k, Vector4(22, 10, 22, 10), 6.0).with("groove", 0.0).with("solid", 0.90); tips.size_flags_horizontal = Control.SIZE_SHRINK_CENTER; bottom.add_child(tips); var line := HBoxContainer.new(); _gap(line, 14); line.mouse_filter = Control.MOUSE_FILTER_IGNORE; tips.add_child(line); tip = _label("", 17, SAND); line.add_child(tip); acts = HBoxContainer.new(); _gap(acts, 6); acts.mouse_filter = Control.MOUSE_FILTER_IGNORE; line.add_child(acts)
+	var tips := Slab.new(k, Vector4(22, 10, 22, 10), 6.0).with("groove", 0.0).with("solid", 0.90); tips.size_flags_horizontal = Control.SIZE_SHRINK_CENTER; bottom.add_child(tips); var line := BoxContainer.new(); _gap(line, 14); line.mouse_filter = Control.MOUSE_FILTER_IGNORE; tips.add_child(line); tip = _label("", 17, SAND); tip.size_flags_horizontal = Control.SIZE_SHRINK_CENTER; line.add_child(tip); acts = HBoxContainer.new(); _gap(acts, 6); acts.mouse_filter = Control.MOUSE_FILTER_IGNORE; acts.size_flags_horizontal = Control.SIZE_SHRINK_CENTER; line.add_child(acts)
 	var full := k; k *= tight # a long toolbar gets a little smaller, so that it fits
 	var bar := Slab.new(k, Vector4(34, 13, 34, 26), 20.0); bar.mouse_filter = Control.MOUSE_FILTER_STOP; bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER; bottom.add_child(bar)
 	var row := HBoxContainer.new(); _gap(row, 2); bar.add_child(row)
@@ -225,7 +225,7 @@ func about_rig(r: Dictionary) -> String:
 	if r.state == Sands.RIDE: return head + ("The ship is taking it out." if r.out else "The ship is bringing it home, %d spice on board." % r.load)
 	var doing := "Lying still" if r.still else "Waiting for the ship" if r.called else "Rich sand" if r.rich > 0.7 else "Good sand" if r.rich > 0.35 else "Thin sand"
 	return head + "%s. %d of %d spice, worth %s. The ship needs %d seconds to lift it.%s" % [doing, r.load, Sands.HOLD, _big(r.worth * Sands.PRICE), ceili(d.lift_in(main.sim, r)), "" if r.called or r.still or r.path.size() else " Click the sand to steer it."]
-const TELLS := {beside = "Ticked, every ship stays out beside a harvester, ready to lift it. Each one makes a little noise."}
+const TELLS := {beside = "Ticked, every ship stays out beside a harvester, ready to lift it. Each one makes a little noise.", decoys = "Ticked, a flyer plants a thumper for %d when the worm comes and the ships can't have everyone in time." % Sands.SENT}
 ## Buttons beside the line at the bottom: what can be done with the thing that was clicked.
 func _acts() -> void:
 	var s: Sim = main.sim; var want := []; var h: Dictionary = s.houses.get(chosen, {}) if not guest else {}
@@ -233,6 +233,7 @@ func _acts() -> void:
 		if s.berths(chosen) > 0: want.append(["Buy a harvester (%s)" % _big(s.rig_price()), "rig", s.money >= s.rig_price()])
 		if s.has("citadel"): var o: int = h.get("orders", 0); want.append(["Orders: %s" % ORDERS[o], "orders", true])
 	if tool == "" and not h.is_empty() and h.piece == "citadel" and h.on: for i in 3: want.append(["All fleets %s" % ORDERS[i], "all%d" % i, s.yards.any(func(y): return s.houses[y].get("orders", 0) != i)])
+	if tool == "" and not h.is_empty() and h.piece == "citadel" and h.on: want.append(["Send thumpers", "decoys", true, s.sands.decoys])
 	if tool == "" and not h.is_empty() and h.piece == "citadel" and h.on and main.realm: want.append(["The deep desert", "deep", true] if Expedition.ready_for(main.realm) else ["Your refuge", "refuge", true] if main.realm.rules.refuge(main.realm.me) >= 0 else ["", "", false])
 	var r: Dictionary = s.sands.rig(chosen_rig) if tool == "" and not guest else {}
 	if not r.is_empty() and r.state == Sands.WORK:
@@ -242,7 +243,7 @@ func _acts() -> void:
 	elif not r.is_empty() and r.out: want.append(["Don't go", "back", true])
 	var f: Dictionary = s.sands.field(chosen_field) if tool == "" and not guest else {}
 	if not f.is_empty(): want.append(["Send the scout", "scout", s.sands.flyers.size() > 0]); want.append(["Send a harvester", "send", not s.sands.free_rig(s, me).is_empty()])
-	if tool == "harvest" and not guest and s.sands.ships.size(): want.append(["Ships stay beside them", "beside", true, s.sands.beside])
+	if tool == "harvest" and not guest and s.sands.ships.size(): want.append(["Ships stay beside them", "beside", true, s.sands.stays(s)])
 	if den and tool == "" and not guest:
 		var q := den.party(chosen_party); var g := den.find(chosen_find)
 		if not g.is_empty(): want.append(["Send a party", "gather", den.can_gather(chosen_find) == ""])
@@ -252,7 +253,7 @@ func _acts() -> void:
 	acts_now = str(want); for c in acts.get_children(): acts.remove_child(c); c.queue_free()
 	for w in want: if w[0] != "":
 		var b := _small(w[0], _act.bind(w[1]), w.size() > 3 and w[3]); b.disabled = not w[2]; b.modulate.a = 1.0 if w[2] else 0.4; acts.add_child(b)
-		if w.size() > 3: _tick(b, w[3]); b.set_meta("tells", TELLS[w[1]])
+		if w.size() > 3: _tick(b, w[3]); b.set_meta("tells", TELLS[w[1]]); b.mouse_entered.connect(_paint)
 func _act(what: String) -> void:
 	match what:
 		"deep": main.expedition.open()
@@ -264,7 +265,8 @@ func _act(what: String) -> void:
 		"stay": main.order({do = "stay", who = me, rig = chosen_rig})
 		"still": lie_still(chosen_rig, not main.sim.sands.rig(chosen_rig).get("still", false))
 		"near": var r: Dictionary = main.sim.sands.rig(chosen_rig); main.order({do = "near", who = me, rig = chosen_rig, on = main.sim.sands.minder(r).is_empty()})
-		"beside": main.order({do = "beside", who = me, on = not main.sim.sands.beside})
+		"decoys": main.order({do = "decoys", who = me, on = not main.sim.sands.decoys})
+		"beside": main.order({do = "beside", who = me, on = not main.sim.sands.stays(main.sim)})
 		"send": hold("harvest")
 		"gather": var id: int = main.order({do = "gather", who = me, find = chosen_find}); if id: chosen_find = 0; chosen_party = id
 		"party home": call_home(chosen_party)
@@ -317,9 +319,9 @@ func about(id: int) -> String:
 		var here := s.sands.rigs.filter(func(r): return r.yard == id).size(); return "Spice works. %d of %d harvesters, %d%% staffed.%s" % [here, s.rank().berths, roundi(s.crew * 100), " Refining %d spice." % h.spice if h.spice >= 1.0 else ""] if h.on else "Spice works. It has lost its road and stands still."
 	if h.kind == Sim.CIVIC:
 		if not h.on: return "%s. It has lost its road and stands still." % Sim.NAMES[h.piece].capitalize()
-		if h.piece == "watchtower": return "Watch tower. Its spotters call the ship when the worm goes for a harvester."
+		if h.piece == "watchtower": return "Watch tower. When the worm goes for a harvester, its spotters call in every harvester in that field. One tower is enough for the whole city."
 		if h.piece == "shiphall": return "Ship hall. " + ("Its ship serves the nearest spice works." if s.sands.ships.any(func(p): return p.home == id) else "Every spice works has two ships already, so it waits for a new one.")
-		return "The Citadel. Tell your fleets what to do while you are busy. You can still steer any harvester yourself, and it brings more home that way."
+		return "The Citadel. Your fleets work while you are busy, with a ship beside every harvester. One you steer yourself still brings more home."
 	if h.homes: return "%s. %d people, room for %d." % ["Camp tent" if h.kind == Sim.CAMP else STAGES[h.kind][h.stage - 1] if not h.piece.begins_with("hut") else "Small stone house", h.people, h.homes]
 	if h.piece == "pad": return "Landing pad. The landers bring %d water a day, and every new settler." % int(Sim.SHIPPED)
 	return "%s. %d jobs, %d%% filled." % ["Camp hall" if h.kind == Sim.CAMP else STAGES[h.kind][h.stage - 1], h.jobs, roundi(s.staff * 100)]
@@ -340,8 +342,11 @@ func _paint() -> void:
 	if den and chosen_find and den.find(chosen_find).is_empty(): chosen_find = 0
 	if den and tool == "" and chosen_find: var g := den.find(chosen_find); tip.text = about_find(g) if not g.is_empty() else ""
 	if den and tool == "" and chosen_party: var q := den.party(chosen_party); tip.text = about_party(q) if not q.is_empty() else ""
-	tip.custom_minimum_size.x = [tip.text, TELLS.beside, "Nobody has seen the veins here, some risk. Scouting first pays off. Click to set a harvester down."].map(func(t): return tip.get_theme_font("font").get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, tip.get_theme_font_size("font_size")).x).max() + 4.0 if tool == "harvest" else 0.0 # so that the tick beside it stays put while the words change
-	_acts()
+	var wide := [] # the widest line this may show, so that a tick beside it stays put while the words change
+	if tool == "harvest": wide = [tip.text, TELLS.beside, "Nobody has seen the veins here, some risk. Scouting first pays off. Click to set a harvester down."]
+	elif tool == "" and main.sim.houses.get(chosen, {}).get("piece", "") == "citadel": wide = [tip.text, TELLS.decoys]; var on := get_viewport().gui_get_hovered_control(); if on and on.has_meta("tells"): tip.text = on.get_meta("tells")
+	tip.custom_minimum_size.x = wide.map(func(t): return tip.get_theme_font("font").get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, tip.get_theme_font_size("font_size")).x).max() + 4.0 if wide.size() else 0.0
+	_acts(); var both := acts.get_child_count() > 0 and tip.get_combined_minimum_size().x + acts.get_combined_minimum_size().x > get_viewport().get_visible_rect().size.x - 100 * k; if tip.get_parent().vertical != both: tip.get_parent().vertical = both; _gap(tip.get_parent(), 8 if both else 14) # too long for one line: the buttons go below
 	tip.get_parent().get_parent().visible = tip.text != ""
 func _process(dt: float) -> void:
 	if main.sim.speed != seen_pace: seen_pace = main.sim.speed; _paint() # a friend may have changed it
