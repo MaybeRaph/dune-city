@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."; G=~/Downloads/Godot.app; V=$(sed -n 's/^config\/version="\(.*\)"/\1/p' game/project.godot); O=art/tmp/release; mkdir -p $O
 files() { # the game without tests, tools, editor files and pictures the game reads in their first form anyway
 	mkdir -p "$1"; rsync -a --delete --exclude tests --exclude tools --exclude .DS_Store --exclude '.godot/editor' --exclude '.godot/shader_cache' --exclude '*.ctex' game/ "$1/"
-	$G/Contents/MacOS/Godot --headless --script art/release/licenses.gd -- "$PWD/$O/licenses.txt" >/dev/null 2>&1 || true; [ -s $O/licenses.txt ]
+	$G/Contents/MacOS/Godot --headless --audio-driver Dummy --script art/release/licenses.gd -- "$PWD/$O/licenses.txt" >/dev/null 2>&1 || true; [ -s $O/licenses.txt ]
 }
 case ${1:-} in
 mac)

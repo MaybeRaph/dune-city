@@ -49,7 +49,7 @@ func _ready() -> void:
 	if args.has("globe"): _planet_pics()
 	elif args.has("shot"): _shots()
 	elif args.has("bench"): _bench()
-	else: menu(); begin(); snap = true; _orbit(); title.open(true)
+	else: sound = Sound.new(self); add_child(sound); menu(); begin(); snap = true; _orbit(); title.open(true)
 
 var tex_seen := {}
 func tex(n: String, mip := true) -> Texture2D:
@@ -389,10 +389,11 @@ func live_frame(dt: float) -> void:
 	plan_show = move_toward(plan_show, 1.0 if bar and bar.tool != "" and not bar.tool in bar.DESERT else 0.0, dt * 5.0); for m in soil: m.set_shader_parameter("show_plan", plan_show); m.set_shader_parameter("show_water", well_show); m.set_shader_parameter("land_end", sim.rank().land)
 	_wells(dt)
 ## The game being played: alone or shared (Realm). Every order to the city goes through here, so a friend's city can be looked at but not touched.
-var cargo: Cargo; var expedition: Expedition; var trail: Trail; var realm: Realm; var world_file := ""; var profile := "user://profile.cfg"
+var sound: Sound; var cargo: Cargo; var expedition: Expedition; var trail: Trail; var realm: Realm; var world_file := ""; var profile := "user://profile.cfg"
 func order(c: Dictionary) -> int:
 	if realm and c.get("do", "") == "speed": realm.set_pace(int(c.to)); return 1
-	return 0 if visiting_friend() else sim.order(c)
+	var got := 0 if visiting_friend() else sim.order(c); if sound: sound.ordered(c, got)
+	return got
 func visiting_friend() -> bool: return realm != null and not realm.mine(globe.cur)
 func add_planet(s := {}) -> void:
 	alone(s); globe = PlanetView.new(self); globe.marks = PlanetMarks.new(self, globe); (world if off else self).add_child(globe.marks)
@@ -1493,13 +1494,13 @@ func _menu_check() -> void:
 	var r2 := opt.panel.get_global_rect(); ok.call("fits a small window", get_viewport().get_visible_rect().encloses(r2))
 	for row in Settings.ROWS:
 		if row[0] == "window": continue
-		if row[0] == "day": # the slider: drag it to both ends and back
-			var m := 9.0 * opt.k
-			for j in [0, 12, 7]:
-				var box: Rect2 = opt.slider.get_global_rect()
-				var x := Vector2(box.position.x + m + (box.size.x - 2 * m) * j / 12.0, box.get_center().y)
+		if row[0] in Settings.SLIDES: # drag it to both ends and back
+			var m := 9.0 * opt.k; var end: int = row[2].size() - 1
+			for j in [0, end, row[4]]:
+				var box: Rect2 = opt.sliders[row[0]][0].get_global_rect()
+				var x := Vector2(box.position.x + m + (box.size.x - 2 * m) * j / end, box.get_center().y)
 				for d in [true, false]: var e := InputEventMouseButton.new(); e.button_index = MOUSE_BUTTON_LEFT; e.pressed = d; e.position = x; e.global_position = x; w.push_input(e)
-				await get_tree().process_frame; ok.call("Day length: %s" % opt.slid.text, opt.pick.day == j and opt.slid.text == row[2][j])
+				await get_tree().process_frame; var says: String = opt.sliders[row[0]][1].text; ok.call("%s: %s" % [row[1], says], opt.pick[row[0]] == j and says == row[2][j])
 			continue
 		for j in row[2].size():
 			var b: Button = opt.cells[row[0]][j]; var at := b.get_global_rect().get_center()
@@ -1813,6 +1814,7 @@ func _attack_parts() -> void:
 	get_tree().quit()
 func _bench() -> void:
 	if args.bench == "ultra": UltraTrial.run(self); return
+	if args.bench == "sound": SoundTrial.run(self); return
 	if args.bench == "miles": _miles_check(); return
 	if args.bench == "title": _title_check(); return
 	if args.bench == "planet": _planet_check(); return
@@ -1932,6 +1934,7 @@ func mind_window(dt: float) -> void:
 	elif opt.value("window") != full: opt.set_silently("window", full) # the green button, or macOS itself
 func use_settings() -> void:
 	if realm and not realm.shared: realm.long = opt.value("day")
+	if sound: sound.volumes(opt.value("loud"), opt.value("air"), opt.value("works"), opt.value("menus"))
 	cap = opt.value("fps"); late_ms = 18.5 if cap == 0 else 1110.0 / cap # Auto aims for the cap; with no cap it only guards 60 fps
 	var lines: int = opt.value("res"); var was := auto_res; auto_res = lines == 0
 	var best: bool = opt.value("look") or args.get("ultra", "0") == "1"; if best != fine.on: fine.turn(best); level = 0; late_run = 0.0; calm = 0.0; wait = 20.0; set_lod(reach_at(0)) # each setting starts from its own best

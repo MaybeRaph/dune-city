@@ -32,7 +32,7 @@ func _dress(b: Button, on: bool, pad := Vector2(14, 7), plain := false) -> void:
 	for c in ["font_color", "icon_normal_color"]: b.add_theme_color_override(c, col)
 	for c in ["font_hover_color", "font_pressed_color", "icon_hover_color", "icon_pressed_color"]: b.add_theme_color_override(c, GLOW)
 func _button(t: String, size: float, act: Callable) -> Button:
-	var b := Button.new(); b.text = t; b.focus_mode = Control.FOCUS_NONE; b.add_theme_font_override("font", _font(500, 0)); b.add_theme_font_size_override("font_size", roundi(size * k)); b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND; b.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS; b.pressed.connect(act); return b
+	var b := Button.new(); b.text = t; b.focus_mode = Control.FOCUS_NONE; b.add_theme_font_override("font", _font(500, 0)); b.add_theme_font_size_override("font_size", roundi(size * k)); b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND; b.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS; b.pressed.connect(act); b.pressed.connect(Sound.ui.bind("click")); b.mouse_entered.connect(func() -> void: if not b.disabled: Sound.ui("hover")); return b
 ## Turns a button into a choice that stays: a small square cut into it before the words, lit and ticked while it is on.
 func _tick(b: Button, on: bool) -> void:
 	var kk := k; var wide := {}; for n in ["normal", "hover", "pressed", "disabled"]: wide[b.get_theme_stylebox(n)] = 1 # some of them are the same one
@@ -64,6 +64,6 @@ func _slide(wide: float, steps: int, at: int, set_: Callable) -> Control:
 		c.draw_colored_polygon(PackedVector2Array([Vector2(x - 5 * kk, y - 12 * kk), Vector2(x + 5 * kk, y - 12 * kk), Vector2(x + 8 * kk, y + 12 * kk), Vector2(x - 8 * kk, y + 12 * kk)]), SPICE); c.draw_rect(Rect2(x - 5 * kk, y - 12 * kk, 10 * kk, maxf(1, 1.6 * kk)), GLOW))
 	c.gui_input.connect(func(e: InputEvent) -> void:
 		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT or e is InputEventMouseMotion and e.button_mask & MOUSE_BUTTON_MASK_LEFT:
-			var i := clampi(roundi((e.position.x - m) / (c.size.x - 2 * m) * (steps - 1)), 0, steps - 1); if i != c.get_meta("at"): c.set_meta("at", i); c.queue_redraw(); set_.call(i))
+			var i := clampi(roundi((e.position.x - m) / (c.size.x - 2 * m) * (steps - 1)), 0, steps - 1); if i != c.get_meta("at"): c.set_meta("at", i); c.queue_redraw(); set_.call(i); Sound.ui("click"))
 	return c
 func _gap(box: Container, px: float) -> void: box.add_theme_constant_override("separation", roundi(px * k))

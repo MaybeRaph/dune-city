@@ -192,7 +192,8 @@ func _news() -> void:
 	var s: Sim = main.sim; var now := s.news(); if guest: now = now.filter(func(n): return n[0] > 1).map(func(n): return n.slice(0, 3))
 	if aside: now = []
 	var post: Dictionary = main.realm.word() if main.realm else {}; if not post.is_empty(): now.insert(0 if now.is_empty() or now[0][0] < 2 else 1, [post.level, "post " + post.text, post.text, {post = post.acts}])
-	now = now.slice(0, 2); var key := str(now.map(func(n): return [n[1], n[3].get("back", false), n[3].get("still", false), n[3].get("all", false), n[3].get("rig", 0), n[3].get("hush", 0), n[3].get("home", 0)] if n.size() > 3 else [n[1]]))
+	now = now.slice(0, 2); if main.sound: main.sound.told(now)
+	var key := str(now.map(func(n): return [n[1], n[3].get("back", false), n[3].get("still", false), n[3].get("all", false), n[3].get("rig", 0), n[3].get("hush", 0), n[3].get("home", 0)] if n.size() > 3 else [n[1]]))
 	for i in now.size(): if key == said: said_labels[i].text = now[i][2] # only the words changed: keep the buttons under the mouse
 	if key != said:
 		said_labels.clear()

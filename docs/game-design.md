@@ -137,6 +137,15 @@ Agreed by voice: one to four players on one planet, a camp each, one player host
 - **Dry wind.** Bleached air, sand streaming over the ground, bending palms. The store in the top bar shows in orange what this wind will still take, and each cluster of cisterns has a small, quiet level gauge (the user asked for it to be subtle: no numbers). A storm and a dry wind never come together.
 - **Shadows and speed.** Stored sunlight now comes in pairs: the next is worked out in strips over about three seconds, for where the sun will be, and the picture fades to it. Measured at 4K: almost nothing for that and for the dry wind, 1.8 ms a frame while a storm is near.
 
+## Sound (built 30 December 2026, version 0.10.0, not yet judged)
+- **Quiet first.** The desert is nearly silent, so the worm, the storm and the machines feel huge when they come. You hear what you look at: machines close by, only wind and a far murmur from high up, one low drone over the whole planet.
+- **It tells nothing the screen does not.** Every warning can be read as well, so the game can be played without sound.
+- **A pause** silences machines and people. Wind and menus go on. At higher speeds nothing sounds faster.
+- **One danger, one horn.** It blows once for each worm, however often the message changes. While a worm strikes, the surroundings step back.
+- **Playing together** everyone hears only what is on their own screen.
+- **Volumes** are in the settings: everything, surroundings, effects and menus. Music has a place but no music yet.
+- What plays where, and how it is built: [sounds.md](sounds.md).
+
 ## The deep desert (all four stages, built 28 and 29 December 2026, not yet judged)
 Asked for by voice: something to do after the last milestone that looks and plays differently from the cities in the north, is more dangerous and more rewarding, and needs the player's hand. Agreed stages: **1 founding and the refuge itself (built)**, **2 gathering and storage (built)**, **3 convoys and dangers (built)**, **4 the desert people and new resources (built)**. Names in the game are our own, none from the books or films.
 
