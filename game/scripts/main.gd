@@ -49,7 +49,7 @@ func _ready() -> void:
 	if args.has("globe"): _planet_pics()
 	elif args.has("shot"): _shots()
 	elif args.has("bench"): _bench()
-	else: menu(); begin(); snap = true; _orbit(); title.open(true)
+	else: sound = Sound.new(self); add_child(sound); menu(); begin(); snap = true; _orbit(); title.open(true)
 
 var tex_seen := {}
 func tex(n: String, mip := true) -> Texture2D:
@@ -303,7 +303,8 @@ func sync(now := false) -> void:
 		if not sim.houses.has(id): continue
 		var h: Dictionary = sim.houses[id]; var t := spot(h); city.add(id, city.index[h.piece], t, h.look, now); _touched(h)
 		if h.piece == "pad": city.add(-1, city.index["lander"], Transform3D(Basis(Vector3.UP, 0.0), t.origin + Vector3(0, 1.35, 0)), 0.4, now)
-	sim.added.clear()
+	sim.added.clear(); var deep := sim as Refuge
+	if deep and deep.hold and deep.hold.area.has_area() and not city.items.has(-3): var g := {piece = "hold", kind = Sim.CAMP, stage = 1, look = 0.5, q = deep.hold.q, x = deep.hold.area.position.x, z = deep.hold.area.position.y, w = deep.hold.area.size.x, d = deep.hold.area.size.y}; city.add(-3, city.index["hold"], spot(g), 0.5, true) # the door of the desert people
 	if sim.map_changed:
 		sim.map_changed = false; well_for = ""; if plan_tex: plan_tex.update(_plan())
 		for j in range(-4, 4): for i in range(-4, 4): folk_due[Vector2i(i, j)] = 1
@@ -388,10 +389,11 @@ func live_frame(dt: float) -> void:
 	plan_show = move_toward(plan_show, 1.0 if bar and bar.tool != "" and not bar.tool in bar.DESERT else 0.0, dt * 5.0); for m in soil: m.set_shader_parameter("show_plan", plan_show); m.set_shader_parameter("show_water", well_show); m.set_shader_parameter("land_end", sim.rank().land)
 	_wells(dt)
 ## The game being played: alone or shared (Realm). Every order to the city goes through here, so a friend's city can be looked at but not touched.
-var cargo: Cargo; var expedition: Expedition; var realm: Realm; var world_file := ""; var profile := "user://profile.cfg"
+var sound: Sound; var cargo: Cargo; var expedition: Expedition; var trail: Trail; var realm: Realm; var world_file := ""; var profile := "user://profile.cfg"
 func order(c: Dictionary) -> int:
 	if realm and c.get("do", "") == "speed": realm.set_pace(int(c.to)); return 1
-	return 0 if visiting_friend() else sim.order(c)
+	var got := 0 if visiting_friend() else sim.order(c); if sound: sound.ordered(c, got)
+	return got
 func visiting_friend() -> bool: return realm != null and not realm.mine(globe.cur)
 func add_planet(s := {}) -> void:
 	alone(s); globe = PlanetView.new(self); globe.marks = PlanetMarks.new(self, globe); (world if off else self).add_child(globe.marks)
@@ -405,7 +407,7 @@ func begin() -> void:
 	realm.long = opt.value("day"); realm.sky = s.get("sky", {day = 0.5, low = 0.72, dust = 0.5, night = 0.9}.get(s.get("light", ""), MORNING)); let_sky()
 	if s.has("cam"): to = s.cam
 	else: _home()
-	arrive(); title = Title.new(self); title.company = Together.new(self); add_child(title); add_child(title.company); cargo = Cargo.new(self); add_child(cargo); expedition = Expedition.new(self); add_child(expedition); opt.title_asked.connect(func() -> void: save_city(); title.open() if not realm.shared else leave_world())
+	arrive(); title = Title.new(self); title.company = Together.new(self); add_child(title); add_child(title.company); cargo = Cargo.new(self); add_child(cargo); expedition = Expedition.new(self); add_child(expedition); trail = Trail.new(self); add_child(trail); opt.title_asked.connect(func() -> void: save_city(); title.open() if not realm.shared else leave_world())
 	opt.hold_back = func() -> bool: return title.on
 	opt.in_world = func() -> bool: return realm != null and realm.shared
 var title: Title; var saved := false # there is a city to carry on with
@@ -542,9 +544,12 @@ func heaven(dt: float) -> void:
 	if sim.storm_at - t < Sim.DAY * 1.2 and t < sim.storm_at + sim.storm_long + Sim.DAY: front = -700.0 + 4.5 * (t - sim.storm_at); back = front - 4.5 * sim.storm_long
 	elif storm_last > -90000.0 and sim.storm_at - t > Sim.DAY * 2: # it has passed by the rules: let its tail blow out over the mountains
 		front = 90000.0; back = storm_last + dt * 45.0 * Sim.SPEEDS[sim.speed]; if back > 5200.0: front = -100000.0; back = -200000.0
-	storm_last = back; var over := smoothstep(-900.0, 500.0, front) * (1.0 - smoothstep(-300.0, 900.0, back)); if sim.dry(): wind = clampf(minf(t - sim.dry_at, sim.dry_at + sim.dry_long - t) / 70.0, 0.0, 1.0)
+	storm_last = back; var trail_: Dictionary = globe.walkers.gale if globe else {}; if trail_: front = trail_.front; back = trail_.back # the one over a convoy the player looks at
+	var over := smoothstep(-900.0, 500.0, front) * (1.0 - smoothstep(-300.0, 900.0, back)); if sim.dry(): wind = clampf(minf(t - sim.dry_at, sim.dry_at + sim.dry_long - t) / 70.0, 0.0, 1.0)
 	storm_now = move_toward(storm_now, over, dt * 0.35); wind_now = move_toward(wind_now, wind, dt * 0.35); blow = maxf(storm_now, wind_now * 0.5)
-	var air: float = 1.0 - globe.bend if globe else 1.0; storm_is = Vector4(front, 0.0019 * air if front > -90000.0 and air > 0.01 else 0.0, 430.0, back); RenderingServer.global_shader_parameter_set("storm", storm_is); paint_sky(false)
+	var air: float = 1.0 - globe.bend if globe else 1.0; storm_is = Vector4(front, 0.0019 * air if front > -90000.0 and air > 0.01 else 0.0, 430.0, back)
+	if trail_: storm_is = Vector4(front + trail_.at, 0.0019 * trail_.k, 430.0, back + trail_.at)
+	RenderingServer.global_shader_parameter_set("storm", storm_is); paint_sky(false)
 var storm_is := Vector4.ZERO; var storm_look := {}; var dust_air: DustStorm
 var storm_last := -200000.0
 ## The live shadows' grid turns with the sun, so straight edges crept and snapped back like saw-teeth. Turned 27 degrees aside and softened by about one grid step
@@ -773,6 +778,111 @@ func _refuge_check() -> void:
 	den.sands.worm = {}; den.path = PackedVector2Array(); den.target = 0; den.stir = 0.0; den.storm_at = den.tick - 200; den.storm_long = 900; await frames.call(5.0); ok.call("a storm: %s" % words.call(bar.notes).left(160), den.storm() and words.call(bar.notes).contains("storm")); await pic.call("r14_storm"); var n := den.houses.size(); save_city(); s = load_city()
 	ok.call("everything is saved", s.planet.cities.has(land_) and s.planet.cities[land_].houses.size() == n and s.planet.cities[land_].has("refuge") and s.city.houses.size() == home_.houses.size()); key.call(KEY_TAB); await frames.call(6.0); await pic.call("r15_planet"); globe.overlook(land_); await frames.call(4.0); await pic.call("r16_above"); globe.go(0); await frames.call(7.0); ok.call("home again, and nothing looks wild there", globe.cur == 0 and not wild and sim == home_ and not globe.on); await pic.call("r17_home")
 	print("REFUGE ", "all good" if bad[0] == 0 else "%d FAILED" % bad[0]); get_tree().quit(1 if bad[0] else 0)
+## A convoy from a refuge to its city and back, the way a player meets it, with pictures:  bench=convoy game=empty save=COPY out=DIR [land=d1]
+func _convoy_check() -> void:
+	save_file = args.save; var bad := [0]; var ok := func(what: String, yes: bool) -> void: print("  %s  %s" % ["pass" if yes else "FAIL", what]); bad[0] += 0 if yes else 1
+	menu("user://settings_test_convoy%s.cfg" % args.get("land", "")); begin(); snap = true; _orbit(); var w: Viewport = vp; for u in [bar, title, title.company, cargo, opt, expedition, trail]:
+		u.reparent(world); if not u in [title.company, cargo, expedition, trail]: u._build()
+	title.on = false; title.visible = false; bar.visible = true; realm.keep_pace = false
+	var frames := func(secs: float) -> void: for i in int(secs * 60): play(1.0 / 60); Engine.max_fps = 0; if i % 4 == 0: await get_tree().process_frame
+	var key := func(c: int) -> void: for d in [true, false]: var e := InputEventKey.new(); e.keycode = c; e.pressed = d; w.push_input(e)
+	var pic := func(n: String) -> void: bar._read(); await get_tree().process_frame; await RenderingServer.frame_post_draw; w.get_texture().get_image().save_png("%s/%s.png" % [args.out, n])
+	var words := func(n: Node) -> String:
+		var out := []; for l in n.find_children("*", "", true, false): if (l is Label or l is Button) and l.is_visible_in_tree() and l.text != "": out.append(l.text)
+		return " | ".join(out)
+	var press := func(n: Node, t: String) -> bool:
+		for b in n.find_children("*", "Button", true, false): if b.is_visible_in_tree() and not b.disabled and (b.text.begins_with(t) or b.find_children("*", "Label", true, false).any(func(l): return l.text == t)): b.pressed.emit(); return true
+		return false
+	var land_ := {d1 = 4, d2 = 5, d3 = 6, d4 = 7}[args.get("land", "d1")] as int; while not globe.ready: await get_tree().process_frame
+	realm.sky = 0.40; realm.pace_is(1, 0); var home_: Sim = sim; home_.stage = Stages.LAST; home_.ranked = false; home_.money = 9000.0; home_.barrels = 600.0; home_.storm_at = 1 << 40; if bar.miles.how != "": bar.miles.shut()
+	realm.rules.claim(land_, 0, Planet.SITES[land_].land); var t0 := Time.get_ticks_msec(); while not realm.sims.has(land_) and Time.get_ticks_msec() - t0 < 20000: play(1.0 / 60); await get_tree().process_frame
+	globe.go(land_); await frames.call(8.0); var den: Refuge = sim as Refuge; ok.call("the refuge is on screen", den != null); if den == null: get_tree().quit(1); return
+	var T: GDScript = load("res://tests/refuge.gd"); if not T.put(den, "hearth", 1): T.put(den, "hearth")
+	den.money = 3000.0; for p in ["dewsnare", "dewsnare", "burrow", "burrow", "burrow", "burrow", "crafthall", "deepcistern"]: if not T.put(den, p, 1): T.put(den, p)
+	T.fill(den, 3); den.stage = 1; T.put(den, "cellar"); den.stage = 0; await frames.call(0.5); ok.call("a hiding place has no convoys", not bar.cells.has("convoy")); den.stage = 1; den.money = 200.0; den.stock = 150.0; den.water = 400.0; den.storm_at = 1 << 40; den.sands.rest = 1 << 40; den.finds.clear(); den.find_at = 1 << 40; realm.news.clear()
+	await frames.call(1.0); ok.call("the milestone speaks of them: %s" % words.call(bar.miles).left(200), words.call(bar.miles).contains("Convoys")); bar.miles.shut(); to.focus = heart(); to.dist = 330.0; to.pitch = 0.5; await frames.call(2.0); ok.call("the toolbar has them", bar.cells.has("convoy")); ok.call("the news asks for one: %s" % words.call(bar.notes).left(160), words.call(bar.notes).contains("convoy")); await pic.call("c1_refuge")
+	set_speed(1); key.call(KEY_U); await frames.call(0.4); ok.call("U opens the plan", trail.opened and bar.tool == ""); for q in Trail.TAKES + Trail.BRINGS: for i in 5: trail._change(q, 1)
+	trail.plan.n = 12; trail._read(); ok.call("it never plans more than they can haul: %s" % words.call(trail).left(700), trail.plan.supplies + trail.plan.water <= Convoy.hauls(12) and trail.plan.spice <= 150 and trail.plan.thumpers == 2); trail.plan.supplies = 90; trail.plan.water = 60; trail._read(); await pic.call("c2_plan"); var had := [den.stock, den.money]
+	ok.call("they set out", press.call(trail, "Send them") and den.parties.size() == 1 and den.stock < had[0] and den.money == had[1] - 60.0 and not trail.opened); var p: Dictionary = den.parties[0]; bar.chosen_party = p.id
+	await frames.call(24.0); to.focus = Vector3(p.x, 0, p.z); to.dist = 62.0; to.pitch = 0.32; to.yaw = p.dir + 0.9; await frames.call(2.0); to.focus = Vector3(p.x, 0, p.z); await frames.call(0.6); var on_: int = desert.gather.mms[0].visible_instance_count + desert.gather.mms[1].visible_instance_count; ok.call("12 people and 3 sledges are on their way (%d): %s" % [on_, bar.tip.text], on_ == 12 and desert.gather.sleds[p.id].size() == 3); await pic.call("c3_walk"); to.dist = 330.0; to.focus = Vector3(p.x, 0, p.z); await frames.call(1.5); await pic.call("c4_leaving")
+	set_speed(3); var many := 0; while den.abroad.is_empty() and many < 60: many += 1; await frames.call(1.0)
+	ok.call("they leave the refuge's land", den.abroad.size() == 1 and den.parties.is_empty()); await frames.call(0.3); ok.call("the planet has them", realm.rules.convoys.size() == 1); if realm.rules.convoys.is_empty(): get_tree().quit(1); return
+	var c: Dictionary = realm.rules.convoys[0]; c.more = 0; c.next = 1e9; set_speed(1); c.t = Convoy.span(realm.rules, c) * 0.42; globe.out(); await frames.call(6.0); await pic.call("c5_planet"); ok.call("and they have a marker", globe.marks.hits.any(func(h): return h[1] == "convoy")); globe.follow(PlanetView.tag(c)); await frames.call(6.0); await pic.call("c6_follow"); ok.call("the camera goes along (%.0f m, watching %d)" % [dist, globe.watch], globe.watch == PlanetView.tag(c))
+	set_speed(3); Convoy._raise(realm.rules, c, "worm"); await frames.call(0.5); ok.call("a worm slows the game and asks: %s" % words.call(trail).left(500), realm.pace == 1 and trail.card != null and words.call(trail).contains("Set a thumper")); press.call(trail, "Show me"); await frames.call(4.0); ok.call("they stand there (%d people)" % [globe.walkers.folk[0].visible_instance_count + globe.walkers.folk[1].visible_instance_count] if globe.walkers.folk.size() else "nobody is drawn", globe.walkers.folk.size() and globe.walkers.folk[0].visible_instance_count + globe.walkers.folk[1].visible_instance_count == c.n); await pic.call("c7_worm"); var there: Vector3 = globe.seat(c); var since := Time.get_ticks_usec(); var worst := 0.0; for j in 9: worst = maxf(worst, globe.stony(globe._sand(Convoy.spot(realm.rules, c.from, c.to, j % 2, 0.1 * j + 0.1))))
+	ok.call("wherever they stop there is sand (rock %.2f at most, found in %d ms)" % [worst, (Time.get_ticks_usec() - since) / 9000], worst < 0.15)
+	print("CONVOY camera %.1f m aside, base %.1f, ground %.1f, lift %.1f, pitch %.2f, dist %.0f, eye over ground %.1f" % [Planet.apart(globe.G.y, there), globe.base, globe.ground(there), globe.lift, globe._tilt(), dist, globe.clear])
+	c.dice = 3; ok.call("a click answers", press.call(trail, "Set a thumper")); await frames.call(0.3); ok.call("%d thumper left, %d people: %s" % [c.thumpers, c.n, realm.word().get("text", "")], c.thumpers == 1 and trail.card == null and c.state == "hold"); c.hold = 2000; await frames.call(1.0); await pic.call("c8_thumper")
+	c.state = "go"; Convoy._raise(realm.rules, c, "storm"); await frames.call(0.4); press.call(trail, "Show me"); await frames.call(6.0); ok.call("the storm stands before them", storm_is.y > 0.001 and not globe.walkers.gale.is_empty()); await pic.call("c9_storm"); press.call(trail, "Dig in"); c.hold = 420; await frames.call(16.0); ok.call("they dig in: %s" % realm.word().get("text", ""), c.state == "hold"); await pic.call("c10_dug"); c.hold = 2000; globe.go(land_); await frames.call(8.0); ok.call("their storm stays with them (%s, %.1f)" % [globe.walkers.gale, storm_now], not globe.on and globe.walkers.gale.is_empty() and storm_now < 0.05); c.state = "go"; Convoy._raise(realm.rules, c, "find"); await frames.call(0.4); press.call(trail, "Show me"); await frames.call(5.0); await pic.call("c11_find"); press.call(trail, "Walk on"); await frames.call(0.3)
+	c.state = "go"; c.more = 0; c.next = 1e9; c.t = Convoy.span(realm.rules, c) - 5.0; var purse := home_.money; await frames.call(1.5); ok.call("the city buys the spice: %s" % realm.word().get("text", ""), home_.got > 0 and c.back and c.supplies > 0.0 and home_.money != purse); c.more = 0; c.next = 1e9; c.t = Convoy.span(realm.rules, c) - 5.0; await frames.call(1.5)
+	ok.call("they are back in the land: %s" % realm.word().get("text", ""), den.parties.size() == 1 and realm.rules.convoys.is_empty()); globe.go(land_); await frames.call(8.0); to.focus = heart(); to.dist = 330.0; await frames.call(1.0); p = den.parties[0]; var s0 := den.money; ok.call("the camera is home too", not globe.on); set_speed(3); many = 0; while den.parties.size() and many < 60: many += 1; await frames.call(1.0); if many == 9: set_speed(1); await frames.call(2.0); await pic.call("c12_home"); set_speed(3)
+	ok.call("they unpack (%d supplies, then %d): %s" % [s0, den.money, words.call(bar.notes).left(200)], den.parties.is_empty() and den.money > s0 + 20.0); save_city(); var s := load_city(); ok.call("everything is saved", s.planet.cities.has(land_) and s.planet.rules.convoys.is_empty())
+	print("CONVOY ", "all good" if bad[0] == 0 else "%d FAILED" % bad[0]); get_tree().quit(1 if bad[0] else 0)
+func set_speed(i: int) -> void: realm.set_pace(i)
+## The desert people, their door, dew suits, worm teeth, and riding a worm, with pictures:  bench=folk game=empty save=COPY out=DIR [land=d1] [part=visits|ride]
+func _folk_check() -> void:
+	save_file = args.save; var bad := [0]; var ok := func(what: String, yes: bool) -> void: print("  %s  %s" % ["pass" if yes else "FAIL", what]); bad[0] += 0 if yes else 1
+	menu("user://settings_test_folk%s%s.cfg" % [args.get("land", ""), args.get("part", "")]); begin(); snap = true; _orbit(); var w: Viewport = vp; for u in [title, title.company, cargo, opt, expedition, trail, bar]:
+		u.reparent(world); if not u in [title.company, cargo, expedition, trail]: u._build()
+	title.on = false; title.visible = false; bar.visible = true; realm.keep_pace = false
+	var frames := func(secs: float) -> void: for i in int(secs * 60): play(1.0 / 60); Engine.max_fps = 0; if i % 4 == 0: await get_tree().process_frame
+	var key := func(c: int) -> void: for d in [true, false]: var e := InputEventKey.new(); e.keycode = c; e.pressed = d; w.push_input(e)
+	var click := func(p: Vector2) -> void: for d in [true, false]: var e := InputEventMouseButton.new(); e.button_index = MOUSE_BUTTON_LEFT; e.pressed = d; e.position = p; e.global_position = p; w.push_input(e)
+	var pic := func(n: String) -> void: bar._read(); await get_tree().process_frame; await RenderingServer.frame_post_draw; w.get_texture().get_image().save_png("%s/%s.png" % [args.out, n])
+	var words := func(n: Node) -> String:
+		if n == null: return "(nothing)"
+		var out := []; for l in n.find_children("*", "", true, false): if (l is Label or l is Button) and l.is_visible_in_tree() and l.text != "": out.append(l.text)
+		return " | ".join(out)
+	var press := func(n: Node, t: String) -> bool:
+		if n == null: return false
+		for b in n.find_children("*", "Button", true, false): if b.is_visible_in_tree() and not b.disabled and (b.text.begins_with(t) or b.find_children("*", "Label", true, false).any(func(l): return l.text == t)): b.pressed.emit(); return true
+		return false
+	var see := func(x: float, z: float, far: float, tilt: float, turn: float) -> void: to.focus = Vector3(x, 0, z); to.dist = far; to.pitch = tilt; to.yaw = turn
+	var until := func(f: Callable, most: int) -> bool:
+		for i in most:
+			if f.call(): return true
+			await frames.call(0.5)
+		return f.call()
+	var land_ := {d1 = 4, d2 = 5, d3 = 6, d4 = 7}[args.get("land", "d1")] as int; while not globe.ready: await get_tree().process_frame
+	realm.sky = 0.40; realm.pace_is(1, 0); var home_: Sim = sim; home_.stage = Stages.LAST; home_.ranked = false; home_.money = 9000.0; home_.barrels = 600.0; home_.storm_at = 1 << 40; if bar.miles.how != "": bar.miles.shut()
+	realm.rules.claim(land_, 0, Planet.SITES[land_].land); var t0 := Time.get_ticks_msec(); while not realm.sims.has(land_) and Time.get_ticks_msec() - t0 < 20000: play(1.0 / 60); await get_tree().process_frame
+	globe.go(land_); await frames.call(8.0); var den: Refuge = sim as Refuge; ok.call("the refuge is on screen", den != null); if den == null: get_tree().quit(1); return
+	var T: GDScript = load("res://tests/refuge.gd"); if not T.put(den, "hearth", 1): T.put(den, "hearth")
+	den.money = 3000.0; for p in ["dewsnare", "dewsnare", "burrow", "burrow", "burrow", "burrow", "crafthall", "deepcistern"]: if not T.put(den, p, 1): T.put(den, p)
+	T.fill(den, 3); den.stage = 1; T.put(den, "cellar"); den.storm_at = 1 << 40; den.sands.rest = 1 << 40; den.finds.clear(); den.find_at = 1 << 40; den.money = 200.0; den.stock = 60.0; den.water = 300.0; den.visit_at = 1 << 40; bar.miles.shut()
+	var n := 0; while den.hold.is_empty() and n < 4000: den.step(); n += 1
+	await frames.call(1.0); bar.miles.shut(); realm.news.clear(); var h := den.hold; ok.call("their door stands in the rock", not h.is_empty() and city.items.has(-3)); var from := h.q * PI / 2 as float; var fire := heart()
+	if args.get("part", "visits") == "visits":
+		see.call(h.x, h.z, 120.0, 0.32, from + 0.5); await frames.call(2.5); await pic.call("v1_door"); click.call(bar.marks.on_screen(h.x, h.z, 5.0)); await frames.call(0.3); ok.call("a click on it: %s | %s" % [bar.tip.text, words.call(bar.acts)], bar.chosen_door and bar.tip.text.contains("Nobody answers")); key.call(KEY_ESCAPE)
+		see.call(h.x, h.z, 420.0, 0.5, from + 0.5); await frames.call(1.5); await pic.call("v2_far"); set_speed(1)
+		den.bond = 10.0; Folk._comes(den, "hurt"); await frames.call(6.0); var v := den.visit; ok.call("the news speaks of them: %s" % words.call(bar.notes).left(160), words.call(bar.notes).contains("walking over the sand")); see.call(v.x, v.z, 60.0, 0.34, v.dir + 1.0); await frames.call(1.5); await pic.call("v3_walk"); set_speed(3); ok.call("they reach the hearth", await until.call(func(): return den.visit.get("state", 0) == Refuge.AT_IT, 200)); await frames.call(0.5)
+		ok.call("the game slows and asks: %s" % words.call(trail.card), realm.pace == 1 and trail.card != null and words.call(trail.card).contains("hurt")); press.call(trail.card, "Show me"); await frames.call(3.0); await pic.call("v4_ask"); to.dist = 34.0; to.pitch = 0.22; await frames.call(2.0); await pic.call("v5_close"); var a: Dictionary = Folk.answers(den)[0]; ok.call("a click answers (%s)" % a.words, press.call(trail.card, a.words)); await frames.call(0.5)
+		ok.call("and shows them the door: %s" % words.call(bar.notes).left(200), den.taught == 1 and trail.card == null and den.bond > 0.0); await frames.call(1.0); ok.call("what they taught is on the toolbar", bar.cells.has("weavehall") and bar.facts.has("folk")); den.money = 400.0; ok.call("a weaving hall", T.put(den, "weavehall", 1) or T.put(den, "weavehall")); den.suits = 12.0; await frames.call(1.0); for q in den.houses.values(): if q.piece == "weavehall": var m := den.middle(q); bar.chosen = q.id; see.call(m.x, m.y, 95.0, 0.42, q.q * PI / 2 + 0.6)
+		await frames.call(8.0); ok.call("it says how it does: %s" % bar.tip.text, bar.tip.text.contains("dew suits")); await pic.call("v6_weavehall"); bar.chosen = 0; key.call(KEY_M); await frames.call(1.0); ok.call("M shows their trust: %s" % words.call(bar.miles).right(260), words.call(bar.miles).contains("desert people")); await pic.call("v7_trust"); bar.miles.shut()
+		for q in ["teeth", "lost"]: den._uncover(q)
+		var i_ := 0; for q in den.finds: q.born = den.tick - 999; i_ += 1; see.call(q.x, q.z, 40.0, 0.42, 0.6); await frames.call(2.5); bar.chosen_find = q.id; bar._paint(); ok.call("%s: %s" % [q.kind, bar.tip.text], bar.tip.text != ""); await pic.call("v8_%s" % q.kind); bar.chosen_find = 0
+		den.water = 300.0; den.teeth = 2; await frames.call(0.4); see.call(fire.x, fire.z, 420.0, 0.6, 0.4); await frames.call(1.5); see.call(h.x, h.z, 200.0, 0.4, from + 0.5); await frames.call(1.5); click.call(bar.marks.on_screen(h.x, h.z, 5.0)); await frames.call(0.3); ok.call("their door now: %s | %s" % [bar.tip.text, words.call(bar.acts)], words.call(bar.acts).contains("Bring them water") and words.call(bar.acts).contains("teeth")); await pic.call("v9_known"); ok.call("water for them", press.call(bar.acts, "Bring them water")); await frames.call(5.0); ok.call("on the way: %s" % bar.tip.text, bar.tip.text.contains("on the way") or bar.tip.text.contains("On the way")); await pic.call("v10_gift")
+		realm.sky = 0.92; see.call(h.x, h.z, 150.0, 0.34, from + 0.5); await frames.call(4.0); await pic.call("v11_night"); see.call(fire.x, fire.z, 330.0, 0.5, 0.4); await frames.call(3.0); await pic.call("v12_night"); realm.sky = 0.40; den.bond = -20.0; await frames.call(1.0); ok.call("the wronged are heard of: %s" % words.call(bar.notes).left(160), words.call(bar.notes).contains("take your water by night")); await pic.call("v13_wronged")
+	elif args.part == "tents":
+		den.bond = 60.0; den.taught = 2; den.money = 600.0; await frames.call(1.0); ok.call("guests can build a tent hall", bar.cells.has("tenthall")); key.call(KEY_K); ok.call("K takes it in hand: %s" % bar.tip.text, bar.tool == "tenthall"); key.call(KEY_ESCAPE); ok.call("a tent hall", T.put(den, "tenthall", 1) or T.put(den, "tenthall"))
+		await frames.call(8.0); for q in den.houses.values(): if q.piece == "tenthall": var m := den.middle(q); bar.chosen = q.id; for j in 3: see.call(m.x, m.y, [46.0, 60.0, 130.0][j], [0.36, 0.5, 0.5][j], q.q * PI / 2 + [0.5, -0.7, 0.3][j]); await frames.call(2.5); await pic.call("t1_hall%d" % j)
+		ok.call("it says what it does: %s" % bar.tip.text, bar.tip.text.contains("sand tents")); bar.chosen = 0; den._uncover("spice"); var f: Dictionary = den.finds[-1]; bar.chosen_find = f.id; bar._paint(); ok.call("about the way there: %s" % bar.tip.text, bar.tip.text != ""); bar.chosen_find = 0
+		ok.call("a party sets out", den.order({do = "gather", who = realm.me, find = f.id}) > 0); var p: Dictionary = den.parties[0]; set_speed(3); ok.call("and gets there", await until.call(func(): return p.state == Refuge.AT_IT, 150)); set_speed(1); see.call(p.x, p.z, 34.0, 0.34, 0.8); den.storm_at = den.tick + 60; den.storm_long = 200; await frames.call(3.5); await pic.call("t2_digs"); await frames.call(3.0); bar.chosen_party = p.id; bar._paint(); ok.call("they are under the sand: %s" % bar.tip.text, bar.tip.text.contains("under the sand") and den.under(p)); await pic.call("t3_under")
+		see.call(p.x, p.z, 17.0, 0.32, 2.2); await frames.call(1.5); await pic.call("t4_close"); see.call(p.x, p.z, 120.0, 0.5, 0.8); await frames.call(6.0); await pic.call("t5_storm"); ok.call("the storm passes", await until.call(func(): return not den.storm(), 60)); await frames.call(4.0); see.call(p.x, p.z, 34.0, 0.34, 0.8); await frames.call(2.0); await pic.call("t6_up"); ok.call("and all of them live (%d)" % p.n, p.n == 6)
+		Convoy.start(realm.rules, {id = 991, who = 0, from = land_, to = realm.home(), n = 10, way = 0, wise = 1, seed = 5, spice = 30, want = {}, tent = true}); var c: Dictionary = realm.rules.convoys[-1]; c.more = 0; c.next = 1e9; c.t = Convoy.span(realm.rules, c) * 0.42; globe.out(); await frames.call(5.0); Convoy._raise(realm.rules, c, "storm"); await frames.call(0.6); press.call(trail.card, "Show me"); await frames.call(6.0); await pic.call("t7_comes"); ok.call("the convoy digs in", press.call(trail.card, "Dig in")); await frames.call(4.0); await pic.call("t8_convoy")
+	else:
+		den.bond = 90.0; den.taught = 3; den.stage = 2; den.teeth = 6; den.hooks = 0; den.suits = 20.0; den.money = 260.0; T.fill(den, 1); await frames.call(1.0); bar.miles.shut(); for q in den.houses.values(): if q.piece == "crafthall": bar.chosen = q.id
+		await frames.call(0.5); bar._paint(); ok.call("the craft hall makes hooks: %s" % words.call(bar.acts), press.call(bar.acts, "Make hooks")); await frames.call(0.3); ok.call("a set of them", den.hooks == 1); bar.chosen = 0; set_speed(1); await frames.call(0.5); key.call(KEY_U); await frames.call(0.5); ok.call("U has a third way: %s" % words.call(trail).left(900), words.call(trail).contains("On the back of a worm"))
+		trail.plan.merge({n = 10, spice = 30, teeth = 1, cloth = 5, thumpers = 0, supplies = 80, water = 40, people = 0, way = Convoy.RIDE}, true); trail._read(); await frames.call(0.3); await pic.call("r1_plan"); ok.call("they set out: %s" % words.call(trail).right(160), press.call(trail, "Send them") and den.parties.size() == 1 and den.hooks == 0); var p: Dictionary = den.parties[0]; bar.chosen_party = p.id; set_speed(3)
+		ok.call("they reach the sand", await until.call(func(): return p.state == Refuge.CALL, 120)); set_speed(1); see.call(p.x, p.z, 95.0, 0.36, 0.8); await frames.call(2.5); ok.call("they wait: %s" % bar.tip.text, bar.tip.text.contains("wait beside")); await pic.call("r2_call"); await until.call(func(): return den.sands.worm.get("state", "") == "called", 60); var k: Dictionary = den.sands.worm; ok.call("a worm comes", not k.is_empty())
+		see.call(p.x, p.z, 260.0, 0.36, k.dir + 1.1); await until.call(func(): return den.sands.worm.get("state", "") != "called" or Vector2(k.x, k.z).distance_to(Vector2(p.x, p.z)) < 170.0, 80); see.call((p.x + k.x) / 2, (p.z + k.z) / 2, 300.0, 0.42, k.dir + 1.1); await frames.call(0.8); await pic.call("r3_comes"); await until.call(func(): return den.sands.worm.get("state", "") == "mount", 80); await frames.call(2.2); see.call(p.x, p.z, 120.0, 0.30, k.dir + 1.2); await frames.call(1.2); await pic.call("r4_climb"); ok.call("they are up", await until.call(func(): return p.state == Refuge.ALOFT, 60)); var up: int = p.n
+		for q in 4: # ahead of them, so that they ride into the picture
+			var way := [0.9, 2.4, -0.9, 1.6][q] as float; var far := [150.0, 85.0, 230.0, 420.0][q] as float; for i in 40: see.call(k.x, k.z, far, [0.26, 0.20, 0.30, 0.5][q], -k.dir + way); await frames.call(0.05)
+			if p.state != Refuge.ALOFT or den.parties.is_empty(): break
+			await pic.call("r%d_ride" % (5 + q))
+		ok.call("%d stand on its back, %.0f m over the sand" % [up, desert.ridge(0, 0).y - land_y(desert.bed.origin.x, desert.bed.origin.z)], desert.ridge(0, 0).y - land_y(desert.bed.origin.x, desert.bed.origin.z) > 8.0); set_speed(3); ok.call("they leave this land", await until.call(func(): return realm.rules.convoys.size() == 1, 120)); if realm.rules.convoys.is_empty(): get_tree().quit(1); return
+		var c: Dictionary = realm.rules.convoys[0]; c.more = 0; c.next = 1e9; c.t = Convoy.span(realm.rules, c) * 0.42; await frames.call(3.0); set_speed(1); globe.out(); await frames.call(5.0); Convoy._raise(realm.rules, c, "tire"); await frames.call(0.6); ok.call("their worm tires: %s" % words.call(trail.card), trail.card != null and words.call(trail.card).contains("tired")); await pic.call("r9_tire"); press.call(trail.card, "Show me"); await frames.call(5.0); await pic.call("r10_there"); to.dist = 80.0; await frames.call(2.0); await pic.call("r11_near"); for q in globe.walkers.stood.values(): print("FOLK stands ", q.h, " people ", q.folk.map(func(e): return snappedf(e.h - q.h, 0.1)), " sledges ", q.sleds.map(func(e): return snappedf(e.h - q.h, 0.1)), " drawn ", globe.walkers.folk.map(func(m): return m.visible_instance_count)); var last: String = Convoy.answers(c)[-1][1]; press.call(trail.card, last); await frames.call(0.3); ok.call("answered (%s): %s" % [last, realm.word().get("text", "")], trail.card == null)
+		if realm.rules.convoys.size(): c = realm.rules.convoys[0]; c.state = "go"; c.more = 0; c.next = 1e9; c.t = Convoy.span(realm.rules, c) - 5.0; await frames.call(1.5); ok.call("the city buys it all: %s" % realm.word().get("text", ""), c.back)
+	save_city(); var s := load_city(); ok.call("everything is saved", s.planet.cities.has(land_)); print("FOLK ", "all good" if bad[0] == 0 else "%d FAILED" % bad[0]); get_tree().quit(1 if bad[0] else 0)
 func _planet_check() -> void:
 	save_file = args.save; var bad := [0]; var ok := func(what: String, yes: bool) -> void: print("  %s  %s" % ["pass" if yes else "FAIL", what]); bad[0] += 0 if yes else 1
 	var old := load_city(); menu("user://settings_test6.cfg"); begin(); snap = true; _orbit(); var w: Viewport = bar.get_viewport(); vp = w; world.reparent(self) if off else null; cam.current = true
@@ -1384,13 +1494,13 @@ func _menu_check() -> void:
 	var r2 := opt.panel.get_global_rect(); ok.call("fits a small window", get_viewport().get_visible_rect().encloses(r2))
 	for row in Settings.ROWS:
 		if row[0] == "window": continue
-		if row[0] == "day": # the slider: drag it to both ends and back
-			var m := 9.0 * opt.k
-			for j in [0, 12, 7]:
-				var box: Rect2 = opt.slider.get_global_rect()
-				var x := Vector2(box.position.x + m + (box.size.x - 2 * m) * j / 12.0, box.get_center().y)
+		if row[0] in Settings.SLIDES: # drag it to both ends and back
+			var m := 9.0 * opt.k; var end: int = row[2].size() - 1
+			for j in [0, end, row[4]]:
+				var box: Rect2 = opt.sliders[row[0]][0].get_global_rect()
+				var x := Vector2(box.position.x + m + (box.size.x - 2 * m) * j / end, box.get_center().y)
 				for d in [true, false]: var e := InputEventMouseButton.new(); e.button_index = MOUSE_BUTTON_LEFT; e.pressed = d; e.position = x; e.global_position = x; w.push_input(e)
-				await get_tree().process_frame; ok.call("Day length: %s" % opt.slid.text, opt.pick.day == j and opt.slid.text == row[2][j])
+				await get_tree().process_frame; var says: String = opt.sliders[row[0]][1].text; ok.call("%s: %s" % [row[1], says], opt.pick[row[0]] == j and says == row[2][j])
 			continue
 		for j in row[2].size():
 			var b: Button = opt.cells[row[0]][j]; var at := b.get_global_rect().get_center()
@@ -1528,9 +1638,12 @@ func _desert_check() -> void:
 			was[0] = q.last; low[0] = minf(low[0], q.last.y - land_y(q.last.x, q.last.z))
 		return stop.call()
 	ok.call("it finds the veins", await until.call(2400, func(): return watch.call(fl, func(): return best.seen))); ok.call("flying smoothly, well above the sand (%.0f m; largest step in a frame %.1f m)" % [low[0], step[0]], low[0] > 8.0 and step[0] < 9.5); await frames.call(100); ok.call("the veins show in the sand", desert.known.get(best.id, 0.0) == 1.0)
-	key.call(KEY_N); to.focus = Vector3(best.x, 0, best.z); to.dist = 620.0; await frames.call(80); var at := Vector2(best.x - 18.0, best.z + 12.0); click.call(see.call(at.x, at.y)); ok.call("a click sets the harvester's spot, within a few metres", r.out and Vector2(r.tx, r.tz).distance_to(at) < 6.0); ok.call("and it is chosen, so its orders are at hand", bar.tool == "" and bar.chosen_rig == r.id)
+	key.call(KEY_N); to.focus = Vector3(best.x, 0, best.z); to.dist = 620.0; await frames.call(80); var wish: Button = button.call("Ships stay beside them"); ok.call("the harvest tool has a tick for ships that stay", wish != null and not d.beside); var there: Vector2 = wish.global_position; var move := InputEventMouseMotion.new(); move.position = wish.get_global_rect().get_center(); move.global_position = move.position; w.push_input(move); await frames.call(3)
+	ok.call("it says what it does, and stays put while the words change", bar.tip.text.begins_with("Ticked") and wish.global_position.distance_to(there) < 1.0); await press.call(wish); await frames.call(3); ok.call("a click sets it, and sends nobody", d.beside and not r.out and bar.tool == "harvest")
+	var at := Vector2(best.x - 18.0, best.z + 12.0); click.call(see.call(at.x, at.y)); ok.call("a click sets the harvester's spot, within a few metres", r.out and Vector2(r.tx, r.tz).distance_to(at) < 6.0); ok.call("and it is chosen, so its orders are at hand", bar.tool == "" and bar.chosen_rig == r.id)
 	step[0] = 0.0; was[0] = Vector3.ZERO; low[0] = 1e9; ok.call("the ship takes it there, without a jump", await until.call(2400, func(): return watch.call(u, func(): return r.state == Sands.WORK)) and step[0] < 7.0 and low[0] > -18.0); print("  largest step %.1f m, lowest %.1f m" % [step[0], low[0]]); await frames.call(60)
 	ok.call("it stands on the sand", absf(u.last.y - land_y(r.x, r.z)) < 0.6 and Vector2(u.last.x - r.x, u.last.z - r.z).length() < 3.0); sim.speed = 1; to.focus = Vector3(r.x, 0, r.z); to.dist = 420.0; await frames.call(60)
+	ok.call("and the ship that brought it stays beside it", p.near == r.id and await until.call(600, func(): return p.state == Sands.AIR and Vector2(p.x - r.x, p.z - r.z).length() < 50.0)); sim.order({do = "beside", on = false}); ok.call("until that is switched off", await until.call(60, func(): return p.near == 0))
 	click.call(see.call(r.x + 45.0, r.z)); ok.call("a click on the sand steers it", r.path.size() == 1 and absf(r.path[0].x - r.x - 45.0) < 8.0 and bar.chosen_rig == r.id); await frames.call(3); ok.call("the line says what it does: %s" % bar.tip.text, bar.tip.text.begins_with("Harvester 1. ") and bar.tip.text.contains("spice, worth"))
 	key.call(KEY_ESCAPE); ok.call("Esc lets go of it, without the menu", bar.chosen_rig == 0 and not opt.visible); var start: Vector2 = see.call(r.x, r.z, 7.0); var before: Vector3 = to.focus
 	for i in 7:
@@ -1548,7 +1661,7 @@ func _desert_check() -> void:
 	var rise := func(yes: Callable) -> bool: top[0] = maxf(top[0], desert.worm.position.y + 165.0 if desert.worm.visible else -1e9); return yes.call()
 	ok.call("left alone, the worm takes it", await until.call(3000, func(): r.called = false; return rise.call(func(): return d.lost == 1))); await until.call(200, func(): return rise.call(func(): return false)); ok.call("it rose above the sand (%.0f m)" % top[0], top[0] > 25.0); bar._read(); ok.call("the game says what was lost", bar.said.contains("eaten"))
 	sim.speed = 3; await until.call(3000, func(): return d.worm.is_empty()); await frames.call(1200); ok.call("the sand closes again, and nothing is left over", desert.pit.w == 0.0 and desert.alive == 0 and not desert.worm.visible and desert.units.size() == 2)
-	bar.chosen_rig = 0; bar.chosen_field = 0; bar.chosen = sim.yards[0]; sim.money = 5000.0; bar._paint(); await frames.call(12); ok.call("the works sells another, at half price after the last is lost", await press.call(button.call("Buy a harvester (600)")) and d.rigs.size() == 1); await frames.call(12); ok.call("the works stays chosen after a purchase", bar.chosen == sim.yards[0] and bar.chosen_field == 0); start_over(sim.save()); await frames.call(5); ok.call("a loaded city shows its machines", desert.units.size() == 3)
+	bar.chosen_rig = 0; bar.chosen_field = 0; bar.chosen = sim.yards[0]; sim.money = 5000.0; bar._paint(); await frames.call(12); ok.call("the works sells another, at half price after the last is lost", await press.call(button.call("Buy a harvester (600)")) and d.rigs.size() == 1); await frames.call(12); ok.call("the works stays chosen after a purchase", bar.chosen == sim.yards[0] and bar.chosen_field == 0); sim.money = 200000.0; Town.left = {}; Town._fresh(sim); Town.left.looked = {}; ok.call("a citadel is built", sim.order({do = "place", piece = "citadel", at = Town.find(sim, "citadel")}) > 0); bar.chosen = sim.civics[-1]; bar._paint(); await frames.call(6); ok.call("its panel has a tick for thumpers, on the screen", button.call("Send thumpers") != null and w.get_visible_rect().encloses(button.call("Send thumpers").get_global_rect())); await press.call(button.call("Send thumpers")); await frames.call(3); ok.call("a click sets it", d.decoys and bar.chosen == sim.civics[-1]); start_over(sim.save()); await frames.call(5); ok.call("a loaded city shows its machines", desert.units.size() == 3)
 	var bar_ok := true
 	for b in bar.cells.values() + bar.clocks: bar_ok = bar_ok and w.get_visible_rect().encloses(b.get_global_rect())
 	ok.call("the longer toolbar fits the window", bar_ok)
@@ -1618,7 +1731,7 @@ func _miles_check() -> void:
 	opt.choose(6, 2); await frames.call(3); bar.miles.shut()
 	for p in ["shiphall", "citadel"]: Town.left.looked = {}; var at := Town.find(sim, p); ok.call("room for a %s" % p, at.x >= 0 and sim.order({do = "place", piece = p, at = at}) > 0)
 	await frames.call(30); var hall: int = sim.civics.filter(func(q): return sim.houses[q].piece == "shiphall")[0]; var ship: Dictionary = sim.sands.ships.filter(func(q): return q.home == hall)[0]; var mid := sim.middle(sim.houses[hall]); var u: Dictionary = desert.units[ship.id]; ok.call("the second ship stands in its own hall", Vector2(u.last.x - mid.x, u.last.z - mid.y).length() < 1.0)
-	bar.chosen = sim.civics[-1]; bar._paint(); ok.call("the Citadel gives orders to all fleets: %s" % ", ".join(bar.acts.get_children().map(func(b): return b.text)), bar.acts.get_child_count() == 4); await frames.call(2); press.call(bar.acts.get_child(1)); await frames.call(3); ok.call("a click passes them on", sim.yards.all(func(y): return sim.houses[y].get("orders", 0) == 1))
+	bar.chosen = sim.civics[-1]; bar._paint(); ok.call("the Citadel gives orders to all fleets: %s" % ", ".join(bar.acts.get_children().map(func(b): return b.text)), bar.acts.get_child_count() == 5); await frames.call(2); press.call(bar.acts.get_child(1)); await frames.call(3); ok.call("a click passes them on", sim.yards.all(func(y): return sim.houses[y].get("orders", 0) == 1))
 	bar.chosen = sim.yards[0]; bar._paint(); await frames.call(2); var o: Array = bar.acts.get_children().filter(func(b): return b.text.begins_with("Orders")); ok.call("a spice works shows its own: %s" % o[0].text, o[0].text.contains("near the rock")); press.call(o[0]); await frames.call(3); ok.call("and changes them", sim.houses[sim.yards[0]].orders == 2); sim.speed = 3; await frames.call(500); ok.call("then the fleet works by itself", sim.sands.flyers.any(func(f): return f.state != Sands.IN) or sim.sands.rigs.any(func(r): return r.out or r.state != Sands.HOME))
 	print("MILES OK" if bad[0] == 0 else "MILES: %d FAILED" % bad[0]); get_tree().quit()
 ## The start menu, worked with real clicks and keys on a copy of a city:  bench=title save=a_copy.save [out=folder]
@@ -1701,10 +1814,13 @@ func _attack_parts() -> void:
 	get_tree().quit()
 func _bench() -> void:
 	if args.bench == "ultra": UltraTrial.run(self); return
+	if args.bench == "sound": SoundTrial.run(self); return
 	if args.bench == "miles": _miles_check(); return
 	if args.bench == "title": _title_check(); return
 	if args.bench == "planet": _planet_check(); return
 	if args.bench == "refuge": _refuge_check(); return
+	if args.bench == "convoy": _convoy_check(); return
+	if args.bench == "folk": _folk_check(); return
 	if args.bench == "quit": # close in the middle of everything that runs aside; must not crash
 		save_file = args.save; menu("user://settings_test6.cfg"); begin(); for j in [2, 3]: globe.need(j)
 		heat_task = WorkerThreadPool.add_task(read_heat); print("COOP quitting"); farewell(); get_tree().quit(); return
@@ -1762,7 +1878,9 @@ func _orbit() -> void:
 	var need := maxf(floor_y + 8.0 - at.y, 0.0); lift = need if snap else maxf(lerpf(lift, need, 0.15), need - 5.0); at.y += lift
 	cam.position = at; cam.look_at(focus)
 	if desert and desert.shake > 0.0: var j := desert.shake * 1.1 * clampf(1.0 - at.distance_to(desert.worm.position) / 1600.0, 0.0, 1.0); cam.position += Vector3(sin(film_clock * 31.0), sin(film_clock * 37.0 + 1.0), sin(film_clock * 29.0 + 2.0)) * j
-	fit()
+	fit(); dusty()
+## The body of the storm as this camera sees it.
+func dusty() -> void:
 	if storm_is.y > 0.0 and not storm_look.is_empty():
 		if dust_air == null: dust_air = DustStorm.new()
 		var pic := vp.get_visible_rect().size; dust_air.frame(cam, pic.x / maxf(pic.y, 1.0), storm_is, blown, dist, storm_look)
@@ -1816,6 +1934,7 @@ func mind_window(dt: float) -> void:
 	elif opt.value("window") != full: opt.set_silently("window", full) # the green button, or macOS itself
 func use_settings() -> void:
 	if realm and not realm.shared: realm.long = opt.value("day")
+	if sound: sound.volumes(opt.value("loud"), opt.value("air"), opt.value("works"), opt.value("menus"))
 	cap = opt.value("fps"); late_ms = 18.5 if cap == 0 else 1110.0 / cap # Auto aims for the cap; with no cap it only guards 60 fps
 	var lines: int = opt.value("res"); var was := auto_res; auto_res = lines == 0
 	var best: bool = opt.value("look") or args.get("ultra", "0") == "1"; if best != fine.on: fine.turn(best); level = 0; late_run = 0.0; calm = 0.0; wait = 20.0; set_lod(reach_at(0)) # each setting starts from its own best
@@ -1828,6 +1947,7 @@ func _resize_menus() -> void:
 	for u in [opt, bar, title, globe.marks if globe else null]: if u and u.is_inside_tree(): u._build()
 	if cargo and cargo.visible: cargo._build()
 	if expedition and expedition.visible: expedition._build()
+	if trail: trail.rebuild()
 func film(flicker: float) -> void: RenderingServer.global_shader_parameter_set("film", Vector4(opt.value("grain") if opt else float(args.get("grain", "1.0")), 1.0, flicker, 0))
 func _process(dt: float) -> void:
 	town_clock(dt); if realm and realm.link: realm.link.poll(dt)

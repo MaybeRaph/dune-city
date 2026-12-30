@@ -3,7 +3,7 @@ Run: python3 art/icons.py   Order must match ICONS in game/scripts/ui.gd."""
 from PIL import Image, ImageDraw
 import math, os
 C,SS,COLS=160,4,8; Z=C*SS/64
-NAMES="street avenue homes industry trade airwell greatwell cistern spiceworks scout harvest thumper watchtower shiphall citadel clear money people house work water store worm pause play fast fastest day look back still ship hearth veil burrow rockhall dewsnare stillhouse deepcistern crafthall shadenet noise shelter storm walk cellar gather spice wreck hollow".split()
+NAMES="street avenue homes industry trade airwell greatwell cistern spiceworks scout harvest thumper watchtower shiphall citadel clear money people house work water store worm pause play fast fastest day look back still ship hearth veil burrow rockhall dewsnare stillhouse deepcistern crafthall shadenet noise shelter storm walk cellar gather spice wreck hollow convoy tooth suit folk weavehall ride tenthall".split()
 class G:
     def __init__(s): s.im=Image.new("L",(C*SS,C*SS),0); s.d=ImageDraw.Draw(s.im)
     def poly(s,pts,on=1): s.d.polygon([(x*Z,y*Z) for x,y in pts],fill=255*on)
@@ -74,9 +74,29 @@ def storm(g):
 def walk(g): g.poly([(3,54),(20,38),(38,46),(61,34),(61,54)]); [(g.disc(x,y,3.4),g.poly([(x-3.6,y+5),(x+3.6,y+5),(x+5,y+20),(x-5,y+20)])) for x,y in((18,18),(32,24),(46,14))]
 def cellar(g): g.box(4,24,60,28.4); g.trap(32,13,22,9,12); g.poly([(9,31),(55,31),(50,57),(14,57)]); [g.poly([(x-5,37),(x+5,37),(x+4.2,53),(x-4.2,53)],0) for x in(21,32,43)]
 def gather(g): g.disc(36,12,6.6); g.poly([(28,21),(43,21),(48,40),(50,57),(42,57),(37,43),(31,57),(22,57),(28,40)]); g.poly([(11,20),(25,17),(25,42),(13,40)]); g.line([(50,24),(53,57)],2.6)
+def convoy(g): g.poly([(4,49),(9,40),(47,40),(60,33),(61,37),(50,49)]); g.trap(19,20,37,7,10); g.trap(38,25,37,5,7); g.box(6,53,58,56.6)
 def spice(g): g.poly([(4,54),(18,38),(32,32),(47,39),(60,54)]); [g.poly([(x,y-q),(x+q*.8,y),(x,y+q),(x-q*.8,y)]) for x,y,q in((32,17,9),(16,25,5.4),(48,26,5.4))]; [g.poly([(x,y-3),(x+2.4,y),(x,y+3),(x-2.4,y)],0) for x,y in((24,46),(33,41),(43,47))]
 def wreck(g): g.poly([(4,55),(12,33),(28,20),(34,26),(24,55)]); [g.d.arc([(x-14)*Z,(y)*Z,(x+14)*Z,(y+60)*Z],182,300,fill=255,width=int(4*Z)) for x,y in((44,17),(55,27))]; g.poly([(13,40),(23,32),(22,38),(14,46)],0); g.box(3,55,61,58.4)
 def hollow(g): g.poly([(3,34),(17,34),(26,50),(38,50),(47,34),(61,34),(61,58),(3,58)]); g.poly([(32,8),(39.4,23),(24.6,23)]); g.disc(32,27.6,8.6)
+def tooth(g): g.poly([(11,58),(12,45),(17,32),(26,20),(39,10),(55,4),(47,15),(41,28),(38,42),(38,58)]); g.poly([(22.4,52),(24.4,41),(30,29),(39,18.5),(32.6,31),(28,42),(26,52)],0)
+def suit(g):
+    g.poly([(32,2),(38.6,5.4),(42.6,13),(44,22),(51,29),(55.6,50),(49.4,52),(45.4,38),(45,59),(19,59),(18.6,38),(14.6,52),(8.4,50),(13,29),(20,22),(21.4,13),(25.4,5.4)]) # one piece, from the hood to the hem
+    g.poly([(27,11.4),(37,11.4),(39,17),(37.6,24),(32,28),(26.4,24),(25,17)],0); g.poly([(27,17.6),(37,17.6),(36,22.6),(32,25.4),(28,22.6)]) # the face in it, covered to the eyes
+    g.line([(33.4,24),(38,31),(36.6,39)],2.2,0); g.box(22,41,42,43.4,0); g.poly([(31,48),(33,48),(34,59),(30,59)],0) # the tube the breath goes down, the belt
+def folk(g):
+    for cx,y,o in((22,9,0),(42.5,5,2.6),(42.5,5,0)): # the nearer one stands a little in front
+        g.poly([(cx-1-o*.3,y-o),(cx+5+o,y+3-o*.4),(cx+7.6+o,y+12),(cx+12+o,y+22),(cx+15+o,58),(cx-15-o,58),(cx-12-o,y+22),(cx-7.6-o,y+12),(cx-5.6-o,y+4-o*.4)],0 if o else 1)
+    for cx,y in((22,9),(42.5,5)): g.poly([(cx-3.6,y+8),(cx+3.6,y+8),(cx+3.2,y+15),(cx,y+17.4),(cx-3.2,y+15)],0)
+    g.poly([(41.6,30),(43.4,30),(44.5,58),(40.5,58)],0); g.poly([(18.6,34),(20.2,34),(20.4,58),(17,58)],0)
+def weavehall(g): g.poly([(2,35),(5,25),(17,16.5),(32,13.4),(47,16.5),(59,25),(62,35)]); slots(g,32,21.4,31,7,6.8,2.6); g.box(5,39,59,42); [g.box(x,39,x+2.4,59) for x in(5,56.6)]; [g.box(x,42,x+7,b) for x,b in((10.4,55),(20.6,50),(30.8,57),(41,52))]; g.box(51,42,54,49)
+def ride(g):
+    P=lambda r,a: (32+math.sin(a)*r*.96,62-math.cos(a)*r)
+    for i in range(7): a,b=-1.5+i*.43,-1.5+(i+1)*.43; g.poly([P(28.6,a),P(30.2,(a+b)/2),P(31,b-.07),P(13,b-.13),P(13,(a+b)/2),P(13,a)]) # its back: rings that lie over each other like tiles
+    for x,y in((25.6,11.4),(38,11.4)): g.disc(x,y-3.8,3.5); g.poly([(x-3.2,y+.8),(x+3.2,y+.8),(x+4.6,y+19),(x-4.6,y+19)])
+    g.line([(41,16),(51.4,39.4)],2.); g.box(1,59.4,63,63) # a line to hold on by, and the sand
+def tenthall(g): # a buried tent: the sand, the ridge of the cloth, and the tube up to the air
+    g.poly([(5,50),(12,40),(23,33.6),(34,31.6),(45,35),(54,42),(60,50)]); [g.poly([(x,h),(x+2,h),(x+3.4,50),(x-1.4,50)],0) for x,h in((15,35),(25,29),(45,32))]
+    g.box(35,8,39.4,33); g.box(32.4,5,42,10.4); g.box(1,53,63,57); g.box(9,60,55,63)
 if __name__=="__main__":
     rows=(len(NAMES)+COLS-1)//COLS; A=Image.new("L",(COLS*C,rows*C),0)
     for i,n in enumerate(NAMES): g=G(); globals()[n](g); A.paste(g.im.resize((C,C),Image.LANCZOS),(i%COLS*C,i//COLS*C))

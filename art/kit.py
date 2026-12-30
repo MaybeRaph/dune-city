@@ -939,6 +939,127 @@ def cellar(m,r,w,d):
     m.mat=.75; m.tone=.5
     for X,Y,q,h in((-x*.78,-y*.72,.62,1.7),(-x*.62,-y*.86,.48,1.3),(x*.70,-y*.78,.66,1.8)): m.drum(X,Y,0,q,h,10,.72) # jars waiting to go down
     m.mat=1.; kitbags(m,r,x*.46,x*.62,-y*.98,-y*.82,3); kitbags(m,r,-x*.5,-x*.38,-y*.98,-y*.86,3); m.roof=R
+# ---- the desert people: older than any refuge, and harder to find ----
+def weavehall(m,r,w,d):
+    """Weaving hall: a long low vault, blunt at both ends like a shuttle, with a row of tall slots cut into its shoulder for the light. Suits that catch the water of a
+    breath are woven here: warps drawn tight from its foot to a beam in the sand, and finished lengths hung to dry under one heavy cloth."""
+    x,y=w/2,d/2; bank(m,-x,x,y*.02,y,2.0,1.1,.63); q=random.Random(r.random()); cy=2.0; near=not(m.lod or m.plain or m.thin)
+    T=[-1.,-.64,-.22,.22,.64,1.]; prof=[(-1.10,0.),(-1.,.44),(-.70,.83),(-.24,1.),(.24,1.),(.70,.83),(1.,.44),(1.10,0.)]
+    def arch(t): X=t*(x-.7); hw=4.3*(1-.40*abs(t)**2.6); H=6.0*(1-.27*t*t); return [Vector((X-(.24*H*b*t if abs(t)==1 else 0),cy+hw*a,H*b)) for a,b in prof]
+    P=[arch(t) for t in T]; dn=Vector((0,0,-4))
+    for i in range(5):
+        for k in range(7): m.tone=(.42,.50,.54,.40,.54,.50,.42)[k]; m.quad(P[i][k],P[i+1][k],P[i+1][k+1],P[i][k+1])
+        m.quad(P[i][0]+dn,P[i+1][0]+dn,P[i+1][0],P[i][0],edge=False)
+    m.tone=.47
+    for A,sg in((P[0],1),(P[5],-1)):
+        for k in range(3): c4=(A[7-k],A[k],A[k+1],A[6-k]); m.quad(*(c4 if sg>0 else (c4[1],c4[0],c4[3],c4[2])))
+        c4=(A[7]+dn,A[0]+dn,A[0],A[7]); m.quad(*(c4 if sg>0 else (c4[1],c4[0],c4[3],c4[2])),edge=False)
+    if m.lod<2: # the slots
+        with m.shut(3):
+            for i in range(5):
+                F=(P[i][1],P[i+1][1],P[i][2],P[i+1][2]); n=2 if i in(0,4) else 3
+                for j in range(n): u=(j+.5)/n; m.panel(F,u-.27/(F[1]-F[0]).length,u+.27/(F[1]-F[0]).length,.10,.90,1.,.05,2.4)
+    if near:
+        for i in range(5): # and the long sill under them
+            F=(P[i][0],P[i+1][0],P[i][1],P[i+1][1]); m.tone=.58; m.band(F,.90,.15,.28)
+    m.tone=.5; F=m.block(-8.8,-5.4,-6.6,-1.0,0,3.3,(.12,.12,.16,0),.35,.35,4,.46); R=m.roof # the way in
+    if m.lod<2: m.panel(F[0],.32,.68,0,.74,1.,.06,2.4)
+    m.band(F[0],.80,.11,.45,.24,.76); m.roof=R
+    top=2.75; n=6; to=q.random(); y0=cy-4.42
+    for i in range(n): # the warps
+        X=-4.3+i*1.02; s=q.uniform(-.12,.12); sag=q.uniform(.08,.22)
+        def P2(u,v,X=X,s=s,sag=sag): return Vector((X+(2*u-1)*.36+s*v,y0+(-y*.90-y0)*v,top+(.66-top)*v-sag*math.sin(math.pi*v)))
+        sheet(m,P2,3,1,to+(.098 if i%2 else 0.)+.02*(i%3))
+    t=m.mat; m.mat=.75; m.tone=.35; m.block(-4.85,1.3,-y*.90-.20,-y*.90+.16,-.3,.74,(0,)*4); m.mat=t
+    c0,c1=2.4,x-.5
+    def P3(u,v): return Vector((c0+(c1-c0)*u+.35*(2*u-1)*v,y0+.05-5.0*v,3.0-.55*v-.55*math.sin(math.pi*u)*(.15+.85*v)*(1-.45*v)-.12*math.sin(math.pi*v)))
+    sheet(m,P3,6,2,q.random())
+    for u,v in((0,1),(1,1),(.5,1),(0,.05),(1,.05)): p=P3(u,v); pole(m,(p.x,p.y,0),p+Vector((0,0,.12)),.10)
+    if not m.lod: # lengths of finished cloth, hung up to dry
+        m.mat=.5
+        with m.fold(2,lambda p,Q: Vector((p.x,p.y,max(p.z,2.2)))):
+            for i in range(9):
+                if i<6: u=.07+.86*i/5; p=P3(u,.97); e=Vector((.27,.0,0))
+                else: p=P3(.02,.25+.25*(i-6)); e=Vector((0,-.27,0))
+                L=q.uniform(1.3,1.9); m.tone=q.random(); a,b=p-e,p+e; k=Vector((q.uniform(-.06,.06),q.uniform(-.10,.10),-min(L,p.z-.25))); a.z=b.z=p.z-.02; m.quad(a+k,b+k,b,a,edge=False); m.quad(b+k,a+k,a,b,.25,edge=False)
+        m.mat=1.
+    m.tone=.5; m.mat=1.; kitbags(m,r,c0+.6,c1-.6,-5.6,-3.4,9); kitbags(m,r,-5.0,-3.2,-7.8,-7.5,3); m.mat=.75; m.drum(-9.3,-4.4,0,.42,1.5,9,.7); m.drum(-9.35,-3.3,0,.34,1.2,9,.7); m.mat=1.; m.roof=R
+def tenthall(m,r,w,d):
+    """Tent hall: a thick wall that leans back, with a deep bay cut into it where the cloth is sewn. In front one tent stands stretched out as it would lie under the
+    sand, a long low keel with its air tube, and a row of finished tubes leans against the wall."""
+    x,y=w/2,d/2; bank(m,-x,x,y*.15,y,1.8,1.1,.64); R=m.roof
+    m.tone=.5; F=m.block(-x*.94,x*.62,-y*.12,y*.86,0,6.4,(.10,.16,.34,.06),.4,.4,4,.46)
+    if m.lod<2: m.panel(F[0],.16,.74,0,.60,1.6,.05,2.6); m.slots(F[0],.18,.72,.74,.86,.7,.5)
+    m.band(F[0],.67,.16,.45,.06,.94)
+    m.tone=.54; G=m.block(x*.50,x*.96,-y*.02,y*.70,0,4.2,(.14,.14,.30,.10),.35,.35,4,.46)
+    if m.lod<2: m.panel(G[0],.34,.66,0,.62,1.,.06,2.4)
+    m.roof=R; X0,X1,Y=-x*.80,x*.34,-y*.60; hw=1.75; H=1.9; n=8 if not m.lod else 4 # the tent on show
+    def P(u,v):
+        s=2*v-1; k=(1-abs(2*u-1)**2.4)**.6; return Vector((X0+(X1-X0)*u,Y+hw*s*(.25+.75*k),.10+H*k*(1-abs(s)**1.7)*(.86+.14*math.cos(u*n*math.pi*2))))
+    sheet(m,P,n*2,4,.52)
+    m.mat=.75; m.tone=.24; T=P(.70,.5); m.drum(T.x,T.y,T.z-.3,.17,1.7,8,.86); m.drum(T.x,T.y,T.z+1.35,.27,.28,8,.8)
+    for u in(0.,1.): p=P(u,.5); pole(m,(p.x+(u-.5)*.6,p.y,0),(p.x+(u-.5)*1.3,p.y,.85),.09)
+    if not m.lod:
+        for i in range(5): X=x*.52+i*.56; pole(m,(X,-y*.22-.1*(i%2),0),(X+.10,-y*.04,2.5+.25*(i%3)),.085)
+    m.mat=1.; m.tone=.5; kitbags(m,r,x*.50,x*.90,-y*.80,-y*.46,7); kitbags(m,r,-x*.92,-x*.70,-y*.30,-y*.16,3); m.roof=R
+def hold(m,r,w,d):
+    """Hold: where the desert people have lived since before anybody counted. It is cliff, not building: broken beds of rock with one tall cleft in them, and sand on top. Only
+    from close by does the cleft turn out to be a door, a few cracks to be windows, and the smooth face beside it to be carved with long waves."""
+    q=random.Random(r.random()); near=not(m.lod or m.plain or m.thin); far=m.lod==2 or m.thin
+    beds=((.50,.5,.80,.1),(.38,.9,.70,.2),(.28,.2,.60,.8),(.36,.6,.80,.2),(.56,1.,.86,.1),(.50,.3,.80,.1)) # six blocks that have slipped against each other: where each has its two ledges, and how deep they are
+    C=[(-17.,1.,.3,0),(-16.4,-3.4,4.6,0),(-14.2,-6.2,5.6,0),(-11.7,-5.,5.2,0),(-11.2,-5.6,8.8,1),(-8.4,-8.,9.7,1),(-5.8,-7.4,9.2,1),(-5.1,-3.8,8.7,1),(-4.5,-7.2,10.8,2),(-3.,-8.2,12.6,2),(-2.4,-3.6,11.8,-1),(-.8,-3.6,11.8,-1), # x, foot, height, which block (-1: inside the cleft)
+       (-.2,-8.7,12.9,3),(3.2,-8.3,11.7,3),(6.6,-7.8,12.1,3),(7.4,-3.6,8.,4),(8.3,-6.,8.5,4),(11.7,-5.6,7.7,4),(12.2,-7.,4.5,5),(15.4,-5.4,3.9,5),(16.6,-1.5,3.4,5),(17.1,1.2,.3,5)]
+    n=len(C); G=[]; top=((-17.,.3),(-14.5,4.9),(-10.,7.4),(-6.5,10.6),(-3.5,10.2),(2.,13.4),(6.,11.6),(9.5,8.4),(13.,6.2),(16.,3.2),(17.1,.3)) # the height behind the blocks, where they are one rock again
+    def crest(X): (a,b),(c,d)=next(e for e in zip(top,top[1:]) if X<=e[1][0]); return b+(d-b)*(X-a)/(c-a)
+    for i,(X,f,H,c) in enumerate(C): # each upright line of the rock: two beds with a ledge over each, the brow, and a sanded top that runs away into the cliff
+        k=c>=0; b=beds[c]; z2=H*b[0]+.07*X*k; z4=H*b[2]+.07*X*k; y2=f+.12*z2*k; y3=y2+b[1]*q.uniform(.6,1.3)*k; y4=y3+.10*(z4-z2)*k; y5=y4+b[3]*q.uniform(.6,1.3)*k; y6=y5+.35*(H-z4)*k; t=crest(X); o=lambda e,s:H+(t-H)*e+q.uniform(-s,s)*min(1,H/5)
+        G.append([Vector(p) for p in((X,f-1.4*k,-7),(X,f,0),(X,y2,z2),(X,y3,z2+min(.45,H*.05)),(X,y4,z4),(X,y5,z4+min(.5,H*.05)),(X,y6,H),(X*.98+.3,max(y6+2.4,.4+q.uniform(-1.4,1.)),o(.45,.5)),(X*.95+1.,5.6+q.uniform(-1.4,1.4),o(.9,.7)),(X*.94+.4,9.6+q.uniform(-1.,1.),o(1.,.8)),(X*.96-.5,13.,t*.9),(X*.96-.5,13.4,-5))])
+    gully={3,7,9,10,11,14,17}; calm={(5,1),(5,3),(12,1),(12,3),(13,1),(13,3),(16,1)}|{(i,j) for i in gully for j in range(1,6)}; J={(a,b):Vector((q.uniform(-.25,.25),q.uniform(-.55,.40),q.uniform(-.30,.30))) for a in range(2*n-1) for b in range(13)}; TT={}
+    def mid(a,b): i,j=a//2,b//2; u,v=a%2,b%2; return (G[i][j]+G[i+u][j]+G[i][j+v]+G[i+u][j+v])/4 # half steps between the lines and beds
+    def at(a,b):
+        p=mid(a,b); o=p if a%2==0 and b%2==0 or b<=2 or b>=12 or a in(0,19,21,23,2*n-2) or any((i,j) in calm for i in((a-1)//2,a//2) for j in((b-1)//2,b//2)) else p+J[(a,b)]
+        if near: TT[key(o)]=p
+        return o
+    def rock(a,b,c,e): # raw rock: the plainest surface there is. It is told to be narrow, so that the shader draws no plates on it. What lies flat takes sand, like a roof, but not at the two ends, which would melt into the dunes
+        lies=(c-a).cross(e-b).normalized().z>.8 and abs(a.x+c.x)<22; m.mat,m.tone=(1.,.55) if lies else (.75,.5); m.quad(a,b,c,e,edge=not lies or m.thin); m.mat=1.; W,H=m.z[-1] if m.z else (0,0)
+        if W>1.7 and not lies: m.u[-4:]=[(u*1.7/W,v) for u,v in m.u[-4:]]; m.z[-4:]=[(1.7,H)]*4
+    low={}; [low.update({key(g[3]):g[2],key(g[5]):g[4]}) for g in G] # from afar the ledges are gone
+    with m.fold(3,lambda p,Q: low.get(key(p),p)):
+        for j in range(11):
+            if far and j in(2,4): continue
+            with m.fold(1,lambda p,Q: TT.get(key(p),p)):
+                for i in range(n-1):
+                    fine=near and 1<=j<=5; k,l=1 if fine and i not in gully else 2,1 if fine else 2; A,B=2*i,2*j
+                    if near and j==6 and i not in gully: rock(at(A,12),at(A+1,12),at(A+2,14),at(A,14)); rock(at(A+1,12),at(A+2,12),at(A+2,14),at(A+2,14)); continue # joins the fine rows to the coarse ones without a crack
+                    for a,b in((a,b) for a in range(A,A+2,k) for b in range(B,B+2,l)): t=b-2 if far and j in(3,5) else b; rock(at(a,t),at(a+k,t),at(a+k,b+l),at(a,b+l))
+    def stone(X,Y,a,b,z,h): # a fallen piece, no two alike
+        K=[Vector((X+sx*a*q.uniform(.38,.55)*c,Y+sy*b*q.uniform(.38,.55)*c,z if c==1 else h*q.uniform(.7,1.15))) for c in(1,q.uniform(.5,.8)) for sx,sy in((-1,-1),(1,-1),(1,1),(-1,1))]
+        for i in range(4): j=(i+1)%4; rock(K[i],K[j],K[4+j],K[4+i])
+        rock(*K[4:])
+    stone(-1.6,-5.6,3.6,3.4,7.6,10.4) # one that stuck in the cleft: the lintel
+    for X,Y,a,b,h in((-5.6,-8.9,2.4,1.7,1.4),(8.2,-7.6,3.,2.3,2.2),(9.9,-8.6,1.5,1.2,.8),(-10.9,-7.6,2.8,1.9,1.5),(-7.,-9.4,1.2,1.,.6)):
+        if m.lod<2 and not m.thin:
+            with m.sink(3,-.8): stone(X,Y,a,b,-.8,h)
+    cell=lambda i,j:(G[i][j],G[i+1][j],G[i][j+1],G[i+1][j+1])
+    if m.lod<2:
+        m.tone=.45; a,b,_,_=cell(10,1); m.panel((a.lerp(b,.03),a.lerp(b,.97),Vector((a.x+.40,a.y,7.8)),Vector((b.x-.45,b.y,7.8))),0,1,0,1,1.,.10,4.) # the door
+        for (i,j),u,v,wd,hg,le in(((5,3),.42,.08,.46,2.4,.16),((5,1),.70,.36,.40,1.4,-.08),((12,3),.66,.12,.50,2.7,-.14),((12,3),.36,.42,.34,1.3,.10),((13,3),.40,.06,.42,2.2,.12),((16,1),.42,.30,.42,1.6,-.12)): # cracks that let light in
+            F=cell(i,j); W=(F[1]-F[0]).length; H=(F[2]-F[0]).length; o=lambda x,t: m.on(F,u+x/W,v+t/H,.07)
+            with m.shut(3): m.quad(o(-wd/2,0),o(wd/2,.12),o(le+wd*.30,hg),o(le-wd*.12,hg*.93),1.,2.6,False)
+    # the carved face: dressed smooth, leaning on the rock beside the door
+    S=[Vector(p) for p in((.3,-9.45,-3.),(7.3,-8.85,-3.),(.3,-8.70,4.4),(7.3,-8.10,4.4))]; on=lambda u,v:m.on(S,u,v); E=[(0.,.82),(.28,.85),(.55,.93),(.84,.98),(1.,.87)]; back=Vector((0,2.6,0))
+    for (u0,v0),(u1,v1) in zip(E,E[1:]): rock(on(u0,0),on(u1,0),on(u1,v1),on(u0,v0)); rock(on(u0,v0),on(u1,v1),on(u1,v1)+back,on(u0,v0)+back)
+    rock(on(1,0),on(1,0)+back,on(1,.87)+back,on(1,.87)); rock(on(0,0)+back,on(0,0),on(0,.82),on(0,.82)+back)
+    if near:
+        m.mat=.75; m.tone=.5
+        with m.flat(1,S):
+            for i in range(6): # long dunes, one behind the other
+                A=[]; end=.04+.02*(i%3)
+                for l in range(11): u=end+(.95-end-.03*(i%2))*l/10; k=.545+.055*i+(.026-.003*i)*(math.sin(6.283*(1.25*u+.16*i))+.4*math.sin(6.283*(2.9*u+.23*i))); A.append((m.on(S,u,k-.017,0),m.on(S,u,k,.12),m.on(S,u,k+.012,0)))
+                for a,b in zip(A,A[1:]): m.quad(a[0],b[0],b[1],a[1]); m.quad(a[1],b[1],b[2],a[2])
+    m.mat=1.; m.tone=.5; m.roof=(-1,1,-1,1,10); kitbags(m,r,-3.6,-2.6,-9.8,-8.9,3); kitbags(m,r,-1.2,0.,-9.8,-9.3,2)
+    into=lambda p: Vector((p[0],p[1]+2.6*min(1,max(0,(13.4-p[1])/10.4)),p[2])) # set back into the cliff: what stands in front of it is as little as the door allows
+    m.o=[into(Vector(v)+o)-into(v) for v,o in zip(m.v,m.o)]; m.v=[tuple(into(v)) for v in m.v]
 def tidy(m,rims=True,below=False):
     """Two passes over a finished model. 1: throw away every face nobody can ever see, because it is buried in its neighbours (tested by looking out from nine
     points on it, or 40 scattered ones if it is large, also as it stands once folded). 2: note for each edge whether the stone ends there, runs on, or meets another face in an inner corner, so
@@ -1008,6 +1129,7 @@ KIT+=[("watchtower",watchtower,24,24,784),("shiphall",shiphall,56,48,785),("cita
 KIT+=[("hearth",hearth,28,28,800),("veil",veil,12,12,801),("burrow",burrow,16,16,802),("rockhall",rockhall,32,20,803),("dewsnare",dewsnare,8,8,804),("stillhouse",stillhouse,16,16,805),("deepcistern",deepcistern,16,16,806),("crafthall",crafthall,24,20,807),("shadenet",shadenet,16,16,808)]
 
 KIT+=[("cellar",cellar,20,16,809)]
+KIT+=[("weavehall",weavehall,20,16,810),("hold",hold,32,20,811),("tenthall",tenthall,16,16,812)]
 bpy.ops.wm.read_factory_settings(use_empty=True)
 info=[];stamps=[];off=0;tot=0;gone=0
 for name,fn,w,d,seed in KIT:

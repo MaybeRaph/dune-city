@@ -15,6 +15,9 @@ var mm: MultiMesh; var cloud: MultiMeshInstance3D; var puff: Array[Dictionary] =
 func _init(m: Node) -> void:
 	main = m; skin = m.shader("machine"); skin.set_shader_parameter("wall_tex", m.tex_array(["stone", "cast"])); skin.set_shader_parameter("noise_tex", m.tex("noise")); var mesh: Dictionary = m._models("machines")
 	for k in ["harvester", "carrier", "flyer", "wing", "thumper", "hammer"]: kinds[k] = [mesh[k + "_lod0"], mesh[k + "_lod1"], mesh[k + "_lod2"]]
+	var sled: Dictionary = m._models("sledge"); kinds.sledge = [sled.sledge_lod0, sled.sledge_lod1, sled.sledge_lod2]
+	var camp: Dictionary = m._models("tent"); kinds.tent = [camp.tent_lod0, camp.tent_lod1, camp.tent_lod2]
+	var bite: Dictionary = m._models("teeth"); kinds.teeth = [bite.teeth_lod0, bite.teeth_lod1, bite.teeth_lod2]
 	hide = m.shader("worm"); hide.set_shader_parameter("noise_tex", m.tex("noise")); hide.set_shader_parameter("wall_tex", m.tex_array(["rock", "stone"])); worm = MeshInstance3D.new(); worm.mesh = m._models("worm").worm; worm.material_override = hide; worm.scale = Vector3.ONE * BIG; worm.visible = false; worm.extra_cull_margin = 60.0; m.land.add_child(worm)
 	mm = MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true; mm.mesh = QuadMesh.new(); mm.instance_count = PUFFS; mm.visible_instance_count = 0; buf.resize(PUFFS * 16)
 	cloud = MultiMeshInstance3D.new(); cloud.multimesh = mm; cloud.material_override = m.plume_mat; cloud.custom_aabb = AABB(Vector3(-1100, -80, -900), Vector3(2200, 420, 2600)); cloud.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; m.land.add_child(cloud)
@@ -91,9 +94,11 @@ func frame(real: float) -> void: # in a pause everything holds still, but the ve
 	for r in d.rigs: if s.houses.has(r.yard) and not d.ship_of(r.yard).is_empty(): live[r.id] = 1; _rig(r, s, d, dt, fresh, part, pace, casts)
 	for w in d.flyers: if s.houses.has(w.yard): live[w.id] = 1; _flyer(w, s, d, dt, fresh, part, pace, casts)
 	for q in d.thumpers: live[q.id] = 1; _thumper(q, s, dt, part, pace)
+	if s is Refuge: for p in (s as Refuge).parties: if p.state == Refuge.CALL and d.worm.get("state", "") != "mount": # planted by hand, for a worm to ride
+		var q := {id = -p.id, x = p.x, z = p.z, t = s.tick % 90000, size = 0.15}; if not units.has(q.id): _thumper(q, s, 0.0, 0.0, 0.0); units[q.id].drop = 0.0
+		live[q.id] = 1; _thumper(q, s, dt, part, pace)
 	for id in units.keys(): if not live.has(id) and not _swallow(id, dt, d): _free(id)
-	gather.frame(dt, s as Refuge, fresh, part, pace)
-	_worm(dt, s, d, part, pace); _clouds(dt * pace); _spice(real, s, d)
+	_worm(dt, s, d, part, pace); gather.frame(dt, s as Refuge, fresh, part, pace); _clouds(dt * pace); _spice(real, s, d)
 	for m in main.soil: m.set_shader_parameter("cast_n", mini(casts.size(), 12)); m.set_shader_parameter("cast", _fill(casts.map(func(q): return q[0]), 12)); m.set_shader_parameter("cast_way", _fill(casts.map(func(q): return q[1]), 12))
 func _ship(p: Dictionary, s: Sim, d: Sands, dt: float, fresh: bool, part: float, pace: float, casts: Array) -> void:
 	var base: Transform3D = main.spot(s.houses[p.home]); var deck := base.origin.y + DECK; var axis: float = base.basis.get_euler().y
@@ -107,7 +112,7 @@ func _ship(p: Dictionary, s: Sim, d: Sands, dt: float, fresh: bool, part: float,
 		Sands.SET: want = lerpf(sand + 14.0, sand, _ease(t / Sands.LOAD))
 		Sands.HOOK: var grab := Sands.LOAD * 0.65; along = -on.dir if not on.is_empty() else u.yaw; want = lerpf(sand + 14.0, sand, _ease(t / grab)) if t < grab else sand + 8.0 * _ease((t - grab) / maxf(Sands.lift(on) - grab, 1.0)) if not on.is_empty() else sand
 		Sands.AIR:
-			var call := d._calls(p); var wait := d._beside(p)
+			var call := d.rig(p.goal); var wait := d._beside(p)
 			if not on.is_empty() and on.out: goal = Vector2(on.tx, on.tz)
 			elif on.is_empty() and not call.is_empty(): goal = Vector2(call.x, call.z); along = -call.dir
 			elif on.is_empty() and not wait.is_empty(): goal = Vector2(wait.x + 45.0, wait.z)
@@ -132,8 +137,8 @@ func _rig(r: Dictionary, s: Sim, d: Sands, dt: float, fresh: bool, part: float, 
 	if not units.has(r.id): var n := _make("harvester", fmod(r.id * 0.37, 1.0)); units[r.id] = {kind = "rig", parts = [n], rig = n, ryaw = axis, walk = 0.0, due = 0.0, down = 0.0, held = 0.0}
 	var u: Dictionary = units[r.id]; var g := _slide(u, r.x, r.z, fresh, part)
 	var at_works: bool = r.state == Sands.HOME
-	if u.get("at_works", at_works) != at_works and p.home != r.yard: u.down = 1.0 # the ship of a ship hall lands at its own building: the harvester goes down there and comes up in the works, or the other way round
-	u.at_works = at_works
+	if u.get("at_works", at_works) != at_works and (p.home != r.yard or u.get("by", r.yard) != r.yard): u.down = 1.0 # the ship of a ship hall lands at its own building: the harvester goes down there and comes up in the works, or the other way round
+	u.at_works = at_works; u.by = p.home if p.rig == r.id else r.yard
 	if r.state == Sands.HOME: # one stands in the pit; the others wait below it, and it opens for them when the ship brings nothing
 		var first := d.rig(p.rig)
 		var two: bool = d.ships.any(func(q): return q.yard == r.yard and q.home != r.yard) and p.state != Sands.DOCKED # with a second ship they wait below until their own ship is home, since either may be called for
@@ -174,12 +179,12 @@ func _flyer(w: Dictionary, s: Sim, d: Sands, dt: float, fresh: bool, part: float
 func _thumper(q: Dictionary, s: Sim, dt: float, part: float, pace: float) -> void:
 	var y: float = main.land_y(q.x, q.z)
 	if not units.has(q.id): var a := _make("thumper", 0.3); var b := _make("hammer", 0.3); units[q.id] = {kind = "thumper", parts = [a, b], drop = 1.0, beat = 0, last = Vector3(q.x, y, q.z)}
-	var u: Dictionary = units[q.id]; u.drop = move_toward(u.drop, 0.0, dt * pace * 0.7); var up: float = 62.0 * u.drop * u.drop; var ph := fmod((q.t + part) / 9.0, 1.0); var lift := _ease(ph / 0.72) if ph < 0.72 else 1.0 - pow((ph - 0.72) / 0.28, 2.0)
-	u.last = Vector3(q.x, y, q.z); _show(u.parts[0], true, Transform3D(Basis.IDENTITY, Vector3(q.x, y + up, q.z))); _show(u.parts[1], true, Transform3D(Basis.IDENTITY, Vector3(q.x, y + up + 4.1 + 4.6 * lift, q.z)))
-	if int(q.t / 9) != u.beat and u.drop == 0.0 and s.speed > 0: u.beat = int(q.t / 9); for i in 5: var a := i / 5.0 * TAU + randf(); _puff(Vector3(q.x + cos(a) * 5.0, y + 0.5, q.z + sin(a) * 5.0), 5.0, 21.0, 2.6, Vector3(cos(a) * 11.0, 0.9, sin(a) * 11.0), 0.7) # each blow throws up a ring of dust
+	var big: float = q.get("size", 1.0); var form := Basis.from_scale(Vector3.ONE * big); var u: Dictionary = units[q.id]; u.drop = move_toward(u.drop, 0.0, dt * pace * 0.7); var up: float = 62.0 * u.drop * u.drop; var ph := fmod((q.t + part) / 9.0, 1.0); var lift := _ease(ph / 0.72) if ph < 0.72 else 1.0 - pow((ph - 0.72) / 0.28, 2.0)
+	u.last = Vector3(q.x, y, q.z); _show(u.parts[0], true, Transform3D(form, Vector3(q.x, y + up, q.z))); _show(u.parts[1], true, Transform3D(form, Vector3(q.x, y + up + (4.1 + 4.6 * lift) * big, q.z)))
+	if int(q.t / 9) != u.beat and u.drop == 0.0 and s.speed > 0: u.beat = int(q.t / 9); for i in 5: var a := i / 5.0 * TAU + randf(); _puff(Vector3(q.x + cos(a) * 5.0 * big, y + 0.5 * big, q.z + sin(a) * 5.0 * big), 5.0 * big, 21.0 * sqrt(big) * big, 2.6, Vector3(cos(a) * 11.0 * big, 0.9 * big, sin(a) * 11.0 * big), 0.7) # each blow throws up a ring of dust
 ## Level a harvester with the dune under it.
-func _lie(p: Vector2, b: Basis) -> Basis:
-	var e := 13.0; var n := Vector3(main.land_y(p.x - e, p.y) - main.land_y(p.x + e, p.y), 2.0 * e, main.land_y(p.x, p.y - e) - main.land_y(p.x, p.y + e)).normalized(); return Basis(Quaternion(Vector3.UP, n)) * b
+func _lie(p: Vector2, b: Basis, e := 13.0) -> Basis:
+	var n := Vector3(main.land_y(p.x - e, p.y) - main.land_y(p.x + e, p.y), 2.0 * e, main.land_y(p.x, p.y - e) - main.land_y(p.x, p.y + e)).normalized(); return Basis(Quaternion(Vector3.UP, n)) * b
 func _fill(a: Array, n: int) -> PackedVector4Array: var o := PackedVector4Array(a.slice(0, n)); o.resize(n); return o
 ## A harvester the worm has just taken goes down in the dust before it disappears.
 func _swallow(id: int, dt: float, d: Sands) -> bool:
@@ -188,8 +193,10 @@ func _swallow(id: int, dt: float, d: Sands) -> bool:
 	for n in u.rig: n.position.y -= dt * 34.0
 	return true
 func _worm(dt: float, s: Sim, d: Sands, part: float, pace: float) -> void:
-	var w := d.worm; var strike: bool = w.get("state", "") == "strike"; shake = move_toward(shake, 0.0, dt * 0.5)
-	if not w.is_empty() and not strike:
+	var w := d.worm; var strike: bool = w.get("state", "") == "strike"; shake = move_toward(shake, 0.0, dt * 0.5); var ridden: bool = w.get("kind", "") == "ride"
+	if ridden: _ridden(w, dt, s, part, pace)
+	elif rise > 0.0 or went.size(): rise = 0.0; went.clear(); hide.set_shader_parameter("lying", Vector4.ZERO)
+	if not w.is_empty() and not strike and not ridden:
 		var full := 13.0 * clampf(w.t / 45.0, 0.0, 1.0) if w.state == "hunt" else 13.0 * clampf(1.0 - w.t / 100.0, 0.0, 1.0); var p: Vector2 = Vector2(w.x, w.z) - Vector2(cos(w.dir), sin(w.dir)) * w.speed * (1.0 - part)
 		if trail.is_empty() or Vector2(trail[0].x, trail[0].y).distance_to(p) > 400.0: trail = [Vector4(p.x, p.y, 0.0, 20.0), Vector4(p.x, p.y, 0.0, 20.0)]
 		var nose: Vector2 = p + Vector2(cos(w.dir), sin(w.dir)) * 16.0; trail[0] = Vector4(nose.x, nose.y, full * 0.35, 15.0); if trail.size() > 1 and Vector2(trail[1].x, trail[1].y).distance_to(p) > 30.0: trail.insert(1, Vector4(p.x, p.y, full, 23.0)); if trail.size() > 16: trail.pop_back()
@@ -200,7 +207,7 @@ func _worm(dt: float, s: Sim, d: Sands, part: float, pace: float) -> void:
 		hide.set_shader_parameter("gape", 1.0 - 0.75 * _ease((t - 46.0) / 16.0)); hide.set_shader_parameter("sway", Vector2(0.25, 0.4) * _ease((t - 40.0) / 40.0)); pit = Vector4(w.x, w.z, 40.0 + 34.0 * _ease(t / 34.0), 27.0 * _ease(t / 30.0) * (1.0 - 0.55 * _ease((t - 62.0) / 33.0))); shake = clampf(t / 30.0, 0.0, 1.0) * (1.0 - _ease((t - 60.0) / 35.0))
 		if s.speed > 0 and randf() < dt * pace * (26.0 if t > 14.0 and t < 52.0 else 9.0): var a := randf() * TAU; var q := randf_range(26.0, 50.0); _puff(Vector3(w.x + cos(a) * q, y - 6.0, w.z + sin(a) * q), 24.0, 88.0, randf_range(5.0, 11.0), Vector3(cos(a) * 9.0, randf_range(5.0, 17.0) * (1.4 if t > 20.0 and t < 46.0 else 0.6), sin(a) * 9.0), 1.0)
 	else:
-		worm.visible = false; pit.w = move_toward(pit.w, 0.0, dt * pace * 1.3) # sand runs back into the hole
+		worm.visible = ridden and rise > 0.0; pit.w = move_toward(pit.w, 0.0, dt * pace * 1.3) # sand runs back into the hole
 	while trail.size() > 1 and trail[-1].z <= 0.01 and (w.is_empty() or strike or trail.size() > 6): trail.pop_back()
 	var n := trail.size() if trail.size() > 1 else 0; var box := Vector4(1e9, 1e9, -1e9, -1e9)
 	for i in n: var q := trail[i]; box = Vector4(minf(box.x, q.x - 70.0), minf(box.y, q.y - 70.0), maxf(box.z, q.x + 70.0), maxf(box.w, q.y + 70.0))
@@ -208,6 +215,28 @@ func _worm(dt: float, s: Sim, d: Sands, part: float, pace: float) -> void:
 	else: pit.w = 0.0
 	if n > 0 or alive: for m in main.soil: m.set_shader_parameter("worm_n", n); m.set_shader_parameter("worm", _fill(trail, 16)); m.set_shader_parameter("worm_box", box); m.set_shader_parameter("pit", pit)
 	alive = n
+## The worm that people ride: the same body laid along the sand, its back clear of it, its tail trailing round the bends.
+const SEAT := 86.0 # how far up the model the riders stand
+var rise := 0.0; var went: Array[Vector2] = []; var aim := 0.0; var bed := Transform3D.IDENTITY; var spine := PackedFloat32Array()
+func _ridden(w: Dictionary, dt: float, s: Sim, part: float, pace: float) -> void:
+	var p: Vector2 = Vector2(w.x, w.z) - Vector2.from_angle(w.dir) * w.speed * (1.0 - part); var fresh := went.is_empty() or went[0].distance_to(p) > 200.0; if fresh: went.assign([p]); aim = w.dir; rise = 0.0; trail = [Vector4(p.x, p.y, 0, 20), Vector4(p.x, p.y, 0, 20)]
+	var out := 1.0 if w.state in ["mount", "ride"] else clampf(1.3 - p.distance_to(Vector2(w.tx, w.tz)) / 240.0, 0.0, 1.0) if w.state == "called" else 0.0; rise = move_toward(rise, out, dt * pace * (0.30 if w.state != "leave" else 0.16))
+	aim = _aim(aim, w.dir, 1.0 - exp(-dt * pace * 2.4)); if went[0].distance_to(p) > 4.0: went.push_front(p); if went.size() > 44: went.pop_back()
+	var f := Vector2.from_angle(aim); var side := Vector2(-f.y, f.x); var far := SEAT * BIG; var fore: float = main.land_y(p.x + f.x * 40.0, p.y + f.y * 40.0); var rear: float = main.land_y(p.x - f.x * 50.0, p.y - f.y * 50.0)
+	var tail: Vector2 = GatherView._behind({trail = went, dir = aim}, p, far) - (p - f * far); var y: float = maxf(main.land_y(p.x, p.y), (fore + rear) * 0.5) - 14.0 - 36.0 * (1.0 - _ease(rise)); if not fresh: y = lerpf(bed.origin.y, y, 1.0 - exp(-dt * pace * 3.0))
+	var on := Vector3(f.x, clampf((fore - rear) / 90.0, -0.12, 0.12), f.y).normalized(); var right := Vector3(side.x, 0.0, side.y); bed = Transform3D(Basis(right, on, right.cross(on)), Vector3(p.x, y, p.y))
+	worm.transform = Transform3D(bed.basis.scaled(Vector3.ONE * BIG), bed.origin - on * far); worm.extra_cull_margin = 110.0
+	hide.set_shader_parameter("gape", 0.12 + 0.06 * sin(main.film_clock * 0.7)); hide.set_shader_parameter("sway", Vector2.ZERO); hide.set_shader_parameter("lying", Vector4(clampf(tail.dot(side) / BIG, -52.0, 52.0), -17.0, SEAT, 1.0))
+	var high := lerpf(13.0, 10.0, rise) * (1.0 if w.state != "leave" else clampf(1.4 - w.t / 140.0, 0.0, 1.0)); var nose: Vector2 = p + f * lerpf(16.0, 56.0, rise); trail[0] = Vector4(nose.x, nose.y, high * 0.5, lerpf(15.0, 30.0, rise))
+	if Vector2(trail[1].x, trail[1].y).distance_to(p) > 30.0: trail.insert(1, Vector4(p.x, p.y, high, lerpf(23.0, 43.0, rise))); if trail.size() > 16: trail.pop_back()
+	if s.speed > 0 and w.speed > 0.0 and randf() < dt * pace * 15.0: var a := 62.0 - 150.0 * randf() * randf(); var q: Vector2 = p + f * a + side * (minf(26.0, 66.0 - a) + 9.0 * randf()) * (1.0 if randf() < 0.5 else -1.0); _puff(Vector3(q.x, main.land_y(q.x, q.y) + 1.0, q.y), 10.0, 46.0, randf_range(4.0, 7.0), Vector3(f.x * 9.0, randf_range(1.5, 5.0), f.y * 9.0), 0.85) # it ploughs through the dunes
+## A place on its back, so many metres forward of the middle rider and to the right, and how high that is over the middle of its body.
+func ridge(ahead: float, across: float) -> Vector3: return bed.origin + bed.basis.y * ahead + bed.basis.x * across + bed.basis.z * back(ahead, across)
+func back(ahead: float, across: float) -> float:
+	if spine.is_empty():
+		spine.resize(126); var all: PackedVector3Array = worm.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]; for v in all: if absf(v.x) < 3.0 and v.z > spine[clampi(roundi(v.y), 0, 125)]: spine[clampi(roundi(v.y), 0, 125)] = v.z
+	var i := clampi(roundi(SEAT + ahead / BIG), 3, 122); var r := 0.0; for j in range(i - 3, i + 4): r = maxf(r, spine[j])
+	r *= BIG; var nose := clampf(ahead / BIG / 39.0, 0.0, 1.0); return sqrt(maxf(r * r - across * across, 1.0)) - 12.0 * BIG * nose * nose # its head is down in the sand
 func _puff(from: Vector3, small: float, big: float, long: float, go: Vector3, thick: float) -> void: puff[at] = {t = 0.0, long = long, p = from, a = small, b = big, v = go, k = thick, look = randf()}; at = (at + 1) % PUFFS
 func _clouds(dt: float) -> void:
 	var o := 0; buf.fill(0.0); var eye: Vector3 = main.cam.position; var list := []

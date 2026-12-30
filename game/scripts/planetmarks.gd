@@ -19,7 +19,7 @@ func _process(dt: float) -> void:
 	visible = view.ready and not (main.title and main.title.on); if not visible: return
 	fade = move_toward(fade, 1.0 if view.on and main.dist > 3200.0 else 0.0, dt * 2.5); back.text = "Back to the city  (Tab)" if view.on else "Planet  (Tab)"
 	due -= dt; if due <= 0.0: due = 0.5; _players(); plan.visible = Expedition.ready_for(main.realm); var j: int = main.realm.rules.refuge(main.realm.me); refuge.visible = j >= 0 and (view.on or main.globe.cur != j)
-	hint.visible = view.on; hint.text = "Following the freighter. Scroll to zoom, W A S D to let go." if view.watch else "Click a city to fly there, or a ship to follow it. Drag to turn the planet, scroll to zoom." if main.dist > 6000.0 else "W A S D to move, drag to look around, scroll to zoom."
+	hint.visible = view.on; hint.text = "Following the convoy. Scroll to zoom, W A S D to let go." if view.watch < 0 else "Following the freighter. Scroll to zoom, W A S D to let go." if view.watch else "Click a city to fly there, or a ship to follow it. Drag to turn the planet, scroll to zoom." if main.dist > 6000.0 else "W A S D to move, drag to look around, scroll to zoom."
 	pad.queue_redraw()
 ## Who is playing, and how their city is doing. A click flies there.
 func _players() -> void:
@@ -76,6 +76,7 @@ func _paint() -> void:
 			if s.get("storm", false): rows.append("A sandstorm is over it")
 			if s.get("hunt", false): rows.append("A worm is hunting there"); col = GLOW
 			var up := 0.0 if main.dist > 22000.0 else clampf(1100.0 / (2.0 * main.dist * 0.2493) * pad.size.y, 0.0, pad.size.y * 0.3); var box := _tag(p + Vector2(0, 20 * k + up), rows, col, a); hits.append([box.merge(Rect2(p - Vector2.ONE * 26 * k, Vector2.ONE * 52 * k)), "city", j])
+	for c in r.convoys: _convoy(c, a, wide)
 	for s in r.ships:
 		var u: Dictionary = view.hull.get(s.id, {}); if not u.has("dir") or view.watch == s.id and main.dist < 1500.0: continue
 		if not s.busy and main.dist > 22000.0: continue # at home it is part of its city
@@ -99,6 +100,17 @@ func _trek(t: Dictionary, a: float, wide: float) -> void:
 	var p := _seen(at, 60.0); if p.x < -1e5: return
 	pad.draw_circle(p, 5.0 * k, Color(hue, a)); var left: float = (r.trek_long(t.from, t.to) - t.t) / Sim.RATE
 	_tag(p - Vector2(0, 62 * k), ["Your people" if t.who == main.realm.me else "%s's people" % main.realm.player(t.who), "%s, %s" % ["Packing up" if t.t < Planet.CAMPS else "Bound for %s" % r.cities[t.to].land, days(left)]], hue, a)
+## A convoy between a refuge and its city: the way it takes, there or home, and how it fares.
+func _convoy(c: Dictionary, a: float, wide: float) -> void:
+	var r := view.rules; var hue: Color = HUES[c.who]; var x := Convoy.part_of(r, c, main.realm.left); var last := Vector2(-1e6, 0); var mine: bool = c.who == main.realm.me
+	if a > 0.01:
+		for i in 121:
+			var y := i / 120.0; var p := _seen(Convoy.spot(r, c.from, c.to, c.way, y), 60.0); if p.x > -1e5 and last.x > -1e5 and p.distance_to(last) < 3000.0 and i % 3: pad.draw_line(last, p, Color(hue, 0.9 * a) if (y >= x if c.back else y <= x) else Color(SAND, 0.38 * a), wide, true)
+			last = p
+	var p := _seen(view.seat(c), 60.0); if p.x < -1e5: return
+	var hot: bool = p.distance_to(pad.get_local_mouse_position()) < 26.0 * k; a = maxf(a, smoothstep(1200.0, 1700.0, main.dist)); if a < 0.01: return
+	var col: Color = RED if mine and c.state == "ask" and c.ask != "find" else GLOW if hot else hue; pad.draw_circle(p, 5.0 * k, Color(col, a))
+	var box := _tag(p - Vector2(0, 62 * k), ["Your convoy" if mine else "%s's convoy" % main.realm.player(c.who), "%d people, %s" % [c.n, Trail.doing(r, c) if mine or c.state != "ask" else "lying still"]], col, a); hits.push_front([box.merge(Rect2(p - Vector2.ONE * 20 * k, Vector2.ONE * 40 * k)), "convoy", PlanetView.tag(c)])
 func _hit(at: Vector2) -> bool:
 	for h in hits:
 		if h[0].has_point(at):

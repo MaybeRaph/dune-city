@@ -1,6 +1,6 @@
 # Sound plan
 
-Written 29 December 2026 for version 0.9.0. **We took the free way** (see the end): all 82 sounds are built from 39 free recordings with `art/sounds/build.sh`, and nothing was generated. They are not in the game yet. The prices below are ElevenLabs' own estimates: 20 credits a second for sound effects, 15 a second for music.
+Written 29 December 2026 for version 0.9.0. **We took the free way** (see the end): all 82 sounds are built from 39 free recordings with `art/sounds/build.sh`, and nothing was generated. Since version 0.10.0 the game plays them. The prices below are ElevenLabs' own estimates: 20 credits a second for sound effects, 15 a second for music.
 
 ## The sound of the game
 
@@ -153,7 +153,7 @@ Slow and sparse: low drones, a far wordless voice, skin drums, long silences. It
 
 ## Putting it in the game
 
-- `project.godot` turns sound off today (`driver="Dummy"`). It has to be on in the game and stay off in tests.
+- `project.godot` turned sound off until version 0.10.0. It is on in the game now and stays off in tests (`--audio-driver Dummy`).
 - One new script that listens to what the game already reports (messages, machine states, storm, camera height), with as few changes as possible to files others are working on.
 - Settings: overall, surroundings, effects, menus, music.
 - Stages three and four of the deep desert (still on their own branches) bring 12 more sounds, listed below.

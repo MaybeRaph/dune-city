@@ -43,7 +43,7 @@ const WORKS := {
 	greatwell = {w = 14, d = 11, jobs = 40, water = 1000.0, store = 250.0, cost = 3200, keep = 90},
 	cistern = {w = 9, d = 7, jobs = 2, water = 0.0, store = 800.0, cost = 700, keep = 8},
 	spiceworks = {w = 14, d = 12, jobs = 12, water = 0.0, store = 0.0, cost = 2000, keep = 40}, # comes with one harvester
-	watchtower = {w = 6, d = 6, jobs = 10, water = 0.0, store = 0.0, cost = 6000, keep = 60},   # its spotters call the ship when the worm comes
+	watchtower = {w = 6, d = 6, jobs = 10, water = 0.0, store = 0.0, cost = 6000, keep = 60},   # its spotters call in the whole field when the worm comes
 	shiphall = {w = 14, d = 12, jobs = 16, water = 0.0, store = 0.0, cost = 20000, keep = 100},  # a second ship for the nearest spice works
 	citadel = {w = 24, d = 20, jobs = 120, water = 0.0, store = 0.0, cost = 80000, keep = 400}, # standing orders for every fleet
 }
@@ -174,7 +174,10 @@ func _order(c: Dictionary) -> int:
 			if c.get("back", false): money += Refuge.PRICE.money; barrels += Refuge.PRICE.water; coming += Refuge.PARTY; return 1
 			if can_found() != "": return 0
 			money -= Refuge.PRICE.money; var pour: float = minf(Refuge.PRICE.water, barrels); barrels -= pour; water -= Refuge.PRICE.water - pour; lose(Refuge.PARTY); return 1
-		"send", "back", "stay", "drive", "still", "near", "scout", "thump": return sands.act(self, c)
+		"supply": # {supplies, water, people}: for a convoy from the deep desert, as can_supply says. All of it or nothing
+			var g := can_supply(c); if g.supplies < c.supplies or g.water < c.water or g.people < c.people: return 0
+			money -= c.supplies * Convoy.COSTS; var pour_ := minf(c.water, barrels); barrels -= pour_; water -= c.water - pour_; lose(c.people); return 1
+		"send", "back", "stay", "drive", "still", "near", "beside", "decoys", "scout", "thump": return sands.act(self, c)
 		"speed": speed = clampi(int(c.to), 0, SPEEDS.size() - 1); return 1
 	return 0
 ## What this kind of place grows through, what can be placed in it, and what its stage allows.
@@ -189,6 +192,8 @@ func can_found() -> String:
 	if stage < Stages.LAST or not has("citadel"): return "It takes a Capital with a working Citadel."
 	if money < Refuge.PRICE.money: return "It takes %s money. You have %s." % [Builder._big(Refuge.PRICE.money), Builder._big(money)]
 	return "It takes %d water. Your city has %d." % [Refuge.PRICE.water, int(water + barrels)] if water + barrels < Refuge.PRICE.water else ""
+## What the city can give a convoy of what it asks for. A day's water stays behind, and no more than one in ten people goes along.
+func can_supply(want: Dictionary) -> Dictionary: return {supplies = mini(want.get("supplies", 0), int(money / Convoy.COSTS)), water = clampi(want.get("water", 0), 0, maxi(int(water + barrels - used), 0)), people = mini(want.get("people", 0), people / 10)}
 ## Whether one of these stands and works.
 func has(piece: String) -> bool: return civics.any(func(id): return houses[id].piece == piece and houses[id].on)
 func built_any(piece: String) -> bool: return (wells + yards + civics).any(func(id): return houses[id].piece == piece)

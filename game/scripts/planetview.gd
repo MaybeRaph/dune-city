@@ -19,10 +19,10 @@ var F := Basis.IDENTITY; var bound := true; var cur := 0; var sites := []
 var mat: ShaderMaterial; var mm: MultiMesh; var node: MultiMeshInstance3D; var roots: Array[Tile] = []; var buf := PackedFloat32Array(); var used := 0; var tiles_at := Vector3.INF; var tiles_way := Vector3.ZERO
 var hs: Array[Image] = []; var masks: Array[Image] = []; var ready := false; var bend := 0.0; var town_pics: Array[Image] = []; var town_tex: Texture2DArray; var fresh := 0.0; var held := 0.0
 var sun_now := Vector3.UP; var sun_home := Vector3.UP; var sun_off := false; var slip_p := Vector3.ZERO; var slip_q := Quaternion.IDENTITY; var slipping := false; var over := 0.0; var lift := 0.0; var clear := 14.0
-var flight := {}; var watch := 0; var before := {}; var hull := {}; var marks: PlanetMarks
+var flight := {}; var watch := 0; var before := {}; var hull := {}; var marks: PlanetMarks; var walkers: ConvoyView
 
 func _init(m: Node) -> void:
-	main = m; F = rules.cities[0].f; G = F; GT = F
+	main = m; walkers = ConvoyView.new(self); F = rules.cities[0].f; G = F; GT = F
 	for c in rules.cities: sites.append({state = 0})
 	sites[0] = {state = 3, near_img = m.near_img, far_img = m.far_img, tex = m.land_tex, blank = Sim.like(m.sim), tops = m.tops_land}; take_realm()
 	mat = m.shader("planet"); for n in ["rock", "sand", "noise"]: mat.set_shader_parameter(n + "_tex", m.tex(n))
@@ -34,9 +34,9 @@ func _init(m: Node) -> void:
 ## A game begins or is swapped for another: whose cities these are comes from main.realm.
 func take_realm() -> void:
 	var r: Realm = main.realm; r.blank = _blank; r.fresh = _changed; r.show = go; r.plan = func() -> void: if main.expedition: main.expedition.open()
-	flight = {}; watch = 0; before = {}; ways = {}; stale = {}
+	flight = {}; watch = 0; before = {}; ways = {}; stale = {}; camps = {}
 	for u in hull.values(): for n in u.parts: n.queue_free()
-	hull = {}
+	hull = {}; walkers.clear()
 func _blank(j: int) -> Variant: return sites[j].get("blank")
 func _changed(j: int) -> void: stale[j] = true
 var stale := {} # cities whose roofs must be drawn again for the view from afar
@@ -130,6 +130,34 @@ func bare(d: Vector3) -> float:
 	var m := d.abs(); var f := (0 if d.x > 0 else 1) if m.x >= m.y and m.x >= m.z else (2 if d.y > 0 else 3) if m.y >= m.z else (4 if d.z > 0 else 5); var ax: Array = AXES[f]; var n := d.dot(ax[0]); var a := atan(d.dot(ax[1]) / n) * R; var b := atan(d.dot(ax[2]) / n) * R
 	var u := a / HALF * (2016.0 / 2048.0) * 0.5 + 0.5; var v := b / HALF * (2016.0 / 2048.0) * 0.5 + 0.5; var h := _pix(hs[f], u, v).r; var k := _pix(masks[f], u, v); var rim := smoothstep(HALF, HALF - 900.0, maxf(absf(a), absf(b)))
 	return h + rim * (k.g * (_wrap(hs[6], a / 4096.0, b / 4096.0) + 2.2 * _wrap(hs[6], b / 17612.8, a / 17612.8)) + smoothstep(0.15, 0.7, k.r) * _wrap(hs[7], a / 4096.0, b / 4096.0))
+## How much rock lies there, 0 for plain sand to 1.
+func stony(d: Vector3) -> float:
+	var m := d.abs(); var f := (0 if d.x > 0 else 1) if m.x >= m.y and m.x >= m.z else (2 if d.y > 0 else 3) if m.y >= m.z else (4 if d.z > 0 else 5); var ax: Array = AXES[f]; var n := d.dot(ax[0])
+	return _pix(masks[f], atan(d.dot(ax[1]) / n) * R / HALF * 0.4921875 + 0.5, atan(d.dot(ax[2]) / n) * R / HALF * 0.4921875 + 0.5).r
+## The nearest place with nothing but sand, or the smoothest one within 16 km. The search widens in rings and ends at the first good one.
+func _sand(d: Vector3) -> Vector3:
+	var side := d.cross(Vector3.UP).normalized(); var ahead := side.cross(d); var best := d; var low := INF
+	for i in 27:
+		var far := 300.0 * i + 12.0 * i * i
+		for j in 1 if i == 0 else 8 + i / 2:
+			var w := j * TAU / (8 + i / 2) + i; var e := (d * R + (side * cos(w) + ahead * sin(w)) * far).normalized(); var bad := 40.0 * stony(e) + far * 0.001
+			if bad < low: # rock is quick to rule out, slopes are not
+				var top := -INF; var deep := INF; for q in 6: var h := bare((e * R + (side * cos(q * PI / 3) + ahead * sin(q * PI / 3)) * (40.0 if q % 2 else 110.0)).normalized()); top = maxf(top, h); deep = minf(deep, h)
+				bad += maxf(top - deep - 14.0, 0.0)
+			if bad < low: low = bad; best = e
+		if low < 2.0 + far * 0.001: break
+	return best
+## Where convoys stand while they rest: on open sand beside their way, since the rules know nothing of the land. {number: {x, d, w}}, w: how much of the step aside is made.
+var camps := {}
+func _camp(dt: float) -> void:
+	for c: Dictionary in rules.convoys:
+		var t := tag(c); var x := Convoy.part_of(rules, c)
+		if _rests(c):
+			if not camps.has(t) or not is_equal_approx(camps[t].x, x): camps[t] = {x = x, d = _sand(Convoy.spot(rules, c.from, c.to, c.way, x)), w = 0.0}
+			camps[t].w = 1.0 if main.snap else move_toward(camps[t].w, 1.0, dt * 1.6)
+		elif camps.has(t): camps[t].w -= dt * 0.7; if camps[t].w <= 0.0: camps.erase(t)
+func seat(c: Dictionary) -> Vector3:
+	var d := Convoy.spot(rules, c.from, c.to, c.way, Convoy.part_of(rules, c, main.realm.left)); var q: Dictionary = camps.get(tag(c), {}); return d if q.is_empty() else d.slerp(q.d, smoothstep(0.0, 1.0, q.w))
 ## The same with the finer land round the city on screen.
 func ground(d: Vector3) -> float:
 	if not ready: return 0.0
@@ -160,7 +188,7 @@ func _tiles() -> void:
 func frame(dt: float) -> void:
 	if not ready: return
 	if not stale.is_empty(): _roofs()
-	_refuge(); _company(); _mode(); if on: _travel(dt)
+	_refuge(); _company(); _mode(); if on: _camp(dt); _travel(dt)
 	var want := 1.0 if on else smoothstep(1300.0, BACK, main.dist); bend = want if main.snap else move_toward(bend, want, minf(dt, 0.05) * (3.2 if on else 1.4)); if want == 1.0 and bend > 0.97: bend = 1.0
 	RenderingServer.global_shader_parameter_set("bend", bend); fresh = move_toward(fresh, 1.0, dt * 1.6)
 	var round_ := bend >= 1.0; if round_ and not node.visible: tiles_at = Vector3.INF; _tiles() # the camera was placed before the land was round: without this the first frame has no ground
@@ -174,7 +202,7 @@ func frame(dt: float) -> void:
 		for j in rules.cities.size(): var f: Basis = rules.cities[j].f; at.append(Vector4(f.y.x, f.y.y, f.y.z, 0.0 if j == cur and show_ else 1.0)); ins.append(f.transposed())
 		mat.set_shader_parameter("towns", at.size()); while at.size() < 16: at.append(Vector4.ZERO); ins.append(Basis.IDENTITY)
 		mat.set_shader_parameter("town_at", at); mat.set_shader_parameter("town_in", ins)
-	_sun(dt); _ships(dt)
+	_sun(dt); _ships(dt); walkers.frame()
 ## Take the camera over from the city, and hand it back.
 func _mode() -> void:
 	var f: Basis = rules.cities[cur].f
@@ -205,7 +233,7 @@ func _free() -> void: flight = {}; if watch: watch = 0; main.to.dist = maxf(main
 func _tilt() -> float: var k := smoothstep(log(9000.0), log(230000.0), log(main.dist)); return maxf(lerpf(maxf(main.pitch, 0.42 * smoothstep(2600.0, 9000.0, main.dist)), 1.40, k), over)
 func _travel(dt: float) -> void:
 	if not flight.is_empty(): _fly(dt)
-	var ship := _keep_up(); var near := cur; for j in sites.size(): if rules.cities[j].who >= 0 and Planet.apart(G.y, rules.cities[j].f.y) < Planet.apart(G.y, rules.cities[near].f.y): near = j
+	var ship := _keep_up(dt); var near := cur; for j in sites.size(): if rules.cities[j].who >= 0 and Planet.apart(G.y, rules.cities[j].f.y) < Planet.apart(G.y, rules.cities[near].f.y): near = j
 	var gap := Planet.apart(G.y, rules.cities[near].f.y); var s: Dictionary = sites[near]
 	if s.state in [1, 2] and gap < 50000.0 and main.dist < 130000.0: _send(s)
 	if main.visiting: pass
@@ -224,10 +252,21 @@ func _travel(dt: float) -> void:
 ## The camera makes every move the followed ship makes, the more so the nearer it has come, so the ship stands still on the screen however uneven the frames are.
 ## Gives how closely it is tied (0 to 1) and the ship's height.
 var tied := {id = 0, d = Vector3.ZERO, h = 0.0}
-func _keep_up() -> Vector2:
-	var id: int = watch if watch else flight.get("ship", 0); var s := rules.ship(id) if id else {}
-	if s.is_empty(): tied.id = 0; return Vector2.ZERO
-	var t: float = 1.0 if watch else minf(flight.t, 1.0); var e := t * t * t * (t * (t * 6.0 - 15.0) + 10.0); var p := ship_at(s)
+## Ships are followed by their number, convoys by one below zero, since every refuge counts its own.
+static func tag(c: Dictionary) -> int: return -(int(c.id) * Planet.PLAYERS + int(c.who)) - 1
+static func _rests(c: Dictionary) -> bool: return c.state in ["ask", "hold"]
+func convoy(id: int) -> Dictionary: return Convoy.of(rules, (-id - 1) % Planet.PLAYERS, (-id - 1) / Planet.PLAYERS) if id < 0 else {}
+var trod := {id = 0, h = 0.0} # the height a followed convoy is seen at, smoothed: it crosses a dune in a blink. Under a storm the eyes go up to the wall
+func _place(id: int, dt: float) -> Array: # [direction, height], empty when it is gone
+	if id > 0: var s := rules.ship(id); return [] if s.is_empty() else ship_at(s)
+	var c := convoy(id); if c.is_empty(): return []
+	var d := seat(c); var h := ground(d) + (8.0 if c.ask == "storm" else 1.0); trod = {id = id, h = h if trod.id != id else lerpf(trod.h, h, 1.0 - exp(-dt * (6.0 if c.state != "go" else 1.2)))}; return [d, trod.h]
+func _keep_up(dt := 0.016) -> Vector2:
+	var id: int = watch if watch else flight.get("ship", 0); var p := _place(id, dt) if id else []
+	if p.is_empty():
+		tied.id = 0; if watch: _free()
+		return Vector2.ZERO
+	var t: float = 1.0 if watch else minf(flight.t, 1.0); var e := t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
 	if tied.id == id: G = _carry(G, (G.y + (p[0] - tied.d) * e).normalized()); base += (p[1] - tied.h) * e
 	tied = {id = id, d = p[0], h = p[1]}; if watch: GT = _carry(GT, p[0])
 	return Vector2(e, p[1])
@@ -245,7 +284,7 @@ func orbit(dt := 0.016) -> void:
 		var d := c.normalized(); var side := d.cross(Vector3.UP).normalized() * 90.0 / R; var top := ground(d); for q in [side, -side, side.cross(d), -side.cross(d)]: top = maxf(top, ground((d + q).normalized()))
 		clear = maxf(alt - top, 14.0); var need := maxf(lift + top + 14.0 - alt, 0.0); lift = need if main.snap else maxf(lerpf(lift, need, 0.15), need - 5.0); t = _pose()
 	else: lift *= exp(-dt * 3.0)
-	main.cam.global_transform = t; settle(dt); main.fit(); if bend >= 1.0: _tiles()
+	main.cam.global_transform = t; settle(dt); main.fit(); main.dusty(); if bend >= 1.0: _tiles()
 ## Shadows and clipping distances while travelling. False: near the ground beside the city, where the city's own rules hold.
 func fit() -> bool:
 	var alt := eye().length() - R; if bound and main.land.visible and main.dist < 3500.0 and alt < 3500.0 and Planet.where(F, G.y).length() < 3000.0: main.cam.far = 60000.0; return false
@@ -273,7 +312,7 @@ func _start(to: Basis, d: float) -> void:
 	watch = 0; var arc := Planet.apart(G.y, to.y); flight = {a = G, b = to, t = 0.0, d0 = main.dist, d1 = d, hump = maxf(0.0, log(clampf(arc * 1.7, 1.0, 300000.0)) - maxf(log(main.dist), log(d))), long = clampf(1.6 + arc / 60000.0, 2.2, 5.0)}
 func _fly(dt: float) -> void:
 	flight.t += dt / flight.long; var t: float = minf(flight.t, 1.0); var e := t * t * t * (t * (t * 6.0 - 15.0) + 10.0); GT = Basis(Quaternion(flight.a.orthonormalized()).slerp(Quaternion(flight.b.orthonormalized()), e))
-	if flight.has("ship"): for s in rules.ships: if s.id == flight.ship: flight.b = _carry(flight.a, ship_at(s)[0])
+	if flight.has("ship"): var p := _place(flight.ship, dt); if p.size(): flight.b = _carry(flight.a, p[0])
 	main.to.dist = exp(lerpf(log(flight.d0), log(flight.d1), e) + flight.hump * pow(sin(PI * t), 1.5)); if t >= 1.0: watch = flight.get("ship", 0); flight = {}
 func go(j: int) -> void: var q: Vector3 = before.focus if j == cur and before.has("focus") else Vector3(6, 0, 82); _start(Planet.at(rules.cities[j].f, q.x, q.z), 1500.0 if on or j != cur else 600.0); flight.city = j
 ## Look down on a place from far above, without landing there.
@@ -286,6 +325,9 @@ func toggle() -> void:
 	else: out()
 func follow(id: int) -> void:
 	if not on: _enter()
+	var c := convoy(id); if not c.is_empty(): var p := _place(id, 1.0); _start(_carry(GT, p[0]), (230.0 if c.ask == "tire" else 72.0) if _rests(c) else 3000.0); flight.ship = id; main.to.pitch = 0.27 if _rests(c) else 0.5
+	if not c.is_empty() and _rests(c): var x := Convoy.part_of(rules, c); var h: Vector3 = (Convoy.spot(rules, c.from, c.to, c.way, x + (-0.01 if c.back else 0.01)) - Convoy.spot(rules, c.from, c.to, c.way, x)) * flight.b; var gale: bool = c.ask == "storm"; main.to.yaw = main.yaw + wrapf((atan2(ConvoyView.WIND.x, ConvoyView.WIND.y) if gale else atan2(h.x, h.z) + 0.8) - main.yaw, -PI, PI); if gale: main.to.pitch = 0.055 # from ahead and a little aside, or into the wind
+	if not c.is_empty(): return
 	for s in rules.ships: if s.id == id: _start(_carry(GT, ship_at(s)[0]), 420.0); flight.ship = id; main.to.pitch = 0.42
 ## Straight home without a journey, for the menus and for saving.
 func home() -> void:

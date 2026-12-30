@@ -1,6 +1,6 @@
-# Sounds: a guide for whoever puts them in the game
+# Sounds
 
-84 files in `game/assets/sounds/`, 18.5 MB, Ogg at 48 kHz, made on 30 December 2026. **They only lie there so far: nothing plays them yet.** 32 of them loop without a seam, and their import settings already say so. The rest play once. How they were made and why they sound like this is in [sound-plan.md](sound-plan.md).
+84 files in `game/assets/sounds/`, 18.5 MB, Ogg at 48 kHz, made on 30 December 2026. **Since version 0.10.0 the game plays them** (`game/scripts/sound.gd`). 32 of them loop without a seam, and their import settings already say so. The rest play once. How they were made and why they sound like this is in [sound-plan.md](sound-plan.md).
 
 The first eight were heard and liked, and the thumper was then made heavier. **The others have not been listened to by a person yet,** only measured, so expect changes. Names stay the same when a sound changes.
 
@@ -11,30 +11,32 @@ The first eight were heard and liked, and the thumper was then made heavier. **T
 - **Weight comes from below.** The worm is felt (`worm_far`) long before it is heard. It has no voice.
 - **Nothing beeps.** Menus are stone.
 
-## Before the first sound can be heard
+## How it is built in
 
-- `game/project.godot` has `[audio] driver/driver="Dummy"`, so the game is silent today. Take that line out.
-- **Tests must stay silent.** Add `--audio-driver Dummy` to every test and bench command, and to the scripts that start them.
-- An installed copy keeps its own settings, so a volume of 0 has to work, too.
-
-## How to build it in
-
-Suggestions, not tried out yet:
-
-- **One new script** (`game/scripts/sound.gd`), with as few lines as possible in other files. It can find out nearly everything by watching: `sim.sands` (`rigs`, `ships`, `flyers`, `thumpers`, `worm` with their `state`), `sands.events` (each has a `key`, a `level` and a place), `sim.storm()`, `sim.dry()`, `realm.word()`, and in a refuge `parties`, `cry` and `sands.worm`.
+- **Tests must stay silent.** Every test and bench command has `--audio-driver Dummy`, and so have the scripts that start them.
+- **One script** (`game/scripts/sound.gd`). It finds out nearly everything by watching: `sim.sands` (`rigs`, `ships`, `flyers`, `thumpers`, `worm` with their `state`), `sands.events`, `sim.storm()`, and in a refuge `parties`, `visit` and `sands.worm`. Only three places tell it something: `main.order()` (a command and what came of it), `builder._news()` (the messages) and the buttons in `ui.gd`.
+- **To add a sound:** its name, bus and loudness go into `LIST`. Something that lasts is asked for with `loop()` in every frame it should be heard. Something that happens is played once with `play()`.
+- **To check them:** `bench=sound` (see the README) plays through the city, the refuge and the planet in silence and says which sound did not come.
 - **It only watches.** It must never change a `Sim` or use its `chance`: cities have to come out the same on every computer. Use `randf()` for variety, as `desertview.gd` does.
-- **Five buses** below Master: surroundings, effects, menus, music (still empty). In the settings one row each and one for everything, from 0% to 100% in steps, since `ROWS` in `settings.gd` holds choices, not sliders.
-- **Things with a place** use `AudioStreamPlayer3D`. The camera is 100 to 1,700 m away, so the usual distances are far too short: start with `unit_size` near 120 and `max_distance` near 2,500.
-- **A pool of about 24 players.** The nearest and loudest win. No more than three of the same loop at once: a city with nine harvesters needs three to sound like nine.
+- **Four buses** below Master: surroundings, effects, menus, music (still empty). In the settings one slider each and one for everything, from 0% to 100% in steps of 10. Music gets its own once there is some. A limiter on Master keeps a storm, a worm and a horn together from crackling.
+- **Things with a place** use `AudioStreamPlayer3D`. The camera is 100 to 1,700 m away, so the usual distances are far too short: machines are at full strength within 120 m and gone at 2,500, buildings and people much sooner. `near()` works that out, and the engine only decides the side it comes from.
+- **A pool of 24 players.** The nearest and loudest win. No more than three of the same loop at once: a city with nine harvesters needs three to sound like nine.
 - **Fade everything that loops,** in and out, over 0.5 to 2 s. Start each loop at a random place, so that two harvesters never run in step.
 - **A little variety** for what plays once: pitch 0.95 to 1.05, loudness up to 2 dB. Not for `danger`, `milestone`, `trust`, `note` and `friend`.
 - **Pause** stops the machines and people (fade 0.3 s). Wind and menus go on. At speed 2 and 3 play loops at their usual pace, never faster.
-- **Before the worm strikes, make room:** take the surroundings down by about 8 dB while `worm_strike` starts, and bring them back over 6 s.
+- **When the worm strikes, make room:** the surroundings go down by 8 dB and come back over 6 s. At higher speeds the sound starts further in, so that the blow still falls as the body breaks through.
 - **Together with others** everyone hears only what is on their own screen.
+
+What came out differently from the tables below:
+
+- `lander` plays once, when a new city begins. On screen the landers only ever stand on their pad.
+- `wind_open`, `wind_night`, `camp`, `crowd` and `city_night` play 3 to 10 dB below "Start at", and `market`, `industry` and the wells fade sooner: at full strength they were as loud as a worm striking.
+- `note` plays only for a message that has no sound of its own, and never for the tips that stay on screen.
+- `convoy` and `worm_ride` can also be heard on the planet, close to a convoy.
 
 ## Which sound where
 
-Names and lines are those of `deep-desert-stage-4`. "Start at" is a first guess in dB for the player's volume; the files are already roughly balanced against each other.
+Names and lines are those of `deep-desert-stage-4`. "Start at" is the loudness in dB, as it stands in `LIST`; the files are already roughly balanced against each other.
 
 ### The air
 

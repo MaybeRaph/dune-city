@@ -1,7 +1,7 @@
 class_name Ui extends CanvasLayer
 ## The look every panel shares, after the films' interiors: dark carved stone (Slab), niches lit from inside (Niche), wide thin capitals, one accent (spice orange).
 const SAND := Color(0.93, 0.87, 0.78); const DIM := Color(0.93, 0.87, 0.78, 0.68); const SPICE := Color(0.94, 0.62, 0.30); const RED := Color(0.96, 0.30, 0.14); const NIGHT := Color(0.055, 0.045, 0.038, 0.86); const GLOW := Color(1.0, 0.95, 0.86)
-const ICONS := ["street", "avenue", "homes", "industry", "trade", "airwell", "greatwell", "cistern", "spiceworks", "scout", "harvest", "thumper", "watchtower", "shiphall", "citadel", "clear", "money", "people", "house", "work", "water", "store", "worm", "pause", "play", "fast", "fastest", "day", "look", "back", "still", "ship", "hearth", "veil", "burrow", "rockhall", "dewsnare", "stillhouse", "deepcistern", "crafthall", "shadenet", "noise", "shelter", "storm", "walk", "cellar", "gather", "spice", "wreck", "hollow"] # as in art/icons.py
+const ICONS := ["street", "avenue", "homes", "industry", "trade", "airwell", "greatwell", "cistern", "spiceworks", "scout", "harvest", "thumper", "watchtower", "shiphall", "citadel", "clear", "money", "people", "house", "work", "water", "store", "worm", "pause", "play", "fast", "fastest", "day", "look", "back", "still", "ship", "hearth", "veil", "burrow", "rockhall", "dewsnare", "stillhouse", "deepcistern", "crafthall", "shadenet", "noise", "shelter", "storm", "walk", "cellar", "gather", "spice", "wreck", "hollow", "convoy", "tooth", "suit", "folk", "weavehall", "ride", "tenthall"] # as in art/icons.py
 var k := 1.0 # size on this screen, 1 at 1080 lines
 static var grow := 1.0 # the player's Interface size
 static var seen := {}
@@ -32,7 +32,14 @@ func _dress(b: Button, on: bool, pad := Vector2(14, 7), plain := false) -> void:
 	for c in ["font_color", "icon_normal_color"]: b.add_theme_color_override(c, col)
 	for c in ["font_hover_color", "font_pressed_color", "icon_hover_color", "icon_pressed_color"]: b.add_theme_color_override(c, GLOW)
 func _button(t: String, size: float, act: Callable) -> Button:
-	var b := Button.new(); b.text = t; b.focus_mode = Control.FOCUS_NONE; b.add_theme_font_override("font", _font(500, 0)); b.add_theme_font_size_override("font_size", roundi(size * k)); b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND; b.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS; b.pressed.connect(act); return b
+	var b := Button.new(); b.text = t; b.focus_mode = Control.FOCUS_NONE; b.add_theme_font_override("font", _font(500, 0)); b.add_theme_font_size_override("font_size", roundi(size * k)); b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND; b.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS; b.pressed.connect(act); b.pressed.connect(Sound.ui.bind("click")); b.mouse_entered.connect(func() -> void: if not b.disabled: Sound.ui("hover")); return b
+## Turns a button into a choice that stays: a small square cut into it before the words, lit and ticked while it is on.
+func _tick(b: Button, on: bool) -> void:
+	var kk := k; var wide := {}; for n in ["normal", "hover", "pressed", "disabled"]: wide[b.get_theme_stylebox(n)] = 1 # some of them are the same one
+	for q in wide: q.content_margin_left += 25 * k
+	b.draw.connect(func() -> void:
+		var w := roundf(16 * kk); var o := Vector2(13 * kk, (b.size.y - w) / 2).round(); var lip := maxf(1, roundf(1.4 * kk)); b.draw_rect(Rect2(o, Vector2(w, w)), Color(0.012, 0.008, 0.006, 0.80)); b.draw_rect(Rect2(o + Vector2(0, w), Vector2(w, lip)), Color(SAND, 0.45)); b.draw_rect(Rect2(o + Vector2(w, 0), Vector2(lip, w + lip)), Color(SAND, 0.25))
+		if on: b.draw_rect(Rect2(o, Vector2(w, w)).grow(-2 * kk), Color(SPICE, 0.45)); b.draw_polyline(PackedVector2Array([o + Vector2(0.20, 0.52) * w, o + Vector2(0.42, 0.76) * w, o + Vector2(0.84, 0.20) * w]), GLOW, maxf(1.5, 2.4 * kk), true))
 ## A row of deep slots, the films' signature detail, as a divider.
 func _slots(tall := 9.0, faint := 1.0) -> Control:
 	var c := Control.new(); c.custom_minimum_size.y = tall * k; c.mouse_filter = Control.MOUSE_FILTER_IGNORE; var kk := k
@@ -57,6 +64,6 @@ func _slide(wide: float, steps: int, at: int, set_: Callable) -> Control:
 		c.draw_colored_polygon(PackedVector2Array([Vector2(x - 5 * kk, y - 12 * kk), Vector2(x + 5 * kk, y - 12 * kk), Vector2(x + 8 * kk, y + 12 * kk), Vector2(x - 8 * kk, y + 12 * kk)]), SPICE); c.draw_rect(Rect2(x - 5 * kk, y - 12 * kk, 10 * kk, maxf(1, 1.6 * kk)), GLOW))
 	c.gui_input.connect(func(e: InputEvent) -> void:
 		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT or e is InputEventMouseMotion and e.button_mask & MOUSE_BUTTON_MASK_LEFT:
-			var i := clampi(roundi((e.position.x - m) / (c.size.x - 2 * m) * (steps - 1)), 0, steps - 1); if i != c.get_meta("at"): c.set_meta("at", i); c.queue_redraw(); set_.call(i))
+			var i := clampi(roundi((e.position.x - m) / (c.size.x - 2 * m) * (steps - 1)), 0, steps - 1); if i != c.get_meta("at"): c.set_meta("at", i); c.queue_redraw(); set_.call(i); Sound.ui("click"))
 	return c
 func _gap(box: Container, px: float) -> void: box.add_theme_constant_override("separation", roundi(px * k))

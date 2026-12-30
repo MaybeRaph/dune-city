@@ -2,7 +2,7 @@ class_name Link extends RefCounted
 ## The line between the players of a shared world. One hosts; the others connect to the host and hear about each other through it. Small dictionaries go back and
 ## forth over UDP (ENet). Nothing runs on a server and no account is needed. The host trusts a guest only about that guest's own city.
 const PORT := 24545; const SHOUT := 24546     # the game, and the call that lets others on the same network find it
-const PROTO := 4                              # goes up whenever two versions can no longer play together
+const PROTO := 7                              # goes up whenever two versions can no longer play together
 static func version() -> String: return ProjectSettings.get_setting("application/config/version", "")
 const LIVE := 0.2; const SUM := 1.0; const FULL := 25.0 # seconds between: commands while someone visits, a city's numbers, a whole city
 const BIGGEST := 6 << 20
@@ -210,6 +210,7 @@ func _asked(p: int, m: Dictionary) -> void:
 		"found": # {from, to}
 			m.who = p; if r.rules.order(m) == 0: to_player(p, {do = "nofound", from = m.get("from", -1)})
 			else: r.tell("%s has sent people into the deep desert." % r.player(p))
+		"convoy", "answer", "turn": m.who = p; r.rules.order(m) # {id, ...}: people hauling goods between their refuge and their city
 		"fly", "again":
 			m.who = p; if m.get("load", {}) is Dictionary and r.rules.order(m) > 0: return
 			if m.do == "fly" and m.get("ship") is int: to_player(p, {do = "stay", ship = m.ship}); to_player(p, {do = "world", rules = r.rules.save()})
