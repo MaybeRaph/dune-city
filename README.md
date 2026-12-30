@@ -4,7 +4,7 @@ Dune-inspired city builder with a 4X layer, made in Godot 4.7. You start with a 
 
 **Version 0.9.0.** Alone or with up to three friends on one planet, from a bare camp to a capital: roads and districts, water and people, spice and the worm, six milestones, a globe to zoom out to, freighters with real cargo, co-op, and a first refuge in the deep desert for whoever has built the Citadel. Still to come before 1.0: sound, a real name, rival houses, and balancing from play.
 
-The look, the reasons for it and the measured frame times are in [docs/art-direction.md](docs/art-direction.md). Game rules and the co-op plan (1 to 4 players) are in [docs/game-design.md](docs/game-design.md).
+The look, the reasons for it and the measured frame times are in [docs/art-direction.md](docs/art-direction.md). Game rules and the co-op plan (1 to 4 players) are in [docs/game-design.md](docs/game-design.md). The sounds are made but not played yet: [docs/sounds.md](docs/sounds.md) says where each one belongs and how to build them in.
 
 ## Run it
 

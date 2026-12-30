@@ -4,3 +4,6 @@ art/tmp/
 __pycache__/
 *.save
 *.log
+art/sounds/raw/
+art/sounds/out/
+art/sounds/listen.html
