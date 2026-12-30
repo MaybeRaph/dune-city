@@ -29,7 +29,7 @@ const DEN := [
 	["crafthall", "Craft hall", KEY_I, "Click near the refuge. Ten people make 45 supplies a day here. It is the loudest thing you can build, so keep it off the red sand."],
 	["cellar", "Cellar", KEY_P, "Click near the refuge. Room for 400 more supplies and 150 spice, in jars under the sand."],
 	["weavehall", "Weaving hall", KEY_Y, "Click near the refuge. Eight people weave three dew suits a day here, each out of %d supplies and one spice. Whoever wears one needs half the water." % Refuge.FEEDS],
-	["shadenet", "Shade net", KEY_N, "Click near the refuge. Halves the noise of everything within the ring, and keeps tents standing in a storm."],
+	["shadenet", "Shade net", KEY_N, "Click near the refuge. Takes away most of the noise within the ring, and keeps tents standing in a storm."],
 	["convoy", "Convoy", KEY_U, "Send people to your city with spice, and have them bring home what you need."],
 	["gather", "Send a party", KEY_O, "Click one of the marked places. Six people walk there and bring back what they can carry. On open sand the worm can come for them."],
 	["clear", "Clear", KEY_X, "Drag to take things down. Half of their supplies come back. The hearth stays."]]
@@ -338,7 +338,7 @@ func _nearest_to(m: Vector2, all: Array, wide: float) -> int:
 	return best
 func _about_den(h: Dictionary) -> String:
 	var s := den; var p: Dictionary = Refuge.PIECES[h.piece]; var head: String = Refuge.called(h.piece) + ". "; var loud := s._heard(h); var tail := "  The worm can reach it." if s._reached(h) >= 0 else "  The rock keeps the worm away."
-	if loud > 0.0: tail = "  Noise %.1f%s.%s" % [loud, ", dulled by a shade net" if s._calm(Rect2i(h.x, h.z, h.w, h.d)) < 1.0 else "", tail]
+	if loud > 0.0: tail = "  Noise %.1f%s.%s" % [loud, ", dulled by %s" % ("rock and a shade net" if s._reached(h) < 0 else "a shade net") if s._calm(Rect2i(h.x, h.z, h.w, h.d)) < 1.0 else ", dulled by the rock" if s._reached(h) < 0 else "", tail]
 	match h.piece:
 		"hearth": return "The hearth. It keeps %d water, %d supplies and %d spice, and shelters %d people in a storm.%s" % [p.store, p.room, p.jars, p.shelter, _shares()]
 		"cellar": return head + "Room for %d supplies and %d spice.%s%s" % [p.room, p.jars, _shares(), tail]
@@ -347,7 +347,7 @@ func _about_den(h: Dictionary) -> String:
 		"deepcistern": return head + "Keeps %d water." % p.store
 		"crafthall": return head + "Makes %d supplies a day, %d%% staffed.%s" % [roundi(p.makes * s.staff * s.gift.work), roundi(s.staff * 100), " " + Folk.can_forge(s) if s.taught >= 3 and s.teeth and Folk.can_forge(s) != "" else ""] + tail
 		"weavehall": return head + ("The looms rest: %s." % {spice = "there is too little spice in store", supplies = "the supplies are needed to live on", room = "there are suits enough for everyone and for trade"}[s.loom] if s.loom != "" else "Weaves %.1f dew suits a day, %d%% staffed." % [p.weaves * s.staff * s.gift.work, roundi(s.staff * 100)]) + tail
-		"shadenet": return head + "Halves the noise of everything close by."
+		"shadenet": return head + "Takes away most of the noise close by."
 	return head + "%d people, beds for %d. %s" % [h.people, h.homes, "Shelter for %d." % p.shelter if p.shelter else "No shelter in a storm."] + (tail if h.piece != "veil" else "")
 ## What a building is and how it is doing, in a line.
 func about(id: int) -> String:
@@ -481,7 +481,7 @@ func _preview() -> void:
 	else: _show([area(a, c)], HUES[tool]); if tool != "clear": tip.text = BEYOND if not den and not main.sim.inside(c.x, c.y) else tools().filter(func(t): return t[0] == tool)[0][3]
 const BEYOND := "Beyond the city's land, which ends at the bright line. It grows with every milestone."
 func _verdict_den() -> String:
-	var p: Dictionary = Refuge.PIECES[tool]; var here := "  The worm can reach this spot." if spot.sand else "  Out of the worm's reach."
+	var p: Dictionary = Refuge.PIECES[tool]; var here := "  The worm can reach this spot." if spot.sand else "  Out of the worm's reach, and the rock holds the noise."
 	match spot.why:
 		"land": return "Too far out. People have to stay near the rock."
 		"far": return "Too far from the rest of the refuge."
@@ -494,8 +494,8 @@ func _verdict_den() -> String:
 	match tool:
 		"hearth": return "Light the hearth here?" + here
 		"dewsnare": return "Would catch %d water a day here." % roundi(p.water * spot.open * den.gift.air) + here
-		"crafthall", "stillhouse": return "Room for it here.%s%s" % [" A shade net halves its noise." if spot.calm < 1.0 else "", here]
-		"shadenet": return "Halves the noise of everything within the ring."
+		"crafthall", "stillhouse": return "Room for it here.%s%s" % [" A shade net takes away most of its noise." if spot.calm < 1.0 else "", here]
+		"shadenet": return "Takes away most of the noise within the ring."
 		"weavehall": return "Room for it here. It needs %d people, supplies and spice.%s" % [p.jobs, here]
 	return "Room for it here." + here
 ## What the player learns before placing a water work here.

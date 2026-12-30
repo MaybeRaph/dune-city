@@ -65,7 +65,7 @@ func _init() -> void:
 	var had := c.houses.size(); var seen := false; for i in 2400: c.step(); seen = seen or c.sands.worm.get("state", "") == "strike"
 	ok("working on costs dearly (%d pieces, %d people left)" % [c.houses.size(), c.people], seen and c.houses.size() < had and c.sands.worm.is_empty()); print("REFUGE said: ", c.cry.map(func(q): return q.text))
 	# rock keeps it out
-	s = start(lands[2], 6); put(s, "hearth", 1); s.money = 3000.0; s.storm_at = 1 << 40; fill(s, 8); for i in 3: put(s, "crafthall", 1)
+	s = start(lands[2], 6); s.gift.quiet = 0.3; put(s, "hearth", 1); s.money = 3000.0; s.storm_at = 1 << 40; fill(s, 8); for i in 3: put(s, "crafthall", 1)
 	for i in 4: put(s, "dewsnare", 1)
 	s.stir = 0.99; had = s.houses.size(); d = 0; while s.circling == 0 and d < 60: go(s, 0.1); d += 1
 	ok("where rock keeps it out it only circles, and work stops", s.circling > 0 and s.target == 0 and s.houses.size() == had); go(s, 1.0); ok("until it goes", s.circling == 0 and s.sands.worm.is_empty() and s.staff > 0.0)

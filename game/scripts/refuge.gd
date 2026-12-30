@@ -35,7 +35,9 @@ const BARE := 0.55               # share of the people without shelter that a da
 const STAY := 6                  # so many never leave, whatever is missing: a refuge can always be saved
 const EATS := 0.12               # supplies one person uses a day
 const HUM := 0.02                # noise a day from one person
-const DULL := 0.5                # noise left under a shade net
+const DULL := 0.2                # noise left under a shade net
+const WALLED := 0.3              # and noise that gets out where rock keeps the worm away
+const LYING := 0.6               # water people need who lie still
 const BEARS := 11.0              # noise the sand here bears for ever
 const PACE := 3.4                # metres a step for a worm
 const LOSES := 130               # quiet steps until it loses the trail
@@ -232,7 +234,7 @@ func _nearest(r: Rect2i) -> int:
 	var best := 999
 	for h in houses.values(): best = mini(best, maxi(maxi(h.x - r.end.x, r.position.x - h.x - h.w), maxi(h.z - r.end.y, r.position.y - h.z - h.d)))
 	return best
-## How much of its noise gets out: half under a shade net.
+## How much of its noise a shade net lets out.
 func _calm(r: Rect2i, me := 0) -> float:
 	for h in houses.values(): if h.piece == "shadenet" and h.id != me and maxi(maxi(h.x - r.end.x, r.position.x - h.x - h.w), maxi(h.z - r.end.y, r.position.y - h.z - h.d)) <= PIECES.shadenet.calm: return DULL
 	return 1.0
@@ -510,9 +512,15 @@ func _lost_prey(why: String) -> void:
 ## Noise a day, as things are now, and which piece makes most of it among those the worm can reach.
 func _count_noise() -> void:
 	loud = 0.0; if hushed or not lit() or circling: return
-	for h in houses.values(): loud += _heard(h)
-	loud += people * HUM
-func _heard(h: Dictionary) -> float: var n: float = PIECES[h.piece].noise; return n * staff * _calm(Rect2i(h.x, h.z, h.w, h.d)) if n else 0.0
+	var abed := 0
+	for h in houses.values():
+		loud += _heard(h); if h.people: abed += h.people; loud += h.people * HUM * _muffled(h)
+	loud += maxi(people - abed, 0) * HUM * _muffled(hearth())
+## How much of what is heard there gets out: rock all round holds most of it, and a shade net takes most of the rest.
+func _muffled(h: Dictionary) -> float: return _calm(Rect2i(h.x, h.z, h.w, h.d)) * (1.0 if _reached(h) >= 0 else WALLED)
+## Something loud that no net covers yet.
+func bare_noise() -> bool: return houses.values().any(func(h): return PIECES[h.piece].noise > 0.0 and _calm(Rect2i(h.x, h.z, h.w, h.d)) == 1.0)
+func _heard(h: Dictionary) -> float: var n: float = PIECES[h.piece].noise; return n * staff * _muffled(h) if n else 0.0
 func bears() -> float: return BEARS * gift.get("quiet", 1.0)
 func exposed() -> int: return maxi(people - away() - shelter, 0)
 func _pulse() -> void:
@@ -526,7 +534,7 @@ func _pulse() -> void:
 		if p.has("saves"): saved += p.saves
 		if p.has("makes"): craft += p.makes
 		if p.has("weaves"): weave += p.weaves
-	usual = caught * gift.air; made = 0.0 if hushed else usual * (0.4 if storm() else 1.0); var there := people - travelling(); var worn := minf(suits, there); used = maxf(there - minf((0.0 if hushed else saved) + worn, there) * 0.5, 0.0); suits = maxf(suits - worn * MOTHS * part, 0.0); _weave(weave * staff * gift.work * (ZEST if sharing else 1.0) * part); steady = craft * staff * gift.work * (ZEST if sharing else 1.0) - there * EATS
+	usual = caught * gift.air; made = 0.0 if hushed else usual * (0.4 if storm() else 1.0); var there := people - travelling(); var worn := minf(suits, there); used = maxf(there - minf((0.0 if hushed else saved) + worn, there) * 0.5, 0.0) * (LYING if hushed else 1.0); suits = maxf(suits - worn * MOTHS * part, 0.0); _weave(weave * staff * gift.work * (ZEST if sharing else 1.0) * part); steady = craft * staff * gift.work * (ZEST if sharing else 1.0) - there * EATS
 	money = maxf(money + steady * part, 0.0) if steady < 0.0 else maxf(money, minf(money + steady * part, room)); water = minf(water + (made - used) * part, holds); short = 0.0
 	if water <= 0.0: water = 0.0; short = clampf(1.0 - made / maxf(used, 1.0), 0.0, 1.0)
 	thirsty = thirsty + PULSE if short > 0.02 else maxi(thirsty - PULSE * 3, 0)
@@ -713,7 +721,7 @@ func news() -> Array:
 	if stage >= 1 and stock >= jars * 0.7 and can_convoy(Convoy.LEAST) == "": out.append([0, "haul", "The spice jars are filling up. A convoy could take spice to your city.", {tool = "convoy"}])
 	if hushed and w.is_empty(): out.append([1, "hush", "Everyone lies still. No water is caught and nothing is made.", {hush = false}])
 	elif stir > 0.55 and w.is_empty() and afoot() > 0.0 and loud <= bears(): out.append([1, "tremor", "The sand is stirring under your people out there. Let them step softly, or call them home.", {home = parties.filter(func(p): return tread(p) > 0.0)[0].id}])
-	elif stir > 0.55 and w.is_empty(): out.append([1, "tremor", "The sand is stirring. The refuge is too loud: put up shade nets, or hush it for a while.", {tool = "shadenet"}])
+	elif stir > 0.55 and w.is_empty(): out.append([1, "tremor", "The sand is stirring. The refuge is too loud: " + ("put a shade net over what works in the open." if bare_noise() else "build behind rock, or lie still for a while."), {tool = "shadenet"} if bare_noise() else {hush = true}])
 	if not hushed and jobs > people * 6 / 10 + 2: out.append([1, "hands", "There aren't enough people for all the work, so everything runs slower."])
 	if money < 40.0 and not built_any("crafthall"): out.append([1, "craft", "Supplies are nearly gone. A craft hall makes more.", {tool = "crafthall"}])
 	elif money <= 0.0 and steady < 0.0: out.append([1, "bare", "There are no supplies left, and people are leaving. A craft hall makes more.", {tool = "crafthall"}])
