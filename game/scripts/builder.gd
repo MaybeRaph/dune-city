@@ -29,6 +29,7 @@ const DEN := [
 	["crafthall", "Craft hall", KEY_I, "Click near the refuge. Ten people make 45 supplies a day here. It is the loudest thing you can build, so keep it off the red sand."],
 	["cellar", "Cellar", KEY_P, "Click near the refuge. Room for 400 more supplies and 150 spice, in jars under the sand."],
 	["weavehall", "Weaving hall", KEY_Y, "Click near the refuge. Eight people weave three dew suits a day here, each out of %d supplies and one spice. Whoever wears one needs half the water." % Refuge.FEEDS],
+	["tenthall", "Tent hall", KEY_K, "Click near the refuge. Six people sew sand tents here. Every party and convoy that sets out takes them along, and lies out a storm under the sand, with a tube up to the air."],
 	["shadenet", "Shade net", KEY_N, "Click near the refuge. Takes away most of the noise within the ring, and keeps tents standing in a storm."],
 	["convoy", "Convoy", KEY_U, "Send people to your city with spice, and have them bring home what you need."],
 	["gather", "Send a party", KEY_O, "Click one of the marked places. Six people walk there and bring back what they can carry. On open sand the worm can come for them."],
@@ -41,7 +42,7 @@ const PLACED := ["airwell", "greatwell", "cistern", "spiceworks", "watchtower", 
 const ORDERS := ["wait for you", "work near the rock", "work every field"]
 const STAGES := {Sim.HOUSING: ["Tents", "Stone house", "Large house", "Grand block"], Sim.INDUSTRY: ["Shed", "Workshop", "Great workshop"], Sim.TRADE: ["Stall", "Market hall", "Great market"]}
 const NOWHERE := Vector2(-1e6, -1e6)
-const HUES := {watchtower = SAND, shiphall = SPICE, citadel = SAND, dewsnare = Color(0.62, 0.86, 0.90), deepcistern = Color(0.62, 0.86, 0.90), stillhouse = Color(0.62, 0.86, 0.90), weavehall = Color(0.62, 0.86, 0.90), cellar = SPICE, spiceworks = SPICE, harvest = SPICE, scout = SPICE, thumper = SPICE, airwell = Color(0.62, 0.86, 0.90), greatwell = Color(0.62, 0.86, 0.90), cistern = Color(0.62, 0.86, 0.90), homes = Color(0.35, 0.72, 0.78), industry = Color(0.80, 0.30, 0.14), trade = Color(1.0, 0.68, 0.22), street = Color(0.95, 0.90, 0.80), avenue = Color(0.95, 0.90, 0.80), clear = Color(0.85, 0.12, 0.05)}
+const HUES := {watchtower = SAND, shiphall = SPICE, citadel = SAND, dewsnare = Color(0.62, 0.86, 0.90), deepcistern = Color(0.62, 0.86, 0.90), stillhouse = Color(0.62, 0.86, 0.90), weavehall = Color(0.62, 0.86, 0.90), tenthall = SAND, cellar = SPICE, spiceworks = SPICE, harvest = SPICE, scout = SPICE, thumper = SPICE, airwell = Color(0.62, 0.86, 0.90), greatwell = Color(0.62, 0.86, 0.90), cistern = Color(0.62, 0.86, 0.90), homes = Color(0.35, 0.72, 0.78), industry = Color(0.80, 0.30, 0.14), trade = Color(1.0, 0.68, 0.22), street = Color(0.95, 0.90, 0.80), avenue = Color(0.95, 0.90, 0.80), clear = Color(0.85, 0.12, 0.05)}
 var main: Node; var me := 0 # which player this is
 var miles: Milestones; var tight := 1.0; var shown := -1; var city: Sim # the stage the toolbar was built for, and in which city
 var tool := ""; var from := Vector2i(-1, -1); var cells := {}; var clocks: Array[Button] = []; var tip: Label; var day: Label; var dock: Control; var facts := {}; var bars := {}; var store: ColorRect; var notes: VBoxContainer; var said := ""; var due := 0.0; var chosen := 0; var pressed := Vector2(-1, -1); var spot := {}; var spot_at := Vector3i(-1, 0, 0); var acts: HBoxContainer; var acts_now := ""; var said_labels: Array[Label] = []; var chosen_rig := 0; var chosen_field := 0; var marks: Marks; var threat: ColorRect; var lintel: Slab; var aim := Vector3.INF; var drawing := 0; var route_end := Vector2.ZERO # the rig whose route is being drawn, and where that has got to
@@ -74,7 +75,7 @@ func _build(slim := 1.0, close := false) -> void: # close: narrower cells, the f
 		if ZONES.has(t[0]): var h := MarginContainer.new(); h.add_theme_constant_override("margin_left", roundi(10 * k)); h.add_theme_constant_override("margin_right", roundi(10 * k)); h.mouse_filter = Control.MOUSE_FILTER_IGNORE; v.add_child(h); bars[t[0]] = _track(h, 0.0, 3, HUES[t[0]])
 	if den and den.lit() and not guest: # everyone lies still: a switch, not a tool
 		_rule(row); hush_ = _button("Lie still", 13, hush); hush_.icon = icon("still"); hush_.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER; hush_.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP; hush_.add_theme_constant_override("icon_max_width", roundi(38 * k)); hush_.add_theme_constant_override("h_separation", roundi(1 * k)); hush_.custom_minimum_size.x = 84 * k; row.add_child(hush_)
-		hush_.mouse_entered.connect(func() -> void: tip.text = "Everyone lies still until you say otherwise: no noise, but no water and no work either.  (L)"; _tips(true)); hush_.mouse_exited.connect(_paint)
+		hush_.mouse_entered.connect(func() -> void: tip.text = "Everyone lies still until you say otherwise: no noise and no work, and the dew snares catch only half.  (L)"; _tips(true)); hush_.mouse_exited.connect(_paint)
 	else: hush_ = null
 	k = full
 	var was := miles.how if miles else ""; miles = Milestones.new(self); add_child(miles); if was != "": miles.open(was)
@@ -301,10 +302,11 @@ func _shares() -> String: return "  With spice in their food people get a quarte
 ## A thing out in the land: what it is, how far, and what may come of it.
 func about_find(f: Dictionary) -> String:
 	var kind: Dictionary = Refuge.FINDS[f.kind]; var long := 0.0; var at := Vector2(f.x, f.z); for w in den.trail(at): long += at.distance_to(w); at = w
-	var can: float = minf(kind.each * Refuge.CREW, f.left); var days: float = long / Refuge.WALK * (2.0 + Refuge.LADEN * 0.5) / Sim.DAY + can / (kind.fast * Refuge.CREW); var why := den.can_gather(f.id)
+	var can: float = minf(kind.each * Refuge.CREW, f.left); var days: float = long / Refuge.WALK * (2.0 + Refuge.LADEN * 0.5) / Sim.DAY + can / (kind.fast * Refuge.CREW); var why := den.can_gather(f.id); if why == "" and den.storm_at - den.tick < days * Sim.DAY: why = "A storm comes before they are back%s." % (", but they carry sand tents" if den.tented() else ", and nothing out there shelters them")
 	if f.kind == "lost": return "Someone lies in the sand, hurt and alone. A party could be back with them in about %s. %s%s" % [Sim.spell(roundi(days * Sim.DAY)), "It is open sand, where the worm can come.", "" if why == "" or guest else "  " + why]
 	return "%s, about %d %s. A party brings back %d and is gone for about %s. %s%s" % [{spice = "Spice in the sand", wreck = "A wreck", hollow = "A dew hollow", teeth = "Old teeth of a worm"}[f.kind], roundi(f.left), {spice = "of it", wreck = "supplies", hollow = "water", teeth = "of them"}[f.kind], roundi(can), Sim.spell(roundi(days * Sim.DAY)), "It lies on open sand, where the worm can come." if den.on_sand(f) else "The rock keeps the worm away.", "" if why == "" or guest else "  " + why]
 func about_party(p: Dictionary) -> String:
+	if den.under(p): return "%d people. They lie under the sand in their tents, with a tube up to the air, until the storm is over." % p.n
 	if p.state == Refuge.CALL: return "%d riders. They wait beside their thumper for the worm." % p.n
 	if p.state == Refuge.ALOFT: return "%d riders on the back of a worm, bound for %s." % [p.n, main.realm.rules.cities[main.realm.home()].name]
 	if p.kind == "gift": return "%d people. %s%s.%s" % [p.n, "Lying still" if den.hushed else "On the way to the door of the desert people" if p.state == Refuge.OUT else "On the way home", {water = ", with %d water" % roundi(p.load), trade = ", with %d water to trade" % roundi(p.load), teeth = ", with %d worm teeth" % roundi(p.load), suits = ", with %d dew suits" % roundi(p.load)}[p.what] if p.load >= 1.0 else "", "  The worm can hear them." if den.tread(p) > 0.0 else "  The worm can't hear them."]
@@ -342,11 +344,12 @@ func _about_den(h: Dictionary) -> String:
 	match h.piece:
 		"hearth": return "The hearth. It keeps %d water, %d supplies and %d spice, and shelters %d people in a storm.%s" % [p.store, p.room, p.jars, p.shelter, _shares()]
 		"cellar": return head + "Room for %d supplies and %d spice.%s%s" % [p.room, p.jars, _shares(), tail]
-		"dewsnare": return head + "Catches %d water a day here." % roundi(p.water * h.open * s.gift.air * (0.0 if s.hushed else 1.0)) + tail
+		"dewsnare": return head + "Catches %d water a day here." % roundi(p.water * h.open * s.gift.air * (Refuge.SETTLES if s.hushed else 1.0)) + tail
 		"stillhouse": return head + "Halves what up to %d people need." % p.saves + tail
 		"deepcistern": return head + "Keeps %d water." % p.store
 		"crafthall": return head + "Makes %d supplies a day, %d%% staffed.%s" % [roundi(p.makes * s.staff * s.gift.work), roundi(s.staff * 100), " " + Folk.can_forge(s) if s.taught >= 3 and s.teeth and Folk.can_forge(s) != "" else ""] + tail
 		"weavehall": return head + ("The looms rest: %s." % {spice = "there is too little spice in store", supplies = "the supplies are needed to live on", room = "there are suits enough for everyone and for trade"}[s.loom] if s.loom != "" else "Weaves %.1f dew suits a day, %d%% staffed." % [p.weaves * s.staff * s.gift.work, roundi(s.staff * 100)]) + tail
+		"tenthall": return head + "Whoever sets out from here takes sand tents along, and lies out a storm under the sand." + tail
 		"shadenet": return head + "Takes away most of the noise close by."
 	return head + "%d people, beds for %d. %s" % [h.people, h.homes, "Shelter for %d." % p.shelter if p.shelter else "No shelter in a storm."] + (tail if h.piece != "veil" else "")
 ## What a building is and how it is doing, in a line.
@@ -495,6 +498,7 @@ func _verdict_den() -> String:
 		"hearth": return "Light the hearth here?" + here
 		"dewsnare": return "Would catch %d water a day here." % roundi(p.water * spot.open * den.gift.air) + here
 		"crafthall", "stillhouse": return "Room for it here.%s%s" % [" A shade net takes away most of its noise." if spot.calm < 1.0 else "", here]
+		"tenthall": return "Room for it here. It needs %d people.%s" % [p.jobs, here]
 		"shadenet": return "Takes away most of the noise within the ring."
 		"weavehall": return "Room for it here. It needs %d people, supplies and spice.%s" % [p.jobs, here]
 	return "Room for it here." + here

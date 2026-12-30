@@ -34,7 +34,7 @@ Then:
 | 1 to 9 | Go to that harvester |
 | Click the sand, or drag from a harvester | Steer the chosen harvester. Shift + click adds to its route |
 | L | Lie still, or start again (the chosen harvester, or the hunted one) |
-| U Y 0 | Place a watch tower, a ship hall, the Citadel (each opens with a later milestone). In a refuge, U plans a convoy to the city and Y places a weaving hall |
+| U Y 0 | Place a watch tower, a ship hall, the Citadel (each opens with a later milestone). In a refuge, U plans a convoy to the city and Y places a weaving hall, K tent hall |
 | M | Milestones: what the next stage takes and brings |
 | Z | Call every harvester back, the hunted one first |
 | J | Look at the trouble the game is warning about |
@@ -84,7 +84,7 @@ Start menu, Play together. One player opens a world, the others join from their 
 | `art/godot.sh -- bench=title game=empty res=1600x900 rank=0 save=copy.save` | Works the start menu with real clicks and keys. It writes to the save it is given, so always pass a copy |
 | `art/godot.sh -- bench=refuge game=empty res=1600x900 save=copy.save out=DIR land=d1` | Founds a refuge and plays it, with pictures. `land=d1..d4` chooses the place. `gather` stops after sending parties out. The rules alone are in `tests/refuge.gd` and `tests/gather.gd`, part of `art/rules.sh` |
 | `art/godot.sh -- bench=convoy game=empty res=1600x900 save=copy.save out=DIR land=d1` | Sends a convoy from a refuge to the city and home again, through a worm, a storm and a find, with pictures. The rules alone are in `tests/convoy.gd` |
-| `art/godot.sh -- bench=folk game=empty res=1600x900 save=copy.save out=DIR land=d1 part=visits` | The desert people: their door, a visit and its answers, dew suits, worm teeth. `part=ride` sends a convoy on the back of a worm. With pictures. The rules alone are in `tests/folk.gd` |
+| `art/godot.sh -- bench=folk game=empty res=1600x900 save=copy.save out=DIR land=d1 part=visits` | The desert people: their door, a visit and its answers, dew suits, worm teeth. `part=ride` sends a convoy on the back of a worm, `part=tents` lies out a storm under the sand. With pictures. The rules alone are in `tests/folk.gd` |
 | `Godot --headless --path game --script res://tests/friends.gd` | How fast the desert people come to trust three kinds of player. Use it when changing `folk.gd` |
 | `art/godot.sh -- bench=ui game=1 ticks=5200` | What the interface costs at 4K |
 | `art/godot.sh -- bench=play game=empty res=1280x720` | Uses the toolbar with real key and mouse events |

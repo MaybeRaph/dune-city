@@ -50,7 +50,7 @@ func _afoot(s: Refuge) -> void:
 		if mine and p.path.size():
 			var line := PackedVector2Array([on_screen(on.x, on.z, 1.0)]); for w in p.path: line.append(on_screen(w.x, w.y, 1.0))
 			if not Array(line).any(func(q): return q.x < -1e5): draw_polyline(line, Color(Ui.SPICE, 0.8), 2.0 * maxf(k, 1.0), true)
-		var at := top - Vector2(0, 30 * k); _tag(at, ["%d%s" % [p.n, "  waiting" if p.state == Refuge.CALL or p.state == Refuge.AT_IT and s.full(p) else "  softly" if p.soft and p.state != Refuge.AT_IT else ""]], col); var wide := 40.0 * k; var low := at + Vector2(-wide / 2, 31 * k)
+		var at := top - Vector2(0, 30 * k); _tag(at, ["%d%s" % [p.n, "  under the sand" if s.under(p) else "  waiting" if p.state == Refuge.CALL or p.state == Refuge.AT_IT and s.full(p) else "  softly" if p.soft and p.state != Refuge.AT_IT else ""]], col); var wide := 40.0 * k; var low := at + Vector2(-wide / 2, 31 * k)
 		draw_rect(Rect2(low, Vector2(wide, 3 * k)), Color(Ui.NIGHT, 0.8)); draw_rect(Rect2(low, Vector2(wide * p.load / maxf(s.bears_away(p), 1.0), 3 * k)), Ui.SPICE)
 func _draw() -> void:
 	if font == null: font = bar._font(500, 0)

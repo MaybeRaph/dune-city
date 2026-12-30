@@ -984,6 +984,24 @@ def weavehall(m,r,w,d):
                 L=q.uniform(1.3,1.9); m.tone=q.random(); a,b=p-e,p+e; k=Vector((q.uniform(-.06,.06),q.uniform(-.10,.10),-min(L,p.z-.25))); a.z=b.z=p.z-.02; m.quad(a+k,b+k,b,a,edge=False); m.quad(b+k,a+k,a,b,.25,edge=False)
         m.mat=1.
     m.tone=.5; m.mat=1.; kitbags(m,r,c0+.6,c1-.6,-5.6,-3.4,9); kitbags(m,r,-5.0,-3.2,-7.8,-7.5,3); m.mat=.75; m.drum(-9.3,-4.4,0,.42,1.5,9,.7); m.drum(-9.35,-3.3,0,.34,1.2,9,.7); m.mat=1.; m.roof=R
+def tenthall(m,r,w,d):
+    """Tent hall: a thick wall that leans back, with a deep bay cut into it where the cloth is sewn. In front one tent stands stretched out as it would lie under the
+    sand, a long low keel with its air tube, and a row of finished tubes leans against the wall."""
+    x,y=w/2,d/2; bank(m,-x,x,y*.15,y,1.8,1.1,.64); R=m.roof
+    m.tone=.5; F=m.block(-x*.94,x*.62,-y*.12,y*.86,0,6.4,(.10,.16,.34,.06),.4,.4,4,.46)
+    if m.lod<2: m.panel(F[0],.16,.74,0,.60,1.6,.05,2.6); m.slots(F[0],.18,.72,.74,.86,.7,.5)
+    m.band(F[0],.67,.16,.45,.06,.94)
+    m.tone=.54; G=m.block(x*.50,x*.96,-y*.02,y*.70,0,4.2,(.14,.14,.30,.10),.35,.35,4,.46)
+    if m.lod<2: m.panel(G[0],.34,.66,0,.62,1.,.06,2.4)
+    m.roof=R; X0,X1,Y=-x*.80,x*.34,-y*.60; hw=1.75; H=1.9; n=8 if not m.lod else 4 # the tent on show
+    def P(u,v):
+        s=2*v-1; k=(1-abs(2*u-1)**2.4)**.6; return Vector((X0+(X1-X0)*u,Y+hw*s*(.25+.75*k),.10+H*k*(1-abs(s)**1.7)*(.86+.14*math.cos(u*n*math.pi*2))))
+    sheet(m,P,n*2,4,.52)
+    m.mat=.75; m.tone=.24; T=P(.70,.5); m.drum(T.x,T.y,T.z-.3,.17,1.7,8,.86); m.drum(T.x,T.y,T.z+1.35,.27,.28,8,.8)
+    for u in(0.,1.): p=P(u,.5); pole(m,(p.x+(u-.5)*.6,p.y,0),(p.x+(u-.5)*1.3,p.y,.85),.09)
+    if not m.lod:
+        for i in range(5): X=x*.52+i*.56; pole(m,(X,-y*.22-.1*(i%2),0),(X+.10,-y*.04,2.5+.25*(i%3)),.085)
+    m.mat=1.; m.tone=.5; kitbags(m,r,x*.50,x*.90,-y*.80,-y*.46,7); kitbags(m,r,-x*.92,-x*.70,-y*.30,-y*.16,3); m.roof=R
 def hold(m,r,w,d):
     """Hold: where the desert people have lived since before anybody counted. It is cliff, not building: broken beds of rock with one tall cleft in them, and sand on top. Only
     from close by does the cleft turn out to be a door, a few cracks to be windows, and the smooth face beside it to be carved with long waves."""
@@ -1111,7 +1129,7 @@ KIT+=[("watchtower",watchtower,24,24,784),("shiphall",shiphall,56,48,785),("cita
 KIT+=[("hearth",hearth,28,28,800),("veil",veil,12,12,801),("burrow",burrow,16,16,802),("rockhall",rockhall,32,20,803),("dewsnare",dewsnare,8,8,804),("stillhouse",stillhouse,16,16,805),("deepcistern",deepcistern,16,16,806),("crafthall",crafthall,24,20,807),("shadenet",shadenet,16,16,808)]
 
 KIT+=[("cellar",cellar,20,16,809)]
-KIT+=[("weavehall",weavehall,20,16,810),("hold",hold,32,20,811)]
+KIT+=[("weavehall",weavehall,20,16,810),("hold",hold,32,20,811),("tenthall",tenthall,16,16,812)]
 bpy.ops.wm.read_factory_settings(use_empty=True)
 info=[];stamps=[];off=0;tot=0;gone=0
 for name,fn,w,d,seed in KIT:

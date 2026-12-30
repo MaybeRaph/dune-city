@@ -15,10 +15,11 @@ const PIECES := {
 	crafthall = {w = 6, d = 5, homes = 0, shelter = 0, jobs = 10, noise = 7.0, cost = 110, makes = 45.0},
 	shadenet = {w = 4, d = 4, homes = 0, shelter = 0, jobs = 0, noise = 0.0, cost = 25, calm = 7},
 	cellar = {w = 5, d = 4, homes = 0, shelter = 0, jobs = 0, noise = 0.0, cost = 70, room = 400.0, jars = 150.0},
-	weavehall = {w = 5, d = 4, homes = 0, shelter = 0, jobs = 8, noise = 1.5, cost = 130, weaves = 3.0}}
+	weavehall = {w = 5, d = 4, homes = 0, shelter = 0, jobs = 8, noise = 1.5, cost = 130, weaves = 3.0},
+	tenthall = {w = 4, d = 4, homes = 0, shelter = 0, jobs = 6, noise = 1.0, cost = 160}}
 ## The name of a piece at the start of a line.
 static func called(p: String) -> String: var t: String = CALLED[p]; return t[0].to_upper() + t.substr(1)
-const CALLED := {hearth = "hearth", veil = "veil tent", burrow = "burrow", rockhall = "rock hall", dewsnare = "dew snare", stillhouse = "still house", deepcistern = "deep cistern", crafthall = "craft hall", shadenet = "shade net", cellar = "cellar", weavehall = "weaving hall"}
+const CALLED := {hearth = "hearth", veil = "veil tent", burrow = "burrow", rockhall = "rock hall", dewsnare = "dew snare", stillhouse = "still house", deepcistern = "deep cistern", crafthall = "craft hall", shadenet = "shade net", cellar = "cellar", weavehall = "weaving hall", tenthall = "tent hall"}
 ## How a hiding place grows. Read in the same way as Stages.LIST.
 const STEPS := [
 	{name = "Hiding place", people = 0, piece = "", land = 560.0, opens = ["hearth", "veil", "burrow", "dewsnare", "deepcistern", "crafthall", "shadenet"], news = []},
@@ -38,6 +39,7 @@ const HUM := 0.02                # noise a day from one person
 const DULL := 0.2                # noise left under a shade net
 const WALLED := 0.3              # and noise that gets out where rock keeps the worm away
 const LYING := 0.6               # water people need who lie still
+const SETTLES := 0.5             # dew the snares catch by themselves meanwhile, with nobody to empty them
 const BEARS := 11.0              # noise the sand here bears for ever
 const PACE := 3.4                # metres a step for a worm
 const LOSES := 130               # quiet steps until it loses the trail
@@ -72,6 +74,8 @@ const FEEDS := 4.0               # supplies one dew suit takes, and one spice
 const SPARES := 25.0             # supplies the looms never touch
 const MOTHS := 0.015             # share of the suits people wear that wears out each day
 const PILE := 100                # suits a weaving hall makes beyond one for everybody
+const BURIED := 0.03             # share of what a storm takes in the open that it still takes from people in sand tents
+const DIGS := 40                 # steps before the storm when they start to dig themselves in
 const WRAPPED := 0.5             # how much less a storm takes of people in suits
 const SHED := 0.6                # chance that a worm leaves teeth where it struck
 const MOUNT := 70                # steps riders need to get up on a worm
@@ -120,7 +124,7 @@ var hooks := 0                   # sets of hooks
 func bare() -> Sim: var s := Refuge.new(PackedFloat32Array(), 0, 0.0); s.open_sand = open_sand; s.back = back; s.cliff = cliff; return s
 func steps() -> Array: return STEPS
 func pieces() -> Dictionary: return PIECES
-func opened(tool: String) -> bool: return tool in ["clear", "gather"] or tool == "weavehall" and taught >= 1 or lit() and tool == "convoy" and not abroad.is_empty() or range(stage + 1).any(func(i): return tool in STEPS[i].opens)
+func opened(tool: String) -> bool: return tool in ["clear", "gather"] or tool == "weavehall" and taught >= 1 or tool == "tenthall" and taught >= 2 or lit() and tool == "convoy" and not abroad.is_empty() or range(stage + 1).any(func(i): return tool in STEPS[i].opens)
 func _init(heights: PackedFloat32Array, hn: int, hsize: float) -> void:
 	super(heights, hn, hsize); sands.wake = 1.0; dry_at = 1 << 40; storm_at = 1 << 40; money = LOADED; water = PRICE.water
 	if hn: _survey(heights, hn, hsize)
@@ -315,7 +319,11 @@ func _gather(c: Dictionary) -> int:
 	var f := find(int(c.get("find", 0))); if f.is_empty() or can_gather(f.id) != "": return 0
 	var way := trail(Vector2(f.x, f.z)); if way.is_empty(): return 0
 	way.reverse(); way.append(Vector2(f.x, f.z)); var a := way[0]; way.remove_at(0); var id := next_id; next_id += 1
-	parties.append({id = id, who = c.get("who", 0), n = CREW, find = f.id, kind = f.kind, load = 0.0, x = a.x, z = a.y, dir = (way[0] - a).angle(), path = way, state = OUT, soft = false}); return id
+	parties.append({id = id, who = c.get("who", 0), n = CREW, find = f.id, kind = f.kind, load = 0.0, x = a.x, z = a.y, dir = (way[0] - a).angle(), path = way, state = OUT, soft = false, tent = tented()}); return id
+## Whether whoever sets out now takes sand tents along.
+func tented() -> bool: return built_any("tenthall")
+## They lie under the sand in their tents, with a tube up to the air, until the storm is over: no steps, no work, and nothing for a worm to hear.
+func under(p: Dictionary) -> bool: return p.get("tent", false) and p.state in [OUT, BACK, AT_IT] and tick >= storm_at - DIGS and tick < storm_at + storm_long and p.id != visit.get("id", 0)
 func most_convoys() -> int: return stage
 func convoys() -> int: return abroad.size() + parties.filter(func(p): return p.kind == "convoy" and p.state == OUT).size()
 ## Why no convoy of n people with this load can leave now, "" if it can. teeth_, cloth: worm teeth and dew suits for the city's buyers.
@@ -347,7 +355,7 @@ func _convoy(c: Dictionary) -> int:
 	_ways(); var ride := by == Convoy.RIDE; var to_ := calling if ride else gate; if to_ < 0: return 0
 	var way := trail(_mid(to_)); way.reverse(); way.append(_mid(to_)); var a := way[0]; way.remove_at(0); var id := next_id; next_id += 1; stock -= spice; money -= (drums + (Convoy.CALLS if ride else 0)) * Convoy.DRUM; teeth -= bones; suits -= cloth; var dressed := mini(int(suits), n); suits -= dressed; if ride: hooks -= 1
 	standing = {n = n, spice = spice, cloth = cloth, thumpers = drums, way = by, want = c.want.duplicate(), who = c.get("who", 0)} if c.get("again", false) and stage >= 2 else {} if c.has("again") else standing
-	parties.append({id = id, who = c.get("who", 0), n = n, find = 0, kind = "convoy", load = float(spice + bones + cloth), goods = {spice = spice, teeth = bones, cloth = cloth}, dressed = dressed, hooks = ride, thumpers = drums, guests = 0, way = by, want = c.want.duplicate(), x = a.x, z = a.y, dir = (way[0] - a).angle(), path = way, state = OUT, soft = false})
+	parties.append({id = id, who = c.get("who", 0), n = n, find = 0, kind = "convoy", load = float(spice + bones + cloth), goods = {spice = spice, teeth = bones, cloth = cloth}, dressed = dressed, hooks = ride, thumpers = drums, guests = 0, way = by, want = c.want.duplicate(), x = a.x, z = a.y, dir = (way[0] - a).angle(), path = way, state = OUT, soft = false, tent = tented()})
 	if bones: Folk.feel(self, bones * Folk.SOLD) # they see them leave
 	return id
 ## It has left this land. Whoever looks after the planet takes it from here.
@@ -355,7 +363,7 @@ func _off(p: Dictionary) -> void:
 	parties.erase(p); if prey == p.id: _lost_prey("Your convoy is out of its reach, and the worm turns away.")
 	var all := 0.0; for q in p.goods: all += p.goods[q]
 	var part: float = p.load / all if all > 0.0 else 0.0; var has_ := func(q: String) -> int: return roundi(p.goods.get(q, 0) * part)
-	abroad.append({id = p.id, n = p.n, spice = has_.call("spice"), teeth = has_.call("teeth"), cloth = has_.call("cloth"), dressed = mini(p.get("dressed", 0), p.n), hooks = p.get("hooks", false), led = Folk.level(self) >= 2, thumpers = p.get("thumpers", 0), way = p.way, want = p.want, wise = stage, seed = chance.randi() & 0x7fffffff})
+	abroad.append({id = p.id, n = p.n, spice = has_.call("spice"), teeth = has_.call("teeth"), cloth = has_.call("cloth"), dressed = mini(p.get("dressed", 0), p.n), hooks = p.get("hooks", false), led = Folk.level(self) >= 2, tent = p.get("tent", false), thumpers = p.get("thumpers", 0), way = p.way, want = p.want, wise = stage, seed = chance.randi() & 0x7fffffff})
 ## A convoy is back at the edge of this land, or word that nobody is left: {n, id, crew, guests, spice, supplies, water, dressed, hooks}. n: which delivery this is.
 func _arrive(c: Dictionary) -> int:
 	if c.n <= got: return 0
@@ -363,7 +371,7 @@ func _arrive(c: Dictionary) -> int:
 		if a.id != c.id: continue
 		abroad.erase(a); lose(mini(maxi(a.n - int(c.crew), 0), maxi(people - STAY, 0)))
 	if c.crew <= 0: return 1
-	_ways(); var goods := {spice = c.spice, supplies = c.supplies, water = c.water}; var p := {id = c.id, who = c.get("who", 0), n = int(c.crew), find = 0, kind = "convoy", load = float(c.spice + c.supplies + c.water), goods = goods, dressed = int(c.get("dressed", 0)), hooks = c.get("hooks", false), guests = int(c.guests), way = 0, want = {}, x = 0.0, z = 0.0, dir = 0.0, path = PackedVector2Array(), state = BACK, soft = false}
+	_ways(); var goods := {spice = c.spice, supplies = c.supplies, water = c.water}; var p := {id = c.id, who = c.get("who", 0), n = int(c.crew), find = 0, kind = "convoy", load = float(c.spice + c.supplies + c.water), goods = goods, dressed = int(c.get("dressed", 0)), hooks = c.get("hooks", false), guests = int(c.guests), way = 0, want = {}, x = 0.0, z = 0.0, dir = 0.0, path = PackedVector2Array(), state = BACK, soft = false, tent = tented()}
 	if gate >= 0: var g := _mid(gate); p.x = g.x; p.z = g.y; p.path = trail(g); if p.path.size(): p.dir = (p.path[0] - g).angle()
 	parties.append(p); return 1
 ## What a convoy brings goes into store, as far as there is room, and whoever came along looks for a bed.
@@ -420,7 +428,7 @@ func on_sand(p: Dictionary) -> bool: return open_sand[_cell(p.x, p.z)] == 1
 func full(p: Dictionary) -> bool: return p.load >= bears_away(p) - 0.01 or p.state == AT_IT and find(p.find).is_empty()
 ## The noise of a party a day. Only open sand carries it to a worm.
 func tread(p: Dictionary) -> float:
-	if hushed or p.state in [CALL, ALOFT] or not on_sand(p): return 0.0
+	if hushed or p.state in [CALL, ALOFT] or not on_sand(p) or under(p): return 0.0
 	if p.state == AT_IT: return 0.0 if full(p) else FINDS[p.kind].noise
 	return 0.0 if p.soft else TREAD * maxf(p.n / 12.0, 1.0)
 func _turns_up() -> void:
@@ -440,8 +448,10 @@ func _uncover(kind: String, much := 1.0) -> void:
 		if much != 1.0: n = roundf(n * much)
 		finds.append({id = next_id, kind = kind, x = p.x, z = p.y, left = n, full = n, born = tick, ends = tick + (chance.randi_range(DAY * 3 / 2, DAY * 5 / 2) if kind == "lost" else chance.randi_range(6, 10) * DAY)}); next_id += 1; return
 func _parties_step() -> void:
+	if tick == storm_at - DIGS and parties.any(under): _say(0, "Your people out there dig themselves in. Only the air tubes of their tents still show.")
 	for p: Dictionary in parties.duplicate():
 		if hushed: continue
+		if under(p): continue
 		if p.state in [AT_IT, ALOFT]: continue # what they gather is counted in _pulse, and a worm carries riders (_ride)
 		if p.state == CALL: _call_worm(p); continue
 		var hunted: bool = prey == p.id and sands.worm.get("state", "") == "hunt"; var pace: float = WALK * (1.0 - LADEN * p.load / maxf(bears_away(p), 1.0)) * (0.35 if storm() else 1.0) * (FLEE if hunted and p.state == BACK else (LIGHTLY if taught >= 2 else SOFTLY) if p.soft else 1.0); var at := Vector2(p.x, p.z)
@@ -485,7 +495,7 @@ func _parties_pulse(part: float) -> void:
 				var n := minf(minf(FINDS[p.kind].fast * p.n * part * (ZEST if sharing else 1.0), bears_away(p) - p.load), f.left); p.load += n; f.left -= n
 				if f.left < 0.5: finds.erase(f)
 			if full(p) and (stage >= 2 or p.kind == "lost"): _call_home(p.id) # earned with the Stronghold: until then somebody has to call them
-		if storm() and p.state != ALOFT: _shrink(p, p.n * SWEPT * part * (1.0 - WRAPPED * _dressed(p)), true)
+		if storm() and p.state != ALOFT: _shrink(p, p.n * SWEPT * part * (1.0 - WRAPPED * _dressed(p)) * (BURIED if p.get("tent", false) else 1.0), true)
 	var over := away() - people
 	for p: Dictionary in parties.duplicate():
 		if over <= 0: break
@@ -534,7 +544,7 @@ func _pulse() -> void:
 		if p.has("saves"): saved += p.saves
 		if p.has("makes"): craft += p.makes
 		if p.has("weaves"): weave += p.weaves
-	usual = caught * gift.air; made = 0.0 if hushed else usual * (0.4 if storm() else 1.0); var there := people - travelling(); var worn := minf(suits, there); used = maxf(there - minf((0.0 if hushed else saved) + worn, there) * 0.5, 0.0) * (LYING if hushed else 1.0); suits = maxf(suits - worn * MOTHS * part, 0.0); _weave(weave * staff * gift.work * (ZEST if sharing else 1.0) * part); steady = craft * staff * gift.work * (ZEST if sharing else 1.0) - there * EATS
+	usual = caught * gift.air; made = usual * (0.4 if storm() else 1.0) * (SETTLES if hushed else 1.0); var there := people - travelling(); var worn := minf(suits, there); used = maxf(there - minf((0.0 if hushed else saved) + worn, there) * 0.5, 0.0) * (LYING if hushed else 1.0); suits = maxf(suits - worn * MOTHS * part, 0.0); _weave(weave * staff * gift.work * (ZEST if sharing else 1.0) * part); steady = craft * staff * gift.work * (ZEST if sharing else 1.0) - there * EATS
 	money = maxf(money + steady * part, 0.0) if steady < 0.0 else maxf(money, minf(money + steady * part, room)); water = minf(water + (made - used) * part, holds); short = 0.0
 	if water <= 0.0: water = 0.0; short = clampf(1.0 - made / maxf(used, 1.0), 0.0, 1.0)
 	thirsty = thirsty + PULSE if short > 0.02 else maxi(thirsty - PULSE * 3, 0)
@@ -655,6 +665,7 @@ func _worm_step() -> void:
 		if prey:
 			var p := party(prey); if p.is_empty(): _lost_prey(""); return
 			if not on_sand(p): _lost_prey("Your people have reached the rock. The worm turns away."); return
+			if under(p): _lost_prey("Your people lie under the sand, and the worm has lost them."); return
 			if path.size(): path[-1] = Vector2(p.x, p.z) # it follows their steps
 			else: path.append(Vector2(p.x, p.z))
 			w.tx = p.x; w.tz = p.z
@@ -708,8 +719,9 @@ func news() -> Array:
 	elif days < 3.0: out.append([2 if days < 1.5 else 1, "dry", "Water for only %s more. Dew snares catch it from the night air." % ("a few hours" if days < 0.5 else "a day" if days < 1.3 else "two days"), {tool = "dewsnare"}])
 	if storm(): out.append([2 if exposed() else 1, "storm", "The storm is over the refuge, for %s more. %s" % [spell(wind_left()), "%d people have no shelter." % exposed() if exposed() else "Everyone is under cover."]])
 	elif storm_at - tick < DAY * 2: out.append([2 if exposed() and storm_at - tick < DAY else 1, "front", "A great storm comes in %s. %s" % [spell(storm_at - tick), "%d people have nowhere to shelter. Dig burrows." % exposed() if exposed() else "There is shelter for everyone."]] + ([{tool = "burrow"}] if exposed() else []))
-	var caught_out := parties.filter(func(p): return p.state != BACK)
-	if caught_out.size() and storm_at - tick < DAY * 3 / 2: out.append([2, "caught", "%d people are still out in the open%s." % [away() - travelling(), ", in the storm" if storm() else " and the storm is near"], {home = caught_out[0].id, x = caught_out[0].x, z = caught_out[0].z}])
+	var caught_out := parties.filter(func(p): return p.state != BACK and not p.get("tent", false)); var dug := parties.filter(under)
+	if dug.size(): out.append([0, "dug", "%d people wait under the sand in their tents until the storm is over." % dug.reduce(func(n, p): return n + p.n, 0), {x = dug[0].x, z = dug[0].z}])
+	if caught_out.size() and storm_at - tick < DAY * 3 / 2: out.append([2, "caught", "%d people are still out in the open%s." % [caught_out.reduce(func(n, p): return n + p.n, 0), ", in the storm" if storm() else " and the storm is near"], {home = caught_out[0].id, x = caught_out[0].x, z = caught_out[0].z}])
 	for p in parties: if p.state == AT_IT and full(p): out.append([1, "laden", "Your people have gathered all they can%s. They wait for your word." % ("" if p.load >= bears_away(p) - 0.01 else " there"), {home = p.id, x = p.x, z = p.z}]); break
 	if visit and visit.state == OUT: out.append([0, "visit", "Someone is walking over the sand towards your refuge.", {x = visit.x, z = visit.z}])
 	if Folk.level(self) < 0: out.append([1, "wronged", "The desert people think badly of you, and take your water by night. When they come again, give them what they need.", {}])
@@ -719,7 +731,7 @@ func news() -> Array:
 	if money >= room - 1.0 and steady > 0.0: out.append([0, "room", "There is no more room for supplies. %s" % ("Dig a cellar." if opened("cellar") else "Build something with them."), {tool = "cellar"} if opened("cellar") else {}])
 	if parties.is_empty() and finds.size() and can_gather(finds[0].id) == "": out.append([0, "finds", "%s near the refuge. Send a party for it." % ("Your people have seen %s" % FINDS[finds[-1].kind].called if finds.size() == 1 else "There are %d things to gather" % finds.size()), {tool = "gather"}])
 	if stage >= 1 and stock >= jars * 0.7 and can_convoy(Convoy.LEAST) == "": out.append([0, "haul", "The spice jars are filling up. A convoy could take spice to your city.", {tool = "convoy"}])
-	if hushed and w.is_empty(): out.append([1, "hush", "Everyone lies still. No water is caught and nothing is made.", {hush = false}])
+	if hushed and w.is_empty(): out.append([1, "hush", "Everyone lies still. Nothing is made, and the dew snares catch only half.", {hush = false}])
 	elif stir > 0.55 and w.is_empty() and afoot() > 0.0 and loud <= bears(): out.append([1, "tremor", "The sand is stirring under your people out there. Let them step softly, or call them home.", {home = parties.filter(func(p): return tread(p) > 0.0)[0].id}])
 	elif stir > 0.55 and w.is_empty(): out.append([1, "tremor", "The sand is stirring. The refuge is too loud: " + ("put a shade net over what works in the open." if bare_noise() else "build behind rock, or lie still for a while."), {tool = "shadenet"} if bare_noise() else {hush = true}])
 	if not hushed and jobs > people * 6 / 10 + 2: out.append([1, "hands", "There aren't enough people for all the work, so everything runs slower."])

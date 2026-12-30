@@ -49,6 +49,13 @@ func _init() -> void:
 	var toll := []
 	for w in [0.0, 500.0]: var q := den(lands[3], 7, 10); q.suits = w; q.storm_at = q.tick + 1; q.storm_long = Sim.DAY; q.money = 0.0; T.go(q, 0.95); toll.append(q.taken)
 	ok("suits save lives in a storm (%d lost with none, %d with)" % toll, toll[1] < toll[0])
+	# sand tents
+	s = den(lands[0], 4, 12); s.money = 2000.0; s.taught = 1; ok("no tent hall before they show how", not s.opened("tenthall") and s.order({do = "place", piece = "tenthall", at = Vector2i(224, 234)}) == 0); s.taught = 2; ok("guests can build one", T.put(s, "tenthall", 1) or T.put(s, "tenthall"))
+	for i in 8: s.money = 500.0; T.put(s, "burrow")
+	s.money = 300.0; s.water = 240.0; f = G.lay(s, "spice"); id = s.order({do = "gather", find = f.id}); var camp := s.party(id); G.until(s, 6.0, func(): return camp.state == Refuge.AT_IT); s.water = 240.0; s.storm_at = s.tick + Refuge.DIGS + 5; s.storm_long = Sim.DAY; var load_ := 0.0; T.go(s, 0.2)
+	ok("a party in its tents is under the sand", s.under(camp) and s.tread(camp) == 0.0 and s.cry.any(func(q): return q.text.contains("dig themselves in")) and s.news().any(func(q): return q[1] == "dug") and not s.news().any(func(q): return q[1] == "caught")); load_ = camp.load; T.go(s, 0.6); ok("and lies out the storm (%d of 6 left)" % camp.n, camp.n >= 5 and camp.load == load_)
+	ok("then it goes on, and that is saved", again(s).party(id).tent and G.until(s, 1.0, func(): return not s.under(camp) and camp.load > load_)); ok("a convoy too: %d of 100" % roundi(Convoy.odds({way = Convoy.OPEN, n = 10, tent = true}, "dig") * 100), Convoy.odds({way = Convoy.OPEN, n = 10, tent = true}, "dig") > Convoy.odds({way = Convoy.OPEN, n = 10}, "dig"))
+	s.money = 300.0; T.put(s, "dewsnare", 1); T.put(s, "dewsnare", 1); T.go(s, 0.1); s.order({do = "hush", on = true}); T.go(s, 0.1); ok("snares catch half while everyone lies still (%d of %d)" % [s.made, s.usual], s.made > s.usual * 0.4 and s.made < s.usual * 0.6)
 	# hooks and riding
 	s = den(lands[0], 4, 9); s.stage = 2; s.money = 900.0; s.stock = 40.0; T.put(s, "crafthall", 1); s.money = 400.0; s.teeth = 5; ok("no hooks before they show how", s.order({do = "forge"}) == 0); s.taught = 3; s.bond = 90.0; ok("a set of hooks", s.order({do = "forge"}) == 1 and s.hooks == 1 and s.teeth == 1); s.suits = 4.0
 	var out := {do = "convoy", n = 8, spice = 30, teeth = 1, cloth = 2, thumpers = 0, way = Convoy.RIDE, want = {supplies = 60, water = 0, people = 0}}; b = s.bond; id = s.order(out); ok("riders set out", id > 0 and s.hooks == 0 and s.teeth == 0 and s.bond == b + Folk.SOLD and s.parties[0].dressed == 2); s.bond = 90.0

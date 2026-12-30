@@ -5,7 +5,7 @@ class_name GatherView
 const ACROSS := 2.3 # metres between two people in file
 const ROOM := 48   # people of one kind that can be out at once
 const STRIDE := 1.9 # metres for two steps
-var view: DesertView; var main: Node; var mms: Array[MultiMesh] = []; var folk: Array[MultiMeshInstance3D] = []; var seen := {}; var wrecks := {}; var sleds := {}; var there := {}; var was_n := 0
+var view: DesertView; var main: Node; var mms: Array[MultiMesh] = []; var folk: Array[MultiMeshInstance3D] = []; var seen := {}; var wrecks := {}; var sleds := {}; var tents := {}; var there := {}; var was_n := 0
 func _init(v: DesertView) -> void: view = v; main = v.main
 func _make() -> void:
 	var mesh: Dictionary = main._models("people"); var mat: ShaderMaterial = main.shader("people"); mat.set_shader_parameter("party", true)
@@ -13,8 +13,8 @@ func _make() -> void:
 		var mm: MultiMesh = main._crowd_mm(mesh["%s_lod0" % ["cloak", "robe"][k]], ROOM); var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; mi.material_override = mat; mi.custom_aabb = AABB(Vector3(-900, -30, -900), Vector3(1800, 220, 1800)); mi.visibility_range_end = 1500.0; main.land.add_child(mi); mms.append(mm); folk.append(mi)
 func reset() -> void:
 	for id in wrecks: _free(id)
-	for id in sleds: for l in sleds[id]: for n in l: n.queue_free()
-	sleds.clear(); wrecks.clear(); seen.clear(); there.clear(); for mm in mms: mm.visible_instance_count = 0
+	for d: Dictionary in [sleds, tents]: for id in d: for l in d[id]: for n in l: n.queue_free()
+	sleds.clear(); tents.clear(); wrecks.clear(); seen.clear(); there.clear(); for mm in mms: mm.visible_instance_count = 0
 	for m in main.soil: m.set_shader_parameter("damp_n", 0)
 	was_n = 0
 func _free(id: int) -> void: for part in wrecks[id]: for n in part: n.queue_free()
@@ -54,6 +54,10 @@ func frame(dt: float, s: Refuge, fresh: bool, part: float, pace: float) -> void:
 		if p.state != Refuge.OUT and p.state != Refuge.BACK or s.hushed: u.walk = 0.0
 		if p.state == Refuge.AT_IT and not theirs and not s.hushed and dt > 0.0 and p.kind != "hollow" and not s.full(p) and randf() < dt * pace * 1.6: var a := randf() * TAU; view._puff(u.pos + Vector3(cos(a) * 6.0, 0.4, sin(a) * 6.0), 1.4, 6.0, 3.0, Vector3(1.0, 0.7, -1.6), 0.5)
 		if p.state == Refuge.CALL or p.state == Refuge.ALOFT: _riders(s, p, u, q, dt, pace, at); continue
+		var under: bool = not theirs and s.under(p); u.dug = move_toward(u.get("dug", float(under)), float(under), dt * maxf(pace, 0.4) * 0.3); if u.dug > 0.0 or tents.has(p.id): _tents(p, u, q, dt, pace)
+		if u.dug > 0.7: # nobody to be seen
+			if p.kind == "convoy": _haul(p, u, q)
+			continue
 		for i: int in p.n:
 			var side := fmod((p.id * 7 + i) * 0.618, 1.0); var c := q; var face: float = u.dir; var step: float = u.walk; var low := 1.0
 			if theirs and p.state == Refuge.AT_IT: # they stand and wait, side by side, whoever is hurt laid down before them
@@ -69,11 +73,14 @@ func frame(dt: float, s: Refuge, fresh: bool, part: float, pace: float) -> void:
 					want -= d; from = w; c = w
 				if want > 0.0: c = from - Vector2(cos(u.dir), sin(u.dir)) * want
 				c += Vector2(-sin(u.dir), cos(u.dir)) * (side - 0.5) * 1.5; if s.hushed: low = 0.35
-			var k: int = (i + p.id) % 2; var b := Basis(Vector3.UP, PI / 2 - face) * Basis.from_scale(Vector3(1.0, low, 1.0)); var t := Transform3D(b, Vector3(c.x, 0, c.y)); if at[k] >= ROOM: continue
+			low = lerpf(low, 0.2, minf(u.dug * 1.4, 1.0)); var k: int = (i + p.id) % 2; var b := Basis(Vector3.UP, PI / 2 - face) * Basis.from_scale(Vector3(1.0, low, 1.0)); var t := Transform3D(b, Vector3(c.x, 0, c.y)); if at[k] >= ROOM: continue
 			mms[k].set_instance_transform(at[k], t); mms[k].set_instance_custom_data(at[k], Color(side, fposmod(u.gone / STRIDE + side, 1.0), step, _cloth(i, side, theirs, p))); at[k] += 1
 		if p.kind == "convoy": _haul(p, u, q)
-	for id in sleds.keys(): if not live.has(id): for l in sleds[id]: for n in l: n.queue_free()
-	for id in sleds.keys(): if not live.has(id): sleds.erase(id)
+	for d: Dictionary in [sleds, tents]:
+		for id in d.keys():
+			if live.has(id): continue
+			for l in d[id]: for n in l: n.queue_free()
+			d.erase(id)
 	for k in 2: mms[k].visible_instance_count = at[k]
 	for id in seen.keys(): if not live.has(id): seen.erase(id)
 ## The desert people, and whoever wears one of their suits, go in the same dun cloth. Everyone else wears what they came in.
@@ -102,6 +109,15 @@ static func _behind(u: Dictionary, q: Vector2, want: float) -> Vector2:
 		var d := from.distance_to(w); if d >= want: return from.move_toward(w, want)
 		want -= d; from = w
 	return from - Vector2(cos(u.dir), sin(u.dir)) * want
+## Three people to a tent, in a loose row where they stood: they rise as the sand is dug away, and only the ridge and the air tube are left to see.
+const EACH := 3
+func _tents(p: Dictionary, u: Dictionary, q: Vector2, dt: float, pace: float) -> void:
+	var l: Array = tents.get_or_add(p.id, []); var n := ceili(float(p.n) / EACH); while l.size() < n: l.append(view._make("tent", 0.9))
+	for j in l.size():
+		if j >= n or u.dug <= 0.02: view._show(l[j], false); continue
+		var side := fmod((p.id * 7 + j) * 0.618, 1.0); var c := _behind(u, q, j * 4.4) + Vector2(-sin(u.dir), cos(u.dir)) * ((side - 0.5) * 2.0 + (2.6 if j % 2 else -0.6)); var h: float = main.land_y(c.x, c.y)
+		view._show(l[j], true, Transform3D(view._lie(c, Basis(Vector3.UP, -u.dir + (side - 0.5) * 1.1), 3.0), Vector3(c.x, h - 1.7 * (1.0 - DesertView._ease(u.dug)), c.y)))
+		if u.dug < 0.95 and dt > 0.0 and randf() < dt * pace * 2.0: view._puff(Vector3(c.x, h + 0.3, c.y), 1.0, 4.5, 2.4, Vector3(0.8, 0.8, -1.4), 0.45)
 ## The sledges of a convoy, between those who pull them.
 func _haul(p: Dictionary, u: Dictionary, q: Vector2) -> void:
 	var l: Array = sleds.get_or_add(p.id, []); var n := ConvoyView.teams(p.n); while l.size() < n: l.append(view._make("sledge", 0.35 + 0.1 * (l.size() % 3)))

@@ -3,7 +3,7 @@ class_name ConvoyView
 ## Riders whose worm grows tired stand on its back. On the move it is only a marker, since a step of the rules takes it over a whole dune. It only reads the rules (Convoy).
 const GAP := 4.6    # metres a sledge takes in the file
 const TEAM := 4     # people to a sledge
-var view: PlanetView; var main: Node; var folk: Array[MultiMesh] = []; var nodes := []; var sleds := []; var drum := []; var stood := {}; var beast: MeshInstance3D
+var view: PlanetView; var main: Node; var folk: Array[MultiMesh] = []; var nodes := []; var sleds := []; var tents := []; var drum := []; var stood := {}; var beast: MeshInstance3D
 const WIND := Vector2(0.4200, -0.9075) # as the storm's own shaders have it
 var gale := {} # the storm over a convoy close by: how far its front and its back are past the convoy, in metres, where that is along the wind, and how thick the dust is
 func _init(v: PlanetView) -> void: view = v; main = v.main
@@ -22,7 +22,7 @@ func clear() -> void:
 	if beast: beast.visible = false
 	stood = {}; gale = {}; for mm in folk: mm.visible_instance_count = 0
 func frame() -> void:
-	var c := view.eye(); var at := [0, 0]; var used := 0; var beats := false; var live := {}; var blows := {}; var box := AABB(); if beast: beast.visible = false
+	var c := view.eye(); var at := [0, 0]; var used := 0; var pitched := 0; var beats := false; var live := {}; var blows := {}; var box := AABB(); if beast: beast.visible = false
 	if view.bend >= 1.0:
 		for v: Dictionary in view.rules.convoys:
 			if not v.state in ["ask", "hold"]: continue
@@ -36,7 +36,14 @@ func frame() -> void:
 			if v.ask == "storm" or dug: var w := view.to_world(d, 0.0); blows.at = Vector2(w.x, w.z).dot(WIND)
 			var near := AABB(view.to_world(d, 0.0) - Vector3.ONE * 900.0, Vector3.ONE * 1800.0); box = near if live.size() == 1 else box.merge(near)
 			s.low = move_toward(s.low, 0.30 if dug else 0.36 if flat else 1.0, 0.02)
+			var below: bool = dug and v.get("tent", false) and s.low < 0.5
+			if below: # three to a tent, beside the sledges
+				for j in ceili(s.folk.size() / 3.0):
+					if pitched >= tents.size(): tents.append(_thing("tent", 0.9))
+					var q: Dictionary = s.folk[j * 3].duplicate(); if s.sleds.size(): q.lie = s.sleds[mini(j * 3 / TEAM, s.sleds.size() - 1)].lie
+					_put(tents[pitched], q, s.head.rotated(q.d, q.turn), Vector3.ONE); pitched += 1
 			for i: int in s.folk.size():
+				if below: break
 				var k := i % 2; if at[k] >= 48: continue
 				var q: Dictionary = s.folk[i]; var up: Vector3 = q.d * view.F; var ahead: Vector3 = (s.head.rotated(q.d, q.turn) * view.F); ahead = (ahead - up * up.dot(ahead)).normalized(); var b := Basis(up.cross(ahead), up * s.low, ahead)
 				folk[k].set_instance_transform(at[k], Transform3D(b, view.to_world(q.d, q.h))); folk[k].set_instance_custom_data(at[k], Color(q.side, q.side, 0.0, 0.15 + 0.3 * q.side)); at[k] += 1
@@ -52,6 +59,7 @@ func frame() -> void:
 	for k in folk.size():
 		folk[k].visible_instance_count = at[k]; if box.has_volume(): nodes[k].custom_aabb = box # where they are, or they would be taken for out of sight
 	for i in range(used, sleds.size()): for n in sleds[i]: n.visible = false
+	for i in range(pitched, tents.size()): for n in tents[i]: n.visible = false
 	if not beats: for l in drum: for n in l: n.visible = false
 	for key in stood.keys(): if not live.has(key): stood.erase(key)
 func _put(parts: Array, q: Dictionary, head: Vector3, size: Vector3) -> void:

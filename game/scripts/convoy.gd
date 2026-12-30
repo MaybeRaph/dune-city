@@ -4,7 +4,7 @@ class_name Convoy
 ## The desert is that of the films: a worm comes to rhythm, so people walk unevenly, stand still or give it a thumper; nobody lives through a great storm in the open;
 ## and water is never left behind, not even that of the dead.
 ## One is {id, who, from, to, n, guests, spice, teeth, cloth, supplies, water, thumpers, dressed, led, hooks, way, wise, want, back, t, next, state, ask, due, hold, dice, said, paid}.
-## from: the refuge, to: the city. teeth and cloth: worm teeth and dew suits to sell. dressed: how many wear one. led: one of the desert people walks with them. hooks: they can ride (Folk).
+## from: the refuge, to: the city. teeth and cloth: worm teeth and dew suits to sell. dressed: how many wear one. led: one of the desert people walks with them. tent: they carry sand tents. hooks: they can ride (Folk).
 enum {OPEN, ROCK, RIDE}          # the short way over open sand, the long one along the rock, or on the back of a worm
 const CARRY := 15.0              # what one person hauls, whatever it is
 const LEAST := 6                 # people in one
@@ -53,7 +53,7 @@ static func odds(c: Dictionary, how: String) -> float:
 		"thump": return 0.96
 		"still": return (0.95 if rock else 0.85) + (0.04 if led else 0.0)
 		"run": return (0.80 if rock else 0.55) - (0.2 if load_of(c) > hauls(c.n) * 0.6 else 0.0)
-		"dig": return (0.97 if rock else 0.92) + 0.02 * suits
+		"dig": return 0.99 if c.get("tent", false) else (0.97 if rock else 0.92) + 0.02 * suits
 		"on": return (0.85 if c.way == RIDE else 0.65 if rock else 0.45) + 0.10 * suits
 		"hold": return 0.72
 	return 1.0
@@ -66,7 +66,7 @@ static func start(p: Planet, o: Dictionary) -> int:
 	var who := int(o.get("who", 0)); if o.from < 0 or o.to < 0 or o.from >= p.cities.size() or o.to >= p.cities.size() or not Planet.deep(o.from) or Planet.deep(o.to) or p.cities[o.from].who != who or p.cities[o.to].who != who or not o.get("want") is Dictionary: return 0
 	if o.n < 1 or o.n > MOST or known(p, o.from, o.id): return 0
 	var want := {}; for q in ["supplies", "water", "people"]: want[q] = maxi(int(o.want.get(q, 0)), 0)
-	var c := {id = o.id, who = who, from = o.from, to = o.to, n = o.n, guests = 0, thumpers = clampi(int(o.get("thumpers", 0)), 0, DRUMS), spice = clampf(float(o.get("spice", 0)), 0.0, hauls(o.n)), teeth = clampi(int(o.get("teeth", 0)), 0, hauls(o.n)), cloth = clampi(int(o.get("cloth", 0)), 0, hauls(o.n)), dressed = clampi(int(o.get("dressed", 0)), 0, o.n), led = o.get("led", false) == true, hooks = o.get("hooks", false) == true, supplies = 0.0, water = 0.0, way = clampi(o.way, OPEN, RIDE if o.get("hooks", false) else ROCK), wise = o.wise, want = want, back = false, t = 0.0, next = 0.0, more = 0, state = "go", ask = "", due = 0, hold = 0, dice = o.seed & 0x7fffffff, said = {n = 0, level = 0, text = ""}, paid = 0}
+	var c := {id = o.id, who = who, from = o.from, to = o.to, n = o.n, guests = 0, thumpers = clampi(int(o.get("thumpers", 0)), 0, DRUMS), spice = clampf(float(o.get("spice", 0)), 0.0, hauls(o.n)), teeth = clampi(int(o.get("teeth", 0)), 0, hauls(o.n)), cloth = clampi(int(o.get("cloth", 0)), 0, hauls(o.n)), dressed = clampi(int(o.get("dressed", 0)), 0, o.n), led = o.get("led", false) == true, tent = o.get("tent", false) == true, hooks = o.get("hooks", false) == true, supplies = 0.0, water = 0.0, way = clampi(o.way, OPEN, RIDE if o.get("hooks", false) else ROCK), wise = o.wise, want = want, back = false, t = 0.0, next = 0.0, more = 0, state = "go", ask = "", due = 0, hold = 0, dice = o.seed & 0x7fffffff, said = {n = 0, level = 0, text = ""}, paid = 0}
 	_set_out(p, c); p.convoys.append(c); p.rev += 1; return 1
 ## Whether this convoy is on its way, or its return waits to be taken in.
 static func known(p: Planet, from: int, id: int) -> bool: return p.convoys.any(func(c): return c.from == from and c.id == id) or p.mail.get(from, []).any(func(m): return m.load.get("convoy", 0) == id)
@@ -112,7 +112,7 @@ static func _answer(p: Planet, c: Dictionary, how: String) -> void:
 	match how:
 		"still", "dig":
 			c.hold = _between(c, STILL if how == "still" else DUG); if late: c.hold = c.hold * 3 / 2
-			if well: _say(p, c, 0, "Your convoy lies still, and the worm has lost it." if how == "still" else "Your convoy has dug in and waits for the storm to pass.")
+			if well: _say(p, c, 0, "Your convoy lies still, and the worm has lost it." if how == "still" else "Your convoy lies under the sand in its tents and waits for the storm to pass." if c.get("tent", false) else "Your convoy has dug in and waits for the storm to pass.")
 			else: _suffer(p, c, 0.25, 0.5, "The worm found your convoy" if how == "still" else "The storm buried part of your convoy")
 			if c.way == RIDE: _down(p, c) # no worm waits for them
 		"down": _down(p, c); _say(p, c, 0, "Your riders have climbed down. They walk the rest of the way.")

@@ -3,7 +3,7 @@ Run: python3 art/icons.py   Order must match ICONS in game/scripts/ui.gd."""
 from PIL import Image, ImageDraw
 import math, os
 C,SS,COLS=160,4,8; Z=C*SS/64
-NAMES="street avenue homes industry trade airwell greatwell cistern spiceworks scout harvest thumper watchtower shiphall citadel clear money people house work water store worm pause play fast fastest day look back still ship hearth veil burrow rockhall dewsnare stillhouse deepcistern crafthall shadenet noise shelter storm walk cellar gather spice wreck hollow convoy tooth suit folk weavehall ride".split()
+NAMES="street avenue homes industry trade airwell greatwell cistern spiceworks scout harvest thumper watchtower shiphall citadel clear money people house work water store worm pause play fast fastest day look back still ship hearth veil burrow rockhall dewsnare stillhouse deepcistern crafthall shadenet noise shelter storm walk cellar gather spice wreck hollow convoy tooth suit folk weavehall ride tenthall".split()
 class G:
     def __init__(s): s.im=Image.new("L",(C*SS,C*SS),0); s.d=ImageDraw.Draw(s.im)
     def poly(s,pts,on=1): s.d.polygon([(x*Z,y*Z) for x,y in pts],fill=255*on)
@@ -94,6 +94,9 @@ def ride(g):
     for i in range(7): a,b=-1.5+i*.43,-1.5+(i+1)*.43; g.poly([P(28.6,a),P(30.2,(a+b)/2),P(31,b-.07),P(13,b-.13),P(13,(a+b)/2),P(13,a)]) # its back: rings that lie over each other like tiles
     for x,y in((25.6,11.4),(38,11.4)): g.disc(x,y-3.8,3.5); g.poly([(x-3.2,y+.8),(x+3.2,y+.8),(x+4.6,y+19),(x-4.6,y+19)])
     g.line([(41,16),(51.4,39.4)],2.); g.box(1,59.4,63,63) # a line to hold on by, and the sand
+def tenthall(g): # a buried tent: the sand, the ridge of the cloth, and the tube up to the air
+    g.poly([(5,50),(12,40),(23,33.6),(34,31.6),(45,35),(54,42),(60,50)]); [g.poly([(x,h),(x+2,h),(x+3.4,50),(x-1.4,50)],0) for x,h in((15,35),(25,29),(45,32))]
+    g.box(35,8,39.4,33); g.box(32.4,5,42,10.4); g.box(1,53,63,57); g.box(9,60,55,63)
 if __name__=="__main__":
     rows=(len(NAMES)+COLS-1)//COLS; A=Image.new("L",(COLS*C,rows*C),0)
     for i,n in enumerate(NAMES): g=G(); globals()[n](g); A.paste(g.im.resize((C,C),Image.LANCZOS),(i%COLS*C,i//COLS*C))

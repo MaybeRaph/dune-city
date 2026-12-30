@@ -16,6 +16,7 @@ func _init(m: Node) -> void:
 	main = m; skin = m.shader("machine"); skin.set_shader_parameter("wall_tex", m.tex_array(["stone", "cast"])); skin.set_shader_parameter("noise_tex", m.tex("noise")); var mesh: Dictionary = m._models("machines")
 	for k in ["harvester", "carrier", "flyer", "wing", "thumper", "hammer"]: kinds[k] = [mesh[k + "_lod0"], mesh[k + "_lod1"], mesh[k + "_lod2"]]
 	var sled: Dictionary = m._models("sledge"); kinds.sledge = [sled.sledge_lod0, sled.sledge_lod1, sled.sledge_lod2]
+	var camp: Dictionary = m._models("tent"); kinds.tent = [camp.tent_lod0, camp.tent_lod1, camp.tent_lod2]
 	var bite: Dictionary = m._models("teeth"); kinds.teeth = [bite.teeth_lod0, bite.teeth_lod1, bite.teeth_lod2]
 	hide = m.shader("worm"); hide.set_shader_parameter("noise_tex", m.tex("noise")); hide.set_shader_parameter("wall_tex", m.tex_array(["rock", "stone"])); worm = MeshInstance3D.new(); worm.mesh = m._models("worm").worm; worm.material_override = hide; worm.scale = Vector3.ONE * BIG; worm.visible = false; worm.extra_cull_margin = 60.0; m.land.add_child(worm)
 	mm = MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true; mm.mesh = QuadMesh.new(); mm.instance_count = PUFFS; mm.visible_instance_count = 0; buf.resize(PUFFS * 16)

@@ -171,6 +171,17 @@ def teeth(m,r,w,d):
     tooth(-2.3,-2.5,-.08,.13,.045,4.4,.98,-.75,1.35)           # the fallen one
     if fine:
         for x,y,t,l in((2.1,2.75,-.5,.8),(-1.75,1.5,2.2,.5)): tooth(x,y,-.05,t,.10,l,.30,.05,1.3) # splinters
+def tent(m,r,w,d):
+    """What still shows of a sand tent while a storm goes over: the ridge of its cloth over three hoops, slack between them and running out flat into the sand, and the tube that lets those inside breathe."""
+    full=m.lod<2; fine=full and not m.plain; N=18 if fine else 10 if full else 4; K=8 if fine else 4 if full else 2; m.mat=.5; m.soft=1
+    def P(i,j):
+        u=2*i/N-1; s=2*j/K-1; k=max(0,1-abs(u)**2.4)**.8; hoop=.80+.20*abs(math.cos(math.pi*1.5*u))**1.5; edge=1+.10*math.sin(5*u+3*s)+.06*math.sin(11*s)
+        return Vector((2.35*u*edge+.12*s,(.45+.95*k)*s*(1+.08*math.sin(6*u)),-.16+.60*k*hoop*max(0,1-abs(s)**1.35)+.03*math.sin(4*u+5*s)*(1-abs(s))))
+    for i in range(N):
+        for j in range(K): m.tone=.55; m.quad(P(i,j),P(i+1,j),P(i+1,j+1),P(i,j+1),edge=False)
+    m.soft=0; m.mat=.75; m.tone=.16; q=9 if fine else 7 if full else 4
+    lathe(m,.80,.05,[(.075,.10),(.065,1.22),(.12,1.27),(.12,1.40),(.05,1.46)] if full else [(.08,.10),(.09,1.44)],q)
+    if fine: m.tone=.12; lathe(m,.80,.05,[(.17,.18),(.16,.40),(.08,.50)],q) # the collar where it leaves the cloth
 def put(name,m):
     me=bpy.data.meshes.new(name); me.from_pydata(m.v,[],m.f); me.update(); smooth(me,m); ca=me.color_attributes.new("Color","FLOAT_COLOR","CORNER"); ca.data.foreach_set("color",np.repeat(np.array(m.c,np.float32),4,axis=0).ravel())
     for nm,s in(("UVMap",m.u),("UV2",m.z),("UV3",[(q.x,1-q.z) for q in m.o]),("UV4",[(-q.y,1-m.w[i//4]) for i,q in enumerate(m.o)])): me.uv_layers.new(name=nm).data.foreach_set("uv",np.array(s,np.float32).ravel())
@@ -183,8 +194,8 @@ def models(file,all_):
         for i,lod in enumerate((0,1,3)): m=M(lod); m.next=9; fn(m,random.Random(5),40,30); tidy(m,below=True); t.append(put(f"{name}_lod{i}",m))
         print("KIT",name,t)
     save(file)
-only={"sledge","teeth"}&set(sys.argv)
-for name,fn in(("sledge",sledge),("teeth",teeth)):
+only={"sledge","teeth","tent"}&set(sys.argv)
+for name,fn in(("sledge",sledge),("teeth",teeth),("tent",tent)):
     if not only or name in only: models(name+".glb",((name,fn),))
 if only: sys.exit()
 models("machines.glb",(("harvester",harvester),("carrier",carrier),("flyer",flyer),("wing",wing),("thumper",thumper),("hammer",hammer)))

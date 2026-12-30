@@ -6,7 +6,7 @@ class_name Folk
 const LEVELS := [
 	{name = "Strangers", at = 0.0, brings = "", word = ""},
 	{name = "Known", at = 20.0, brings = "Their door, trade, and weaving halls for dew suits", word = "The desert people know you now. They have shown you their door, and how to weave suits that keep a body's water."},
-	{name = "Guests", at = 50.0, brings = "Walking without rhythm, and a guide for every convoy", word = "You are guests of the desert people. They have taught your people to walk without rhythm, and one of them will go with every convoy."},
+	{name = "Guests", at = 50.0, brings = "Sand tents, walking without rhythm, and a guide for every convoy", word = "You are guests of the desert people. They have shown your people how to lie out a storm under the sand and how to walk without rhythm, and one of them will go with every convoy."},
 	{name = "Friends", at = 80.0, brings = "Riding the worm to your city", word = "The desert people call you friends. With hooks made of worm teeth, they will teach your people to ride the worm."}]
 const WORST := -30.0
 const WRONGED := -9.0           # below this they come by night, for water
@@ -184,7 +184,7 @@ static func bring(s: Refuge, c: Dictionary) -> int:
 	way.reverse(); way.append(Vector2(s.hold.x, s.hold.z)); var a := way[0]; way.remove_at(0); var id := s.next_id; s.next_id += 1; var n := s.teeth if what == "teeth" else GIFT
 	if what == "teeth": s.teeth = 0
 	else: s.water -= n
-	s.parties.append({id = id, who = c.get("who", 0), n = Refuge.CREW, find = 0, kind = "gift", what = what, load = float(n), x = a.x, z = a.y, dir = (way[0] - a).angle(), path = way, state = Refuge.OUT, soft = false}); return id
+	s.parties.append({id = id, who = c.get("who", 0), n = Refuge.CREW, find = 0, kind = "gift", what = what, load = float(n), x = a.x, z = a.y, dir = (way[0] - a).angle(), path = way, state = Refuge.OUT, soft = false, tent = s.tented()}); return id
 ## A party stands at their door.
 static func handed(s: Refuge, p: Dictionary) -> void:
 	match p.what:
